@@ -1,0 +1,50 @@
+% ---------------------------------------------------------------------------
+% letter-modern — modern block-format cover letter
+% ATS notes: linear text flow, no tables, parseable contact block. A bold
+% accent rule anchors the header. Placeholders are substituted by the renderer.
+% ---------------------------------------------------------------------------
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{letterpaper, margin=0.85in}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{xcolor}
+\usepackage{parskip}
+\definecolor{accent}{HTML}{0F62FE}
+\definecolor{ink}{HTML}{111827}
+\definecolor{muted}{HTML}{6B7280}
+\pagestyle{empty}
+
+\newcommand{\coverparagraph}[1]{\vspace{0.9em}#1\par}
+
+\begin{document}
+
+\noindent
+{\LARGE\bfseries\color{ink} {{NAME}}}\par
+\vspace{0.1em}
+{\small\color{ink} {{SENDERCONTACT}}}\par
+\vspace{0.2em}
+{\small\color{accent} {{DATE}}}\par
+\vspace{0.4em}
+
+\noindent
+{\color{accent}\rule{\textwidth}{1.4pt}}\par
+\vspace{0.9em}
+
+\noindent
+{{RECIPIENT}}
+
+\vspace{1.4em}
+\noindent
+{\bfseries {{SALUTATION}}}\par
+
+{{PARAGRAPHS}}
+
+\vspace{1.6em}
+{\bfseries {{CLOSING}}}\par
+\vspace{0.9em}
+{\normalsize {{NAME}}}
+
+\end{document}

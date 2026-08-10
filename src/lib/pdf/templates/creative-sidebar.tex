@@ -1,33 +1,60 @@
-\documentclass[11pt,a4paper]{article}
-\usepackage[utf8]{utf8}
-\usepackage[margin=0.75in]{geometry}
-\usepackage{titlesec}
+% ---------------------------------------------------------------------------
+% creative-sidebar — modern single-column resume/CV with creative accents
+% for tech, design, and product roles. Stays ATS-parseable: no tables or
+% images, standard section headers, color used for text/rules only.
+% Placeholders are substituted by the resume renderer.
+% ---------------------------------------------------------------------------
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{a4paper, margin=0.65in}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=1.25em, topsep=0.15em}
 \usepackage{xcolor}
-
-\definecolor{accent}{RGB}{99, 102, 241}
-
+\usepackage{parskip}
+\definecolor{accent}{HTML}{6366F1}
+\definecolor{accentsoft}{HTML}{EEF2FF}
+\definecolor{ink}{HTML}{1F2937}
+\definecolor{muted}{HTML}{6B7280}
 \pagestyle{empty}
-\titleformat{\section}{\large\bfseries\color{accent}}{}{0em}{}[\titlerule]
-\titlespacing*{\section}{0pt}{10pt}{6pt}
+
+\newcommand{\resumesection}[1]{%
+  \vspace{0.95em}%
+  {\colorbox{accentsoft}{\textcolor{accent}{\bfseries\large\ \ #1\ }}}\par
+  \vspace{0.4em}%
+}
+
+\newcommand{\resumeentry}[4]{%
+  {\bfseries\color{ink} #1}\hfill{\color{accent}#3}\\[0.05em]
+  {\itshape\color{muted} #2}\\[0.12em]
+  #4
+}
 
 \begin{document}
 
-\begin{center}
-    {\Huge \bfseries {{NAME}}}\\[4pt]
-    {\color{accent}\large {{TARGET_TITLE}}}\\[4pt]
-    \small {{CONTACT_LINE}}
-\end{center}
+{\LARGE\bfseries\color{ink} {{NAME}}}\par
+{\large\color{accent} {{TITLE}}}\par
+\vspace{0.12em}
+{\small\color{ink} {{CONTACT}}}\par
+\vspace{0.4em}
+\noindent{\color{accent}\rule{\textwidth}{1.2pt}}\par
+\vspace{0.2em}
 
-\section*{Creative \& Technical Summary}
-{{SUMMARY_SECTION}}
+{{SUMMARY}}
 
-\section*{Key Projects \& Experience}
-{{EXPERIENCE_SECTION}}
+{{EXPERIENCE}}
 
-\section*{Education \& Certifications}
-{{EDUCATION_SECTION}}
+{{PROJECTS}}
 
-\section*{Skills Matrix}
-{{SKILLS_SECTION}}
+{{EDUCATION}}
+
+{{SKILLS}}
+
+{{CERTIFICATIONS}}
+
+{{LANGUAGES}}
 
 \end{document}

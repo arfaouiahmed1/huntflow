@@ -1,33 +1,59 @@
-\documentclass[11pt,a4paper]{article}
-\usepackage[utf8]{utf8}
-\usepackage[margin=0.8in]{geometry}
-\usepackage{titlesec}
+% ---------------------------------------------------------------------------
+% nordic-clean — Scandinavian minimalist resume/CV
+% ATS notes: single column, generous whitespace, slate accent, A4. Section
+% titles are small-caps with a hairline rule. Placeholders are substituted by
+% the resume renderer.
+% ---------------------------------------------------------------------------
+\documentclass[10.5pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{a4paper, margin=0.7in, top=0.6in, bottom=0.6in}
+\usepackage{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=1.25em, topsep=0.15em}
 \usepackage{xcolor}
-
-\definecolor{slate}{RGB}{70, 80, 95}
-
+\usepackage{parskip}
+\definecolor{accent}{HTML}{3D4C5C}
+\definecolor{ink}{HTML}{22262B}
+\definecolor{muted}{HTML}{8A93A0}
 \pagestyle{empty}
-\titleformat{\section}{\large\bfseries\color{slate}}{}{0em}{}
-\titlespacing*{\section}{0pt}{12pt}{4pt}
+
+\newcommand{\resumesection}[1]{%
+  \vspace{1em}%
+  {\color{accent}\bfseries\small\MakeUppercase{#1}}\par
+  \vspace{0.15em}{\textcolor{accent}{\rule{\textwidth}{0.4pt}}}\par
+  \vspace{0.45em}%
+}
+
+\newcommand{\resumeentry}[4]{%
+  {\bfseries\color{ink} #1}\hfill{\color{muted}#3}\\[0.05em]
+  {\color{muted} #2}\\[0.12em]
+  #4
+}
 
 \begin{document}
 
-{\Huge \bfseries {{NAME}}}\\[2pt]
-{\color{slate}\large {{TARGET_TITLE}}}\\[4pt]
-\small {{CONTACT_LINE}}
+{\Huge\bfseries\color{ink} {{NAME}}}\par
+\vspace{0.1em}
+{\large\color{accent} {{TITLE}}}\par
+\vspace{0.15em}
+{\small\color{muted} {{CONTACT}}}
+\vspace{0.5em}
 
-\vspace{12pt}
+{{SUMMARY}}
 
-\section*{Summary}
-{{SUMMARY_SECTION}}
+{{EXPERIENCE}}
 
-\section*{Work Experience}
-{{EXPERIENCE_SECTION}}
+{{PROJECTS}}
 
-\section*{Education}
-{{EDUCATION_SECTION}}
+{{EDUCATION}}
 
-\section*{Skills \& Initiatives}
-{{SKILLS_SECTION}}
+{{SKILLS}}
+
+{{CERTIFICATIONS}}
+
+{{LANGUAGES}}
 
 \end{document}

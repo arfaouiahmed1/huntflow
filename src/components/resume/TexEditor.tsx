@@ -17,6 +17,7 @@ export type TexEditorProps = {
   errorLines?: number[];
   revealLine?: number | null;
   className?: string;
+  onSelectionChange?: (text: string) => void;
 };
 
 function latexExtension(): Extension {
@@ -137,6 +138,7 @@ export default function TexEditor({
   errorLines = [],
   revealLine = null,
   className,
+  onSelectionChange,
 }: TexEditorProps) {
   const ref = useRef<ReactCodeMirrorRef>(null);
   const { resolvedTheme } = useAppearance();
@@ -191,9 +193,14 @@ export default function TexEditor({
       EditorView.lineWrapping,
       buildThemeExtension(isDark),
       syntaxHighlighting(isDark ? texDarkHighlight : texLightHighlight),
+      EditorView.updateListener.of((update) => {
+        if (!update.selectionSet) return;
+        const sel = update.state.selection.main;
+        onSelectionChange?.(sel.empty ? "" : update.state.sliceDoc(sel.from, Math.min(sel.to, sel.from + 2000)));
+      }),
       ...errorExtensions,
     ],
-    [isDark, errorExtensions],
+    [isDark, errorExtensions, onSelectionChange],
   );
 
   useEffect(() => {

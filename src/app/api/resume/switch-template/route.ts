@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
       tex: string;
       targetTemplateId: string;
       profile?: UserProfile;
-      job?: { company?: string; title?: string };
+      job?: { company?: string; title?: string; description?: string };
     };
 
     if (!body?.targetTemplateId) {

@@ -170,4 +170,34 @@ describe("AutoCompileEngine", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
+
+  it("stop cancels a pending debounce and settles busy without error", async () => {
+    const engine = new AutoCompileEngine(() => {});
+    engine.setSource("draft one", true);
+    engine.stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(engine.snapshot.busy).toBe(false);
+    expect(engine.snapshot.pdfState).toBe("idle");
+  });
+
+  it("stop drops an in-flight compile instead of erroring", async () => {
+    let release!: () => void;
+    const gate = new Promise<Response>((resolve) => {
+      release = () => resolve(pdfResponse() as unknown as Response);
+    });
+    globalThis.fetch = vi.fn(async (url: string, init: RequestInit) =>
+      init.method === "POST" ? postResponse("tok_1") : gate
+    ) as unknown as typeof fetch;
+    const engine = new AutoCompileEngine(() => {});
+    engine.compileNow("slow body");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.snapshot.busy).toBe(true);
+    engine.stop();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engine.snapshot.busy).toBe(false);
+    expect(engine.snapshot.pdfState).not.toBe("error");
+    expect(engine.snapshot.token).toBeNull();
+  });
 });

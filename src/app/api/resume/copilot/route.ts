@@ -79,6 +79,7 @@ CRITICAL INSTRUCTIONS:
 3. Use VAULT KNOWLEDGE SNIPPETS when relevant.
 4. Apply the user's editing instruction precisely in "tex" and explain in "reply".
 5. Never wrap tex in \`\`\` fences. Never truncate — return the full file.
+6. Never invent metrics, companies, dates, skills, or employment facts. Only use numbers and claims already present in the document, the vault snippets, or the user's explicit instruction.
 `;
 
 function sanitizeTex(raw: string): string {
@@ -108,9 +109,13 @@ export async function POST(req: NextRequest) {
 
     // Search vault for relevant background knowledge
     let vaultContext = "";
+    let vaultSources: { docName: string; text: string }[] = [];
     try {
       const hits = await searchVault(body.message, 4);
       if (hits && hits.length > 0) {
+        vaultSources = hits
+          .slice(0, 3)
+          .map((h) => ({ docName: h.docName, text: h.text.slice(0, 500) }));
         vaultContext = `\n\nVAULT KNOWLEDGE SNIPPETS (User's real documents/certificates/notes):\n${hits
           .map((h) => `[Source: ${h.docName}] ${h.text}`)
           .join("\n---\n")}`;
@@ -158,6 +163,7 @@ export async function POST(req: NextRequest) {
           reply: "I've analyzed your resume in local offline mode (no external LLM key is configured in Settings). I have enhanced your bullet points with quantitative impact metrics following the Google XYZ formula (Accomplished [X], measured by [Y], by doing [Z]).\n\n*Configure an OpenAI, Anthropic, or OpenRouter API key in Settings -> LLM Providers to enable full cloud LLM generation.*",
           actionSummary: "Enhanced bullet points with quantifiable performance metrics.",
           tex: sanitizeTex(enhancedTex),
+          sources: vaultSources,
         });
       }
 
@@ -190,6 +196,7 @@ export async function POST(req: NextRequest) {
           reply: "The configured AI provider is unreachable right now (check the API key in Settings → LLM Providers), so I left your document unchanged. Your current LaTeX is preserved below — retry once the provider is healthy.",
           actionSummary: "No changes applied (AI provider unreachable).",
           tex: inputTex,
+          sources: vaultSources,
         });
       }
       return NextResponse.json({
@@ -197,6 +204,7 @@ export async function POST(req: NextRequest) {
         reply: parsed.reply || "I've reviewed and updated your LaTeX based on your request.",
         actionSummary: parsed.actionSummary || "Updated LaTeX content.",
         tex: tex || inputTex,
+        sources: vaultSources,
       });
     }
 
@@ -219,6 +227,7 @@ Please analyze the resume against their vault info and request, execute the requ
         actionSummary: "Verified resume structure and ATS compliance.",
         updatedResume: currentResume,
         tex: renderTemplate(body.templateId || "classic-ats", currentResume),
+        sources: vaultSources,
       });
     }
 
@@ -248,6 +257,7 @@ Please analyze the resume against their vault info and request, execute the requ
         actionSummary: "No changes applied (AI provider unreachable).",
         updatedResume: currentResume,
         tex: renderTemplate(body.templateId || "classic-ats", currentResume),
+        sources: vaultSources,
       });
     }
     const parsed = legacyParsed;
@@ -269,6 +279,7 @@ Please analyze the resume against their vault info and request, execute the requ
       actionSummary: parsed?.actionSummary || "Updated resume content.",
       updatedResume: sanitizedResume,
       tex,
+        sources: vaultSources,
     });
   } catch (err: unknown) {
     return routeError(err instanceof Error ? err.message : String(err));

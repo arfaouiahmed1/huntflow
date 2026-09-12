@@ -19,6 +19,7 @@ export interface UseAutoCompileOptions {
 
 export interface UseAutoCompileReturn {
   compileNow: () => void;
+  stop: () => void;
   busy: boolean;
   latencyMs: number | null;
   pdfData: ArrayBuffer | null;
@@ -135,6 +136,21 @@ export class AutoCompileEngine {
     this.inFlight = null;
   }
 
+  /** Cancel a user-visible compile without disposing the engine. In-flight
+   *  requests are dropped via the generation guard; the last settled
+   *  artifact stays on screen instead of flipping to an error. */
+  stop(): void {
+    if (this.disposed) return;
+    this.generation += 1;
+    this.clearTimer();
+    this.pendingTex = null;
+    this.inFlight?.abort();
+    this.inFlight = null;
+    if (this.snapshot.busy) {
+      this.publish({ busy: false, pdfState: this.snapshot.compiledTex ? "ready" : "idle" });
+    }
+  }
+
   private clearTimer(): void {
     if (this.timer !== null) {
       clearTimeout(this.timer);
@@ -243,5 +259,9 @@ export function useAutoCompile(opts: UseAutoCompileOptions): UseAutoCompileRetur
     engineRef.current?.compileNow(texRef.current);
   }, []);
 
-  return { compileNow, ...snapshot };
+  const stop = useCallback(() => {
+    engineRef.current?.stop();
+  }, []);
+
+  return { compileNow, stop, ...snapshot };
 }

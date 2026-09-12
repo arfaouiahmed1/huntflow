@@ -8,7 +8,6 @@ import { useSearchParams } from "next/navigation";
 import {
   Sparkles,
   Bot,
-  Send,
   Download,
   Check,
   Copy,
@@ -17,8 +16,6 @@ import {
   Undo2,
   SlidersHorizontal,
   Sliders,
-  Code2,
-  Cpu,
   ShieldCheck,
   AlertTriangle,
   PanelLeftClose,
@@ -26,9 +23,9 @@ import {
   RefreshCw,
   Loader2,
   FileCode,
-  Archive,
   FileText,
   Mail,
+  Square,
 } from "lucide-react";
 import { motion, MotionConfig } from "framer-motion";
 import { useApp } from "@/context/AppContext";
@@ -43,7 +40,9 @@ import { texToText, parseLatexLog } from "@/lib/pdf/sanitize";
 import ResumeDiff, { computeDiff, getChangedSections } from "@/components/resume/ResumeDiff";
 import ResumeVariantsManager from "@/components/resume/ResumeVariantsManager";
 import TexEditor from "@/components/resume/TexEditor";
+import StudioChatPanel, { type ChatMessage } from "@/components/resume/StudioChatPanel";
 import { useAutoCompile } from "@/hooks/useAutoCompile";
+import ProposalReview, { type PendingProposal } from "@/components/resume/ProposalReview";
 import type { ResumeContent, ResumeDoc, ResumeDocKind, UserProfile } from "@/types";
 import { RESUME_TEMPLATES, templatesForKind, templateMeta } from "@/lib/pdf/resumeTemplatesMeta";
 import TemplateVisualPreview from "@/components/resume/TemplateVisualPreview";
@@ -52,13 +51,6 @@ import { parseTexSettings } from "@/lib/pdf/texSettingsSync";
 
 const PdfViewer = dynamic(() => import("@/components/resume/PdfViewer"), { ssr: false });
 
-interface ChatMessage {
-  id: string;
-  sender: "user" | "assistant";
-  text: string;
-  actionSummary?: string;
-  timestamp: string;
-}
 
 interface TemplateMeta {
   id: string;
@@ -94,13 +86,6 @@ function defaultTemplateForKind(kind: ResumeDocKind): string {
   return DOC_TYPE_META.find((d) => d.kind === kind)?.defaultTemplate ?? "classic-ats";
 }
 
-const QUICK_PROMPTS = [
-  { label: "ATS keyword polish", prompt: "Analyze this resume against modern ATS algorithms and optimize keyword density without keyword stuffing." },
-  { label: "Quantify achievements", prompt: "Rewrite work experience bullets using the Google XYZ formula (Accomplished [X], measured by [Y], by doing [Z])." },
-  { label: "Cut to exact 1-page", prompt: "Tighten spacing and condense bullet points so this resume fits perfectly on a single page." },
-  { label: "Ingest vault evidence", prompt: "Scan my Profile Vault and pull in verified technical project metrics and production achievements." },
-  { label: "DACH CV style", prompt: "Format this into a German Tabellarischer Lebenslauf structure." },
-];
 
 function profileToResume(profile: UserProfile): ResumeContent {
   return {
@@ -177,6 +162,27 @@ function profileToResume(profile: UserProfile): ResumeContent {
   };
 }
 
+const WELCOME_CHAT_MESSAGE: ChatMessage = {
+  id: "msg-0",
+  sender: "assistant",
+  text: "**Welcome to the AI Studio!**\n\nI work directly on your raw `main.tex` buffer in real time across resumes, CVs, cover letters, and motivation letters. Ask me to rewrite experience bullets with quantified impact, align keywords against your target role, or pull verified metrics from your **Vault**.",
+  timestamp: "Just now",
+};
+
+/** Read cached copilot chat for a document, or null when there is nothing usable. */
+function readCachedChat(docId: string): ChatMessage[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(`studio-chat:${docId || "scratch"}`);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as ChatMessage[];
+    if (!Array.isArray(saved) || saved.length === 0) return null;
+    return saved.filter((m) => m && typeof m.text === "string").slice(-50);
+  } catch {
+    return null;
+  }
+}
+
 function StudioInner() {
   const searchParams = useSearchParams();
   const docIdParam = searchParams.get("docId");
@@ -205,6 +211,7 @@ function StudioInner() {
   // AutoCompile hook
   const {
     compileNow,
+    stop: stopCompile,
     busy: compileBusy,
     latencyMs: compileLatencyMs,
     pdfData,
@@ -273,25 +280,30 @@ function StudioInner() {
   const isDraggingSplit = useRef(false);
 
   // Chat Copilot State
-  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
-    {
-      id: "msg-0",
-      sender: "assistant",
-      text: "**Welcome to the AI Studio!**\n\nI work directly on your raw `main.tex` buffer in real time across resumes, CVs, cover letters, and motivation letters. Ask me to rewrite experience bullets with quantified impact, align keywords against your target role, or pull verified metrics from your **Vault**.",
-      timestamp: "Just now",
-    },
-  ]);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() => readCachedChat(docIdParam || "") ?? [WELCOME_CHAT_MESSAGE]);
   const [chatInput, setChatInput] = useState("");
   const [copilotBusy, setCopilotBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pendingProposal, setPendingProposal] = useState<PendingProposal | null>(null);
+  const [appliedProposal, setAppliedProposal] = useState<{ before: string; after: string } | null>(null);
+  const [selection, setSelection] = useState("");
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const chatInputRef = useRef<HTMLInputElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   useEffect(() => {
     const log = messagesEndRef.current?.parentElement;
     if (log) log.scrollTop = log.scrollHeight;
   }, [chatMessages]);
+
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(`studio-chat:${activeDocId || "scratch"}`, JSON.stringify(chatMessages.slice(-50)));
+    } catch {
+      // Quota or privacy mode — chat simply won't persist.
+    }
+  }, [chatMessages, activeDocId]);
 
   const selectedJob = useMemo(
     () => applications.find((a) => a.id === selectedJobId) || null,
@@ -342,6 +354,8 @@ function StudioInner() {
             if (targetDoc.targetJobId) setSelectedJobId(targetDoc.targetJobId);
             setTexBuffer(targetDoc.tex);
             setLastSavedTex(targetDoc.tex);
+            const cachedChat = readCachedChat(targetDoc.id);
+            setChatMessages(cachedChat ?? [WELCOME_CHAT_MESSAGE]);
             return;
           }
         }
@@ -426,6 +440,45 @@ function StudioInner() {
     }
   };
 
+
+  // Save the current buffer as a distinct job-linked version row, then
+  // switch the studio to that row so further edits version forward.
+  const saveAsVersion = async () => {
+    if (!texBuffer.trim()) {
+      errToast("Nothing to version yet — buffer is empty.");
+      return;
+    }
+    try {
+      const base = (docName || "main.tex").replace(/\.tex$/i, "");
+      const stamp = new Date().toLocaleString([], {
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+      const name = `${base} — ${selectedJob?.company ?? "general"} ${stamp}`.slice(0, 120);
+      const res = await fetch("/api/resume", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          kind: docKind,
+          templateId: selectedTemplate,
+          tex: texBuffer,
+          targetJobId: selectedJobId || undefined,
+          autoCompile,
+        }),
+      });
+      if (!res.ok) throw new Error("Version save failed");
+      const data = (await res.json()) as { doc?: { id: string } };
+      if (data.doc?.id) setActiveDocId(data.doc.id);
+      setDocName(name);
+      setLastSavedTex(texBuffer);
+      success(`Saved version “${name}”.`);
+    } catch (e) {
+      errToast(toErrorMessage(e));
+    }
+  };
   const handleTexChange = useCallback((newTex: string) => {
     setTexBuffer(newTex);
   }, []);
@@ -446,6 +499,19 @@ function StudioInner() {
     setHistory(rest);
     setTexBuffer(previous);
     success("Reverted to previous version.");
+  };
+
+  // Explicit selection action: the editor only reports the selection —
+  // nothing is quoted into chat until the user clicks.
+  const askAboutSelection = () => {
+    const text = selection.trim();
+    if (!text) return;
+    setChatInput(`Rewrite and optimize this section:\n\n${text.slice(0, 2000)}`);
+    setSelection("");
+    setRefineTab("chat");
+    setRefineCollapsed(false);
+    setMobileTab("ai");
+    setTimeout(() => chatInputRef.current?.focus(), 50);
   };
 
   // SyncTeX forward & reverse handlers
@@ -534,21 +600,43 @@ function StudioInner() {
         throw new Error(errData.error || `Copilot returned ${res.status}`);
       }
 
-      const data = (await res.json()) as { ok?: boolean; reply?: string; actionSummary?: string; tex?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        reply?: string;
+        actionSummary?: string;
+        tex?: string;
+        degraded?: boolean;
+        sources?: { docName: string; text: string }[];
+      };
 
       const aiMsg: ChatMessage = {
         id: `ai-${Date.now()}`,
         sender: "assistant",
         text: data.reply || "I've reviewed your request.",
         actionSummary: data.actionSummary,
+        sources: Array.isArray(data.sources) ? data.sources : [],
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
 
       setChatMessages((prev) => [...prev, aiMsg]);
 
-      if (data.tex && data.tex.trim()) {
-        applyTexUpdate(data.tex);
-        success(data.actionSummary || "LaTeX updated by AI Copilot.");
+      const after = (data.tex || "").trim();
+      if (after && after !== texBuffer.trim()) {
+        // Reviewable transaction: stage the change in Diff instead of applying.
+        setPendingProposal({
+          before: texBuffer,
+          after: data.tex as string,
+          reply: aiMsg.text,
+          actionSummary: data.actionSummary || "Proposed LaTeX edit.",
+          sources: aiMsg.sources ?? [],
+        });
+        setAppliedProposal(null);
+        setRefineTab("diff");
+        setRefineCollapsed(false);
+      } else if (data.degraded) {
+        setPendingProposal(null);
+      } else {
+        setPendingProposal(null);
       }
     } catch (err: unknown) {
       errToast(toErrorMessage(err));
@@ -569,7 +657,9 @@ function StudioInner() {
           tex: texBuffer,
           targetTemplateId,
           profile,
-          job: selectedJob ? { company: selectedJob.company, title: selectedJob.title } : undefined,
+          job: selectedJob
+            ? { company: selectedJob.company, title: selectedJob.title, description: selectedJob.jobDescription }
+            : undefined,
         }),
       });
       if (!res.ok) throw new Error("Template switch failed");
@@ -651,6 +741,31 @@ function StudioInner() {
     success("Baseline pinned — source diff is live.");
   };
 
+  const acceptProposal = () => {
+    if (!pendingProposal) return;
+    applyTexUpdate(pendingProposal.after);
+    setAppliedProposal({ before: pendingProposal.before, after: pendingProposal.after });
+    setPendingProposal(null);
+    compileNow();
+    success("Proposal applied — recompiling.");
+  };
+
+  const rejectProposal = () => {
+    setPendingProposal(null);
+  };
+
+  const undoAppliedProposal = () => {
+    if (!appliedProposal) return;
+    applyTexUpdate(appliedProposal.before);
+    setAppliedProposal(null);
+    compileNow();
+    success("Proposal change undone.");
+  };
+
+  const jobTextForProposal = selectedJob
+    ? `${selectedJob.title} ${selectedJob.company} ${selectedJob.jobDescription || ""}`
+    : undefined;
+
   const copyMarkdown = async () => {
     try {
       const text = texToText(texBuffer);
@@ -702,6 +817,21 @@ function StudioInner() {
               {compileBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--chartreuse)]" /> : <RefreshCw className="h-3.5 w-3.5 text-[var(--chartreuse)]" />}
               <span>Recompile</span>
             </Button>
+            {compileBusy && (
+              <>
+                <span className="h-4 w-px bg-[var(--line)]" aria-hidden />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={stopCompile}
+                  className="h-7 gap-1.5 px-2.5 text-xs font-semibold text-[var(--coral)] hover:bg-white/[0.08]"
+                  title="Cancel the in-flight compile; the last finished PDF stays on screen"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  <span>Stop</span>
+                </Button>
+              </>
+            )}
             <span className="h-4 w-px bg-[var(--line)]" aria-hidden />
             <label className="flex items-center gap-1.5 px-2 text-[11px] font-medium text-dim cursor-pointer hover:text-[var(--paper)]" title="Compile automatically 1.2s after typing stops">
               <input
@@ -850,7 +980,16 @@ function StudioInner() {
                     <Undo2 className="h-3 w-3" /> Undo ({history.length})
                   </button>
                 )}
-              </div>
+                {selection.trim() && (
+                  <button
+                    onClick={askAboutSelection}
+                    title="Quote the current editor selection into the AI chat"
+                    className="flex items-center gap-1 rounded-md border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-sans text-[10px] font-semibold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20"
+                  >
+                    <Bot className="h-3 w-3" /> Ask Copilot about selection
+                  </button>
+                )}
+            </div>
             </div>
             <div className="min-h-0 flex-1 overflow-hidden">
               <TexEditor
@@ -858,6 +997,7 @@ function StudioInner() {
                 onChange={handleTexChange}
                 errorLines={errorLines}
                 revealLine={revealLine}
+                onSelectionChange={setSelection}
               />
             </div>
           </motion.div>
@@ -906,6 +1046,7 @@ function StudioInner() {
                 onChange={handleTexChange}
                 errorLines={errorLines}
                 revealLine={revealLine}
+                onSelectionChange={setSelection}
               />
             </div>
           )}
@@ -979,105 +1120,21 @@ function StudioInner() {
 
             {/* Chat Tab Panel */}
             {refineTab === "chat" && (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--ink-soft)]/60 px-3 py-2">
-                  <div className="flex items-center gap-2">
-                    <div className="grid h-6 w-6 place-items-center rounded-md bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]">
-                      <Bot className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <p className="text-xs font-bold leading-tight">LaTeX Copilot</p>
-                      <p className="text-[10px] text-dim flex items-center gap-1">
-                        <Archive className="h-2.5 w-2.5 text-[var(--chartreuse)]" /> Vault connected
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPromptInspectorOpen(!promptInspectorOpen)}
-                    aria-label="Toggle Context Inspector"
-                    title="Toggle Context Inspector"
-                    className="grid h-6 w-6 place-items-center rounded border border-[var(--line)] text-dim hover:text-[var(--paper)]"
-                  >
-                    <Code2 className="h-3 w-3" />
-                  </button>
-                </div>
-
-                {promptInspectorOpen && (
-                  <div className="border-b border-[var(--line)] bg-[var(--ink-soft)] p-2.5 text-[10px] font-mono text-dim space-y-1">
-                    <p className="text-[var(--chartreuse)] font-bold flex items-center gap-1">
-                      <Cpu className="h-2.5 w-2.5" /> Context Inspector
-                    </p>
-                    <p>Mode: {docKind.toUpperCase()} | Template: {selectedTemplate}</p>
-                    <p>Buffer size: {texBuffer.length} characters</p>
-                    {selectedJob && <p>Target: {selectedJob.company} — {selectedJob.title}</p>}
-                  </div>
-                )}
-
-                {/* Quick Prompts */}
-                <div className="flex gap-1.5 overflow-x-auto border-b border-[var(--line)] bg-[var(--ink-soft)]/40 p-2 no-scrollbar">
-                  {QUICK_PROMPTS.map((qp, idx) => (
-                    <button
-                      key={idx}
-                      disabled={copilotBusy}
-                      onClick={() => handleSendMessage(qp.prompt)}
-                      className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--paper)] hover:border-[var(--chartreuse)]/40 hover:bg-[var(--chartreuse)]/10 hover:text-[var(--chartreuse)] disabled:opacity-50"
-                    >
-                      {qp.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Chat Log */}
-                <div role="log" aria-label="Copilot conversation" className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
-                  {chatMessages.map((msg) => {
-                    const isAssistant = msg.sender === "assistant";
-                    return (
-                      <div key={msg.id} className={cn("flex flex-col space-y-1", isAssistant ? "items-start" : "items-end")}>
-                        <div
-                          className={cn(
-                            "max-w-[92%] rounded-2xl px-3 py-2 text-xs leading-relaxed",
-                            isAssistant
-                              ? "border border-[var(--line)] bg-white/[0.04] text-[var(--paper)]"
-                              : "bg-[var(--chartreuse)] text-neutral-950 font-medium"
-                          )}
-                        >
-                          <div className="whitespace-pre-wrap">{msg.text}</div>
-                          {msg.actionSummary && (
-                            <div className="mt-2 flex items-center gap-1 rounded-lg border border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--chartreuse)]">
-                              <Check className="h-3 w-3" /> {msg.actionSummary}
-                            </div>
-                          )}
-                        </div>
-                        <span className="text-[9px] font-medium text-dim/70 px-1">{msg.timestamp}</span>
-                      </div>
-                    );
-                  })}
-                  <div ref={messagesEndRef} />
-                </div>
-
-                {/* Chat Input */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void handleSendMessage();
-                  }}
-                  className="flex items-center gap-1.5 border-t border-[var(--line)] bg-[var(--ink-soft)]/50 p-2"
-                >
-                  <input
-                    ref={chatInputRef}
-                    type="text"
-                    value={chatInput}
-                    disabled={copilotBusy}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Ask Copilot to rewrite, fix bullets, quantify metrics…"
-                    className="flex-1 rounded-lg border border-[var(--line)] bg-white/[0.04] px-3 py-1.5 text-xs text-[var(--paper)] outline-none focus:border-[var(--chartreuse)]/50 placeholder:text-dim"
-                  />
-                  <Button type="submit" size="sm" disabled={!chatInput.trim() || copilotBusy} loading={copilotBusy} className="h-8 px-2.5">
-                    <Send className="h-3.5 w-3.5" />
-                  </Button>
-                </form>
-              </div>
+              <StudioChatPanel
+                messages={chatMessages}
+                input={chatInput}
+                onInputChange={setChatInput}
+                busy={copilotBusy}
+                onSendMessage={(prompt) => void handleSendMessage(prompt)}
+                docKind={docKind}
+                selectedTemplate={selectedTemplate}
+                bufferLength={texBuffer.length}
+                targetJob={selectedJob}
+                inspectorOpen={promptInspectorOpen}
+                onToggleInspector={() => setPromptInspectorOpen(!promptInspectorOpen)}
+                inputRef={chatInputRef}
+                logRef={messagesEndRef}
+              />
             )}
 
             {/* ATS Tab Panel */}
@@ -1140,6 +1197,17 @@ function StudioInner() {
                     <Pin className="h-3 w-3" /> {baseline ? "Re-pin" : "Pin baseline"}
                   </Button>
                 </div>
+                {pendingProposal && (
+                  <ProposalReview
+                    proposal={pendingProposal}
+                    jobText={jobTextForProposal}
+                    compileNote={`Accept applies the edit and triggers a recompile (auto-compile ${autoCompile ? "on" : "off"}).`}
+                    appliedAfter={appliedProposal?.after ?? null}
+                    onAccept={acceptProposal}
+                    onReject={rejectProposal}
+                    onUndoApplied={undoAppliedProposal}
+                  />
+                )}
                 {!baseline ? (
                   <p className="rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/50 p-3 text-xs text-dim">
                     Pin a baseline to compare subsequent edits line-by-line.
@@ -1291,6 +1359,17 @@ function StudioInner() {
                   className="border-[var(--line)]"
                 >
                   <Layers className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Archetypes
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void saveAsVersion();
+                  }}
+                  title="Save the current buffer as a new job-linked version row"
+                  className="border-[var(--line)]"
+                >
+                  <Save className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Save as version
                 </Button>
               </div>
             </section>

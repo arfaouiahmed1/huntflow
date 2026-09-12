@@ -157,11 +157,14 @@ Spearheaded payment pipeline redesign, cutting p99 latency by 42% ($2M annual sa
         description: "Looking for experts in Kafka distributed event streaming and high availability.",
       },
     });
-
-    await POST(req);
+    const res = await POST(req);
+    expect(res.status).toBe(200);
+    const data = await res.json();
+    expect(data.sources).toEqual([
+      { docName: "Production-Metrics-2024.md", text: expect.stringContaining("Reduced Kafka consumer lag") },
+    ]);
 
     expect(mockSearchVault).toHaveBeenCalledWith("Tailor my resume for Stripe", 4);
-    expect(mockCallLLMJSON).toHaveBeenCalledTimes(1);
 
     const callArgs = mockCallLLMJSON.mock.calls[0][0];
     const prompt = callArgs.user;

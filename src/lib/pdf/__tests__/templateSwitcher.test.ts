@@ -5,6 +5,7 @@ import {
   assembleForTarget,
   deriveLetterParagraphs,
   extractLetterParagraphs,
+  rankByJobOverlap,
 } from "@/lib/pdf/templateSwitcher";
 import {
   parseTexSettings,
@@ -125,8 +126,14 @@ describe("assembleForTarget — cover and motivation letters", () => {
     expect(paras.length).toBeGreaterThan(0);
     expect(paras.join(" ")).toContain("critical infrastructure");
   });
-});
 
+  it("ranks letter paragraphs sharing job vocabulary first, stably", () => {
+    const paras = ["Loves gardening and weekend hiking trips.", "Scaled Kafka pipelines to 150k events per second."];
+    expect(rankByJobOverlap(paras, "Senior Kafka streaming engineer, pipelines")).toEqual([paras[1], paras[0]]);
+    expect(rankByJobOverlap(paras)).toEqual(paras);
+    expect(rankByJobOverlap(paras, "")).toEqual(paras);
+  });
+});
 describe("texSettingsSync", () => {
   it("parses settings from LaTeX buffer and extracts real GitHub handle", () => {
     const parsed = parseTexSettings(SAMPLE_TEX);

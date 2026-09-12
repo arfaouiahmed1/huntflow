@@ -151,8 +151,15 @@ export function extractLetterParagraphs(tex: string): string[] {
 
 /** Plain-text letter paragraphs derived from the current buffer. Reuses
  *  existing letter paragraphs when present; otherwise folds the resume
- *  sections into letter body copy so switching generates content. */
-export function deriveLetterParagraphs(currentTex: string, sections: ExtractedSections, max = 5): string[] {
+ *  sections into letter body copy so switching generates content. When a job
+ *  description is supplied, paragraphs sharing vocabulary with it lead —
+ *  selection only, never invented claims. */
+export function deriveLetterParagraphs(
+  currentTex: string,
+  sections: ExtractedSections,
+  max = 5,
+  jobDescription?: string
+): string[] {
   const fromLetter = extractLetterParagraphs(currentTex)
     .map((p) => texToText(p).trim())
     .filter((p) => p.length > 0);
@@ -169,12 +176,35 @@ export function deriveLetterParagraphs(currentTex: string, sections: ExtractedSe
     )
     .filter((p) => p.length > 0)
     .map((p) => (p.length > 1200 ? p.slice(0, 1200).trimEnd() + "…" : p));
-  return paras.slice(0, max);
+  const ranked = rankByJobOverlap(paras, jobDescription);
+  return ranked.slice(0, max);
+}
+
+/** Stable rank of paragraphs by shared vocabulary with the job description. */
+export function rankByJobOverlap(paras: string[], jobDescription?: string): string[] {
+  if (!jobDescription || !jobDescription.trim()) return paras;
+  const terms = new Set(
+    jobDescription
+      .toLowerCase()
+      .split(/[^a-z0-9+#]+/i)
+      .filter((t) => t.length > 3)
+  );
+  if (terms.size === 0) return paras;
+  return paras
+    .map((p, i) => {
+      const words = p.toLowerCase().split(/[^a-z0-9+#]+/i);
+      let score = 0;
+      for (const w of words) if (terms.has(w)) score++;
+      return { p, i, score };
+    })
+    .sort((a, b) => b.score - a.score || a.i - b.i)
+    .map((r) => r.p);
 }
 
 export interface LetterJobContext {
   company?: string;
   title?: string;
+  description?: string;
 }
 
 function profileLite(profile: UserProfile | undefined, sections: ExtractedSections) {
@@ -224,7 +254,7 @@ export function assembleForTarget(
     return assembleTemplateWithSections(templateSource, extractTexSections(currentTex || "", profile));
   }
   const sections = extractTexSections(currentTex || "", profile);
-  const paras = deriveLetterParagraphs(currentTex || "", sections);
+  const paras = deriveLetterParagraphs(currentTex || "", sections, 5, job?.description);
   const content = contentFromProfile(profileLite(profile, sections), letterKind);
   if (paras.length > 0) content.paragraphs = paras;
   if (job?.company) content.recipient = job.company;

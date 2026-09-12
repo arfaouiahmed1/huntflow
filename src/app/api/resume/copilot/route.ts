@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readBody, routeError } from "@/lib/errors";
 import { callLLMJSON, resolveChain } from "@/lib/llm/router";
-import { ResumeContent } from "@/types";
+import type { ResumeContent } from "@/types";
 import { cleanResumeContent } from "@/lib/llm/sanitize";
 import { searchVault } from "@/lib/vault/search";
 import { renderTemplate } from "@/lib/pdf/resumeTemplates";
@@ -91,7 +91,6 @@ function sanitizeTex(raw: string): string {
   if (out && !out.includes("\\end{document}")) out += "\n\\end{document}\n";
   return out.slice(0, MAX_TEX);
 }
-
 export async function POST(req: NextRequest) {
   try {
     const body = (await readBody(req)) as {

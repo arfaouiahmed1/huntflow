@@ -2,7 +2,7 @@
 
 import { forwardRef, useState, useCallback } from "react";
 import { cn } from "@/lib/utils";
-import { Crosshair, FileCode, Loader2 } from "lucide-react";
+import { Crosshair, FileCode, ArrowLeftRight, Loader2, MapPin, MousePointerClick } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 
 export type SynctexForwardResult = {
@@ -23,19 +23,31 @@ interface SynctexViewerProps {
   className?: string;
   highlightBlock?: string | null;
   onForwardResult?: (res: SynctexForwardResult) => void;
-  onReverseResult?: (res: SynctexReverseResult) => void;
-  onHighlightRequest?: (line: number) => void;
-  /** Line to forward-sync (typically first changed line). */
+  /** Reverse result produced by a real PDF click (owned by the page). */
+  reverseResult?: SynctexReverseResult | null;
+  /** Source line to forward-sync (live editor cursor). */
   targetLine?: number | null;
-  reversePage?: number;
-  reverseX?: number;
-  reverseY?: number;
+  /** Reverse pick mode: the next PDF click reverse-syncs. */
+  pickingReverse?: boolean;
+  onPickReverse?: () => void;
 }
 
 const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
-  ({ token, className, highlightBlock, onForwardResult, onReverseResult, onHighlightRequest, targetLine, reversePage, reverseX, reverseY }, ref) => {
+  (
+    {
+      token,
+      className,
+      highlightBlock,
+      onForwardResult,
+      reverseResult,
+      targetLine,
+      pickingReverse,
+      onPickReverse,
+    },
+    ref
+  ) => {
     const [forwardBusy, setForwardBusy] = useState(false);
-    const [reverseBusy, setReverseBusy] = useState(false);
+    const [forwardRes, setForwardRes] = useState<SynctexForwardResult | null>(null);
     const [error, setError] = useState<string | null>(null);
 
     const handleForward = useCallback(async () => {
@@ -55,6 +67,7 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error?.message || data.error || "SyncTeX forward failed");
         const r: SynctexForwardResult = { page: data.page, x: data.x, y: data.y, width: data.width, height: data.height };
+        setForwardRes(r);
         onForwardResult?.(r);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Forward sync failed");
@@ -63,66 +76,111 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
       }
     }, [token, targetLine, onForwardResult]);
 
-    const handleReverse = useCallback(async () => {
+    const handlePickReverse = useCallback(() => {
       if (!token) {
         setError("Compile first to enable SyncTeX — no build token yet.");
         return;
       }
-      setReverseBusy(true);
       setError(null);
-      try {
-        const res = await fetch("/api/resume/synctex/reverse", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, page: reversePage ?? 1, x: reverseX ?? 72, y: reverseY ?? 144 }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error?.message || data.error || "SyncTeX reverse failed");
-        const r: SynctexReverseResult = { line: data.line, column: data.column };
-        onReverseResult?.(r);
-        if (r.line) onHighlightRequest?.(r.line);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Reverse sync failed");
-      } finally {
-        setReverseBusy(false);
-      }
-    }, [token, onReverseResult, onHighlightRequest, reversePage, reverseX, reverseY]);
+      onPickReverse?.();
+    }, [token, onPickReverse]);
 
     return (
-      <div ref={ref} data-testid="synctex-viewer" className={cn("flex items-center gap-1.5", className)}>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="synctex-forward"
-          onClick={handleForward}
-          disabled={forwardBusy || !token}
-          title={token ? `Forward sync line ${targetLine ?? 1} → PDF` : "Compile first"}
-          className="h-7 px-2 text-[11px] text-dim hover:text-[var(--paper)]"
-        >
-          {forwardBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Crosshair className="h-3 w-3" />}
-          <span>Jump to PDF</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          data-testid="synctex-reverse"
-          onClick={handleReverse}
-          disabled={reverseBusy || !token}
-          title={token ? "Reverse sync PDF → source" : "Compile first"}
-          className="h-7 px-2 text-[11px] text-dim hover:text-[var(--paper)]"
-        >
-          {reverseBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <FileCode className="h-3 w-3" />}
-          <span>Jump to source</span>
-        </Button>
-        {highlightBlock && (
-          <span className="hidden rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--chartreuse)] xl:inline">
-            {highlightBlock}
+      <div
+        ref={ref}
+        data-testid="synctex-viewer"
+        className={cn("rounded-xl border border-[var(--line)] bg-black/30 p-3", className)}
+      >
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-[var(--paper)]">
+            <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
+            <span>SyncTeX</span>
+            {highlightBlock && (
+              <span className="ml-1 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--chartreuse)]">
+                {highlightBlock}
+              </span>
+            )}
+          </div>
+          <span className="font-mono text-[10px] text-dim flex items-center gap-1">
+            <MapPin className="h-3 w-3" /> forward | reverse
           </span>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="synctex-forward"
+            onClick={handleForward}
+            disabled={forwardBusy}
+            title={token ? `Forward sync line ${targetLine ?? 1} → PDF` : "Compile first"}
+            className="gap-1.5"
+          >
+            {forwardBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
+            <span>Jump to PDF</span>
+            <span className="hidden font-mono text-[10px] opacity-60 sm:inline">forward</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid="synctex-reverse"
+            onClick={handlePickReverse}
+            title={token ? "Arm reverse sync, then click the PDF" : "Compile first"}
+            className="gap-1.5"
+          >
+            {pickingReverse ? (
+              <MousePointerClick className="h-3.5 w-3.5 animate-pulse" />
+            ) : (
+              <FileCode className="h-3.5 w-3.5" />
+            )}
+            <span>{pickingReverse ? "Click the PDF…" : "Jump to source"}</span>
+            <span className="hidden font-mono text-[10px] opacity-60 sm:inline">reverse</span>
+          </Button>
+        </div>
+
+        {(forwardRes || reverseResult) && (
+          <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[10px] leading-relaxed">
+            {forwardRes && (
+              <div
+                data-testid="synctex-forward-result"
+                className="rounded-lg border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-1.5 text-[var(--chartreuse)]"
+              >
+                <div className="font-bold text-[var(--chartreuse)]">forward → page {forwardRes.page}</div>
+                <div>
+                  x {forwardRes.x.toFixed(1)} · y {forwardRes.y.toFixed(1)}
+                </div>
+              </div>
+            )}
+            {reverseResult && (
+              <div
+                data-testid="synctex-reverse-result"
+                className="rounded-lg border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-2 py-1.5 text-[var(--sky)]"
+              >
+                <div className="font-bold">reverse → line {reverseResult.line}</div>
+                <div>col {reverseResult.column}</div>
+              </div>
+            )}
+          </div>
         )}
+
         {error && (
-          <span data-testid="synctex-error" role="alert" className="truncate text-[11px] text-[var(--coral)]" title={error}>
+          <div data-testid="synctex-error" className="mt-2 rounded-lg border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-2 py-1 text-xs text-[var(--coral)]">
             {error}
-          </span>
+          </div>
+        )}
+
+        {!token && (
+          <p className="mt-2 font-mono text-[10px] leading-relaxed text-dim">
+            Compile the document to get a SyncTeX token. Forward jumps the editor cursor line → PDF; reverse jumps a
+            PDF click → source line.
+          </p>
+        )}
+
+        {pickingReverse && token && (
+          <p role="status" className="mt-2 font-mono text-[10px] leading-relaxed text-[var(--sky)]">
+            Reverse armed — click anywhere on the PDF.
+          </p>
         )}
       </div>
     );

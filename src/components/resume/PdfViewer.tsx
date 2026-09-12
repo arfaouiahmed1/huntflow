@@ -18,7 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 
 if (typeof window !== "undefined") {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
+  pdfjsLib.GlobalWorkerOptions.workerSrc = "/pdf/pdf.worker.min.mjs";
 }
 
 export interface PdfForwardBox {

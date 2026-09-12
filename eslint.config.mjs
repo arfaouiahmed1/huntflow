@@ -17,7 +17,8 @@ const eslintConfig = defineConfig([
     ".claude/**",
     "scripts/**",
     "data/**",
-    "public/**",
+    // Generated pdf.js worker bundle (postinstall output, not source):
+    "public/pdf/**",
   ]),
 ]);
 

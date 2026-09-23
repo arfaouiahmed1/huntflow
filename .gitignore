@@ -82,3 +82,7 @@ fix_*.py
 new_readme_snippet.txt
 old_readme_snippet.txt
 wiki-staging/
+.omo/
+.pytest_cache/
+.ruff_cache/
+.claude/

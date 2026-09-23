@@ -28,7 +28,8 @@
     "eval:agents:benchmark": "node scripts/eval-agents-benchmark.mjs",
     "generate:dashboard": "node scripts/generate-plotly-visualizations.mjs",
     "eval:agents:live": "node scripts/run-live-agent-canary.mjs",
-    "quality:react-doctor": "react-doctor --no-telemetry"
+    "quality:react-doctor": "react-doctor --no-telemetry",
+    "capture:screenshots": "node scripts/capture-screenshots.mjs"
   },
   "dependencies": {
     "@codemirror/legacy-modes": "^6.5.4",

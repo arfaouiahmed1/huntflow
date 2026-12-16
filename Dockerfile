@@ -12,6 +12,8 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
+# Runtime: the app trusts loopback only (Host/Origin filter in src/proxy.ts).
+# Publish with `docker run -p 127.0.0.1:3000:3000`, never `-p 3000:3000`.
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production \

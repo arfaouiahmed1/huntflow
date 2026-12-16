@@ -108,6 +108,8 @@ docker compose up --build
 docker compose --profile agent up --build
 ```
 
+The compose files publish on `127.0.0.1` only, and the API rejects non-loopback `Host` headers. With plain `docker run`, always publish as `-p 127.0.0.1:3000:3000`, never `-p 3000:3000`.
+
 ---
 
 ## Repository Commands & Quality Gates

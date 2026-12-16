@@ -62,6 +62,11 @@ TEMPLATE_LEAK_HTML = f"""<!DOCTYPE html>
 
 
 class ScrapeStaticDynamicRetryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = patch("server.assert_public_url", side_effect=lambda url: url)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @staticmethod
     def request() -> ScrapeRequest:
         return ScrapeRequest(url=URL)

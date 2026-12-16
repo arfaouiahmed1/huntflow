@@ -1,65 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as cheerio from 'cheerio';
-import { isIP } from 'node:net';
 import { readJsonResponse } from '@/lib/errors';
 import { stripNonContent, htmlToMarkdown, sanitizeDescription, sanitizeScrapeResponse } from '@/lib/scrapeSanitize';
+import { assertPublicUrl, safeFetch } from '@/lib/ssrf';
 import { AGENT_BASE_URL as AGENT_URL, agentHeaders } from '@/lib/agentClient';
-
-/** Block SSRF targets: localhost, loopback, link-local, private + reserved IPs.
-
-    Uses node:net to catch obfuscations (decimal/hex IPs, IPv4-mapped IPv6,
-    trailing-dot hostnames) that a textual check misses. DNS names are
-    resolved by the fetch itself; literal IPs are validated directly.
- */
-function assertPublicUrl(raw: string): URL {
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    throw new Error('Invalid URL');
-  }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new Error('Only http(s) URLs are supported');
-  }
-
-  let hostname = u.hostname.toLowerCase();
-  // strip trailing dot(s) — "localhost." and "127.0.0.1." are the same host
-  hostname = hostname.replace(/\.+$/, '');
-
-  if (hostname === 'localhost' || hostname.endsWith('.localhost')) {
-    throw new Error('Local addresses are not allowed');
-  }
-
-  const ipVersion = isIP(hostname);
-  if (ipVersion === 4) {
-    const [a, b] = hostname.split('.').map(Number);
-    if (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      a >= 224 // multicast + reserved
-    ) {
-      throw new Error('Private/reserved IP ranges are not allowed');
-    }
-  } else if (ipVersion === 6) {
-    const norm = hostname.replace(/^\[|\]$/g, '');
-    const lower = norm.toLowerCase();
-    if (
-      lower === '::1' ||
-      lower.startsWith('::ffff:') || // IPv4-mapped
-      lower.startsWith('fe80:') || // link-local
-      lower.startsWith('fc') ||
-      lower.startsWith('fd') // unique local
-    ) {
-      throw new Error('Loopback/link-local/private IPv6 is not allowed');
-    }
-  }
-
-  return u;
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -70,7 +14,7 @@ export async function POST(req: NextRequest) {
     }
 
     try {
-      assertPublicUrl(url);
+      await assertPublicUrl(url);
     } catch (err) {
       return NextResponse.json({ error: (err as Error).message }, { status: 400 });
     }
@@ -112,7 +56,7 @@ export async function POST(req: NextRequest) {
 
 async function scrapeWithCheerio(url: string) {
   // Scrapling-style adaptive fetch with browser-like headers
-  const response = await fetch(url, {
+  const response = await safeFetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',

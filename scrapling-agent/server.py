@@ -32,6 +32,7 @@ import httpx
 from connectors.registry import get_connector
 from connectors.ats import detect_ats_provider
 from rate_limiter import CrawlerRateLimiter
+from url_guard import assert_public_url
 
 _rate_limiter = CrawlerRateLimiter(default_rps=2.0)
 
@@ -393,6 +394,14 @@ def ts() -> str:
 # ---------------------------------------------------------------------------
 # Scrape
 # ---------------------------------------------------------------------------
+
+def require_public_url(url: str) -> str:
+    """Reject non-public targets with HTTP 400 before any fetch."""
+    try:
+        return assert_public_url(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 class ScrapeRequest(BaseModel):
     url: str
@@ -765,6 +774,7 @@ def _scrape_dynamic(url: str, run_id: str = "") -> dict[str, str]:
 
 @app.post("/scrape")
 def scrape(req: ScrapeRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+    require_public_url(req.url)
     run_id = start_run("scrape", req.url, "Scrape")
     try:
         record(run_id, "⚡ Static fetch via TLS impersonation…", "info")
@@ -1519,6 +1529,7 @@ def _detect_and_fill(page, profile: dict, documents: dict, logs: list, submit: b
 
 @app.post("/apply")
 def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+    require_public_url(req.url)
     logs: list[dict[str, str]] = []
     run_id = start_run("apply", req.url, "Auto-apply")
 
@@ -2011,6 +2022,7 @@ def linkedin_profile(req: ScrapeRequest, _auth: None = Depends(require_token)):
         handle = f"https://www.linkedin.com/in/{handle}"
     if not handle.startswith("http"):
         handle = "https://" + handle
+    require_public_url(handle)
 
     run_id = start_run("linkedin", handle, "Profile scrape")
     with _linkedin_lock, sync_playwright() as p:
@@ -2046,6 +2058,7 @@ def linkedin_import(req: ScrapeRequest, _auth: None = Depends(require_token)):
         handle = f"https://www.linkedin.com/in/{handle}"
     if not handle.startswith("http"):
         handle = "https://" + handle
+    require_public_url(handle)
 
     run_id = start_run("linkedin", handle, "Profile import")
     with _linkedin_lock, sync_playwright() as p:
@@ -2080,6 +2093,7 @@ def linkedin_jobs_search(req: ScrapeRequest, _auth: None = Depends(require_token
     url = req.url.strip()
     if "linkedin.com/jobs" not in url:
         raise RuntimeError("Provide a linkedin.com/jobs/search/?keywords=…&location=… URL")
+    require_public_url(url)
 
     run_id = start_run("linkedin", url, "Jobs search")
     with _linkedin_lock, sync_playwright() as p:

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toErrorMessage, AppError } from "@/lib/errors";
 import { importAllData, BackupData } from "@/lib/db";
 import { settingsRepo } from "@/lib/db";
-import { isMasked } from "@/lib/masking";
+import { restoreRedactedSetting } from "@/lib/masking";
 
 const SAFE_SETTING_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
@@ -13,41 +13,11 @@ function writeSetting(out: Record<string, string>, key: string, value: string): 
 
 function restoreMaskedSecrets(settings: Record<string, string>): Record<string, string> {
   const out = Object.create(null) as Record<string, string>;
-  let storedProviders: { id: string; apiKey?: string }[] = [];
-  let storedMail: { imapPass?: string; smtpPass?: string } = {};
-  try {
-    storedProviders = JSON.parse(settingsRepo.get("llm_providers") ?? "[]");
-  } catch { /* no stored chain */ }
-  try {
-    storedMail = JSON.parse(settingsRepo.get("mail_settings") ?? "{}");
-  } catch { /* no stored settings */ }
-  const keyById = new Map(storedProviders.map((p) => [p.id, p.apiKey ?? ""]));
-
+  const stored = settingsRepo.all();
   for (const [key, value] of Object.entries(settings)) {
     if (!SAFE_SETTING_KEY.test(key)) continue;
-    if (key === "llm_providers") {
-      try {
-        const chain = JSON.parse(value) as { id: string; apiKey?: string }[];
-        writeSetting(out, key, JSON.stringify(
-          chain.map((p) => (isMasked(p.apiKey) ? { ...p, apiKey: keyById.get(p.id) ?? "" } : p)),
-        ));
-      } catch {
-        writeSetting(out, key, value);
-      }
-    } else if (key === "mail_settings") {
-      try {
-        const ms = JSON.parse(value) as { imapPass?: string; smtpPass?: string };
-        writeSetting(out, key, JSON.stringify({
-          ...ms,
-          imapPass: isMasked(ms.imapPass) ? storedMail.imapPass ?? "" : ms.imapPass,
-          smtpPass: isMasked(ms.smtpPass) ? storedMail.smtpPass ?? "" : ms.smtpPass,
-        }));
-      } catch {
-        writeSetting(out, key, value);
-      }
-    } else {
-      writeSetting(out, key, value);
-    }
+    const restored = restoreRedactedSetting(key, value, stored[key]);
+    if (restored !== null) writeSetting(out, key, restored);
   }
   return out;
 }

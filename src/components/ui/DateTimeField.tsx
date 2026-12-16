@@ -7,6 +7,7 @@ import { Calendar as CalendarIcon, Clock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Calendar from "@/components/ui/Calendar";
 import Select from "@/components/ui/Select";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 /**
  * Themed datetime field (replaces native <input type="datetime-local">).
@@ -87,7 +88,7 @@ export default function DateTimeField({
   };
 
   const updateTime = (h: string, m: string) => {
-    const d = datePart || new Date().toISOString().slice(0, 10);
+    const d = datePart || todayDateOnly();
     const hh = h.padStart(2, "0");
     const mm = m.padStart(2, "0");
     onChange(`${d}T${hh}:${mm}`);

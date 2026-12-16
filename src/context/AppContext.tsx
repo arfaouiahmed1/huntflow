@@ -43,6 +43,7 @@ import {
 import { readJsonResponse, toErrorMessage } from '../lib/errors';
 import { useToast } from '@/components/ui/Toaster';
 import { fetchStats } from '@/lib/api/stats';
+import { todayDateOnly } from '@/lib/dateOnly';
 
 export interface AnalyticsStats {
   funnel: { status: string; count: number }[];
@@ -114,6 +115,12 @@ export interface LinkedInLoginResult {
   checkedAt?: string;
 }
 
+export interface BatchResult {
+  completed: number;
+  failed: number;
+  failures: { jobId: string; message: string }[];
+}
+
 interface AppContextType {
   applications: JobApplication[];
   profile: UserProfile;
@@ -141,6 +148,10 @@ interface AppContextType {
   updateContact: (id: string, partial: Partial<Contact>) => void;
   deleteContact: (id: string) => void;
   addEmail: (email: Omit<EmailMessage, 'id' | 'sentAt'>) => EmailMessage;
+  /** Put an email the server already stored (e.g. the /api/mail/send result) into state, without a second write. */
+  adoptEmail: (email: EmailMessage) => void;
+  /** Put jobs the server already stored (e.g. promoted inbox jobs) into state, without a write. */
+  adoptApplications: (jobs: JobApplication[]) => void;
   updateEmail: (id: string, partial: Partial<EmailMessage>) => void;
   deleteEmail: (id: string) => void;
   addInterview: (interview: Omit<InterviewEvent, 'id' | 'createdAt'>) => InterviewEvent;
@@ -174,8 +185,8 @@ interface AppContextType {
   triggerAutoApplyBatch: (
     jobIds: string[],
     opts?: { submit?: boolean; concurrency?: number }
-  ) => Promise<{ completed: number; failed: number }>;
-  triggerMatchBatch: (jobIds: string[], concurrency?: number) => Promise<void>;
+  ) => Promise<BatchResult>;
+  triggerMatchBatch: (jobIds: string[], concurrency?: number) => Promise<BatchResult>;
   updateCardStatus: (jobId: string, cardId: string, status: 'unstudied' | 'learning' | 'mastered') => void;
   checkLinkedInSession: () => Promise<LinkedInLoginResult>;
   openLinkedInLogin: () => Promise<LinkedInLoginResult>;
@@ -277,26 +288,40 @@ function restoreEntityAtOriginalIndex<T extends { id: string }>(
   return copy;
 }
 
+/**
+ * State that is also readable synchronously. Handlers read `ref.current` instead of a stale
+ * closure, and updater functions run here, never inside React, so no side effect can fire twice.
+ */
+function useSyncedState<T>(initial: T) {
+  const [state, setState] = useState<T>(initial);
+  const ref = useRef<T>(state);
+  const set = useCallback((next: T | ((prev: T) => T)) => {
+    ref.current = typeof next === 'function' ? (next as (prev: T) => T)(ref.current) : next;
+    setState(ref.current);
+  }, []);
+  return [state, set, ref] as const;
+}
+
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   // Keep the first server and browser render identical. Browser-only storage
   // is restored in the mount effect below, then reconciled with SQLite.
-  const [applications, setApplications] = useState<JobApplication[]>(initialJobs);
-  const [profile, setProfile] = useState<UserProfile>(initialProfile);
+  const [applications, setApplications, applicationsRef] = useSyncedState<JobApplication[]>(initialJobs);
+  const [profile, setProfile, profileRef] = useSyncedState<UserProfile>(initialProfile);
   const [insights, setInsights] = useState<GlobalInsights | null>(null);
   const [loadingInsights, setLoadingInsights] = useState(false);
   const [llmSettings, setLLMSettings] = useState<LLMSettings>(DEFAULT_LLM_SETTINGS);
-  const [providers, setProviders] = useState<LLMProvider[]>([]);
-  const [agentModelRoutes, setAgentModelRoutes] = useState<AgentModelRoute[]>([]);
+  const [providers, setProviders, providersRef] = useSyncedState<LLMProvider[]>([]);
+  const [agentModelRoutes, setAgentModelRoutes, agentModelRoutesRef] = useSyncedState<AgentModelRoute[]>([]);
   const [dataReady, setDataReady] = useState(false);
 
   /* ------------------------- DB collections ------------------------- */
 
-  const [contacts, setContacts] = useState<Contact[]>([]);
-  const [emails, setEmails] = useState<EmailMessage[]>([]);
-  const [interviews, setInterviews] = useState<InterviewEvent[]>([]);
-  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [contacts, setContacts, contactsRef] = useSyncedState<Contact[]>([]);
+  const [emails, setEmails, emailsRef] = useSyncedState<EmailMessage[]>([]);
+  const [interviews, setInterviews, interviewsRef] = useSyncedState<InterviewEvent[]>([]);
+  const [reminders, setReminders, remindersRef] = useSyncedState<Reminder[]>([]);
   const [stats, setStats] = useState<AnalyticsStats | null>(null);
-  const [mailSettings, setMailSettings] = useState<MailSettings>(EMPTY_MAIL_SETTINGS);
+  const [mailSettings, setMailSettings, mailSettingsRef] = useSyncedState<MailSettings>(EMPTY_MAIL_SETTINGS);
   const [cloudinarySettings, setCloudinarySettings] = useState<CloudinarySettings>(EMPTY_CLOUDINARY_SETTINGS);
 
   /* ------------------------- Toast notification & throttling ------------------------- */
@@ -316,16 +341,61 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     [toast]
   );
 
+  /* Only the newest stats response may land; an older, slower one is dropped. */
+  const statsSeq = useRef(0);
   const refreshStats = useCallback(async () => {
+    const seq = ++statsSeq.current;
     try {
       const data = await fetchStats();
-      setStats(data);
+      if (seq === statsSeq.current) setStats(data);
     } catch (err) {
-      showToastError(`Stats unavailable: ${toErrorMessage(err)}`);
+      if (seq === statsSeq.current) showToastError(`Stats unavailable: ${toErrorMessage(err)}`);
     }
   }, [showToastError]);
 
   /* ------------------------- Resilient Persistence Helpers ------------------------- */
+
+  /* Writes to one entity run strictly in order, and a write that a newer one has already replaced
+     is skipped (every write carries the full object). Only the newest write may roll the UI back or
+     refresh stats, so a stale failure can never undo a newer edit. When the newest write fails, the
+     UI goes back past every earlier write that never reached the server, to the last saved state. */
+  const writeSeq = useRef(0);
+  const writeChain = useRef(new Map<string, Promise<unknown>>());
+  const writeLog = useRef(new Map<string, { seq: number; rollback: () => void; saved: boolean }[]>());
+
+  const enqueueWrite = useCallback(async (key: string, rollback: () => void, task: () => Promise<void>) => {
+    const seq = ++writeSeq.current;
+    const log = writeLog.current.get(key) ?? [];
+    const entry = { seq, rollback, saved: false };
+    log.push(entry);
+    writeLog.current.set(key, log);
+    const isLatest = () => log[log.length - 1] === entry;
+
+    const prior = writeChain.current.get(key) ?? Promise.resolve();
+    const mine = prior.then(async () => {
+      if (!isLatest()) return { err: null as unknown };
+      try {
+        await task();
+        entry.saved = true;
+        log.splice(0, log.indexOf(entry));
+        return { err: null as unknown };
+      } catch (err) {
+        return { err };
+      }
+    });
+    writeChain.current.set(key, mine);
+    const { err } = await mine;
+    const latest = isLatest();
+    let rollbackAll = () => {};
+    if (latest) {
+      const failed: (() => void)[] = [];
+      for (let i = log.length - 1; i >= 0 && !log[i].saved; i--) failed.push(log[i].rollback);
+      rollbackAll = () => failed.forEach((r) => r());
+      writeLog.current.delete(key);
+      writeChain.current.delete(key);
+    }
+    return { ok: err === null, err, latest, rollbackAll };
+  }, []);
 
   const persistEntityWithRollback = useCallback(
     async <T extends { id: string }>(
@@ -335,27 +405,25 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       actionLabel: string,
       entityLabel?: string
     ): Promise<boolean> => {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+      const { ok, err, latest, rollbackAll } = await enqueueWrite(`${collection}:${entity.id}`, rollback, async () => {
         const res = await fetch(`/api/data/${collection}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(entity),
         });
-        if (!res.ok) {
-          const errMsg = await extractErrorMessage(res);
-          throw new Error(errMsg);
-        }
-        return true;
-      } catch (err) {
-        rollback();
-        const errorDetail = toErrorMessage(err);
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+      });
+      if (!ok) {
+        if (latest) rollbackAll();
         const label = entityLabel ? ` "${entityLabel}"` : '';
-        showToastError(`Failed to ${actionLabel}${label}: ${errorDetail}. Changes rolled back.`);
-        return false;
+        showToastError(
+          `Failed to ${actionLabel}${label}: ${toErrorMessage(err)}.${latest ? ' Changes rolled back.' : ' A newer edit replaced it.'}`
+        );
       }
+      if (latest) void refreshStats();
+      return ok;
     },
-    [showToastError]
+    [enqueueWrite, refreshStats, showToastError]
   );
 
   const deleteEntityWithRollback = useCallback(
@@ -366,25 +434,19 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       actionLabel: string,
       entityLabel?: string
     ): Promise<boolean> => {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        const res = await fetch(`/api/data/${collection}/${id}`, {
-          method: 'DELETE',
-        });
-        if (!res.ok) {
-          const errMsg = await extractErrorMessage(res);
-          throw new Error(errMsg);
-        }
-        return true;
-      } catch (err) {
-        rollback();
-        const errorDetail = toErrorMessage(err);
+      const { ok, err, latest, rollbackAll } = await enqueueWrite(`${collection}:${id}`, rollback, async () => {
+        const res = await fetch(`/api/data/${collection}/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+      });
+      if (!ok) {
+        if (latest) rollbackAll();
         const label = entityLabel ? ` "${entityLabel}"` : '';
-        showToastError(`Failed to delete ${actionLabel}${label}: ${errorDetail}. Restored.`);
-        return false;
+        showToastError(`Failed to delete ${actionLabel}${label}: ${toErrorMessage(err)}.${latest ? ' Restored.' : ''}`);
       }
+      if (latest) void refreshStats();
+      return ok;
     },
-    [showToastError]
+    [enqueueWrite, refreshStats, showToastError]
   );
 
   const persistSettingsWithRollback = useCallback(
@@ -394,26 +456,23 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       rollback: () => void,
       actionLabel: string
     ): Promise<boolean> => {
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+      const { ok, err, latest, rollbackAll } = await enqueueWrite(`settings:${key}`, rollback, async () => {
         const res = await fetch('/api/data/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ [key]: value }),
         });
-        if (!res.ok) {
-          const errMsg = await extractErrorMessage(res);
-          throw new Error(errMsg);
-        }
-        return true;
-      } catch (err) {
-        rollback();
-        const errorDetail = toErrorMessage(err);
-        showToastError(`Failed to ${actionLabel}: ${errorDetail}. Changes rolled back.`);
-        return false;
+        if (!res.ok) throw new Error(await extractErrorMessage(res));
+      });
+      if (!ok) {
+        if (latest) rollbackAll();
+        showToastError(
+          `Failed to ${actionLabel}: ${toErrorMessage(err)}.${latest ? ' Changes rolled back.' : ' A newer edit replaced it.'}`
+        );
       }
+      return ok;
     },
-    [showToastError]
+    [enqueueWrite, showToastError]
   );
 
   const applyDataPayload = useCallback(
@@ -471,7 +530,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         }
       }
     },
-    []
+    [setAgentModelRoutes, setApplications, setContacts, setEmails, setInterviews, setMailSettings, setProfile, setProviders, setReminders]
   );
 
   const refreshData = useCallback(async () => {
@@ -585,7 +644,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         if (!cancelled) showToastError(`Stats unavailable: ${toErrorMessage(err)}`);
       });
     return () => { cancelled = true; };
-  }, [applyDataPayload, showToastError]);
+  }, [applyDataPayload, setAgentModelRoutes, setApplications, setProfile, showToastError]);
 
   /* LocalStorage mirrors stay for offline fallback */
   useEffect(() => {
@@ -622,62 +681,57 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const updateProviders = useCallback(
     (chain: LLMProvider[]) => {
-      setProviders((prev) => {
-        const prevProviders = prev;
-        const prevLLMSettings = llmSettings;
-        localStorage.setItem('huntflow_provider_chain', JSON.stringify(chain));
-        const first = chain.find((p) => p.enabled);
-        if (first) setLLMSettings(llmSettingsFrom(first));
+      const prevProviders = providersRef.current;
+      const prevLLMSettings = llmSettings;
+      setProviders(chain);
+      localStorage.setItem('huntflow_provider_chain', JSON.stringify(chain));
+      const first = chain.find((p) => p.enabled);
+      if (first) setLLMSettings(llmSettingsFrom(first));
 
-        void persistSettingsWithRollback(
-          'llm_providers',
-          JSON.stringify(chain),
-          () => {
-            setProviders(prevProviders);
-            localStorage.setItem('huntflow_provider_chain', JSON.stringify(prevProviders));
-            setLLMSettings(prevLLMSettings);
-          },
-          'update LLM provider chain'
-        );
-        return chain;
-      });
+      void persistSettingsWithRollback(
+        'llm_providers',
+        JSON.stringify(chain),
+        () => {
+          setProviders(prevProviders);
+          localStorage.setItem('huntflow_provider_chain', JSON.stringify(prevProviders));
+          setLLMSettings(prevLLMSettings);
+        },
+        'update LLM provider chain'
+      );
     },
-    [llmSettings, persistSettingsWithRollback]
+    [llmSettings, persistSettingsWithRollback, providersRef, setProviders]
   );
 
   const updateAgentModelRoutes = useCallback(
     (routes: AgentModelRoute[]) => {
-      setAgentModelRoutes((previous) => {
-        localStorage.setItem(AGENT_ROUTING_STORAGE_KEY, JSON.stringify(routes));
-        void persistSettingsWithRollback(
-          'llm_agent_routes',
-          JSON.stringify(routes),
-          () => {
-            setAgentModelRoutes(previous);
-            localStorage.setItem(AGENT_ROUTING_STORAGE_KEY, JSON.stringify(previous));
-          },
-          'update per-agent model routing'
-        );
-        return routes;
-      });
+      const previous = agentModelRoutesRef.current;
+      setAgentModelRoutes(routes);
+      localStorage.setItem(AGENT_ROUTING_STORAGE_KEY, JSON.stringify(routes));
+      void persistSettingsWithRollback(
+        'llm_agent_routes',
+        JSON.stringify(routes),
+        () => {
+          setAgentModelRoutes(previous);
+          localStorage.setItem(AGENT_ROUTING_STORAGE_KEY, JSON.stringify(previous));
+        },
+        'update per-agent model routing'
+      );
     },
-    [persistSettingsWithRollback]
+    [agentModelRoutesRef, persistSettingsWithRollback, setAgentModelRoutes]
   );
 
   const saveMailSettings = useCallback(
     (s: MailSettings) => {
-      setMailSettings((prev) => {
-        const prevMail = prev;
-        void persistSettingsWithRollback(
-          'mail_settings',
-          JSON.stringify(s),
-          () => setMailSettings(prevMail),
-          'save mail settings'
-        );
-        return s;
-      });
+      const prevMail = mailSettingsRef.current;
+      setMailSettings(s);
+      void persistSettingsWithRollback(
+        'mail_settings',
+        JSON.stringify(s),
+        () => setMailSettings(prevMail),
+        'save mail settings'
+      );
     },
-    [persistSettingsWithRollback]
+    [mailSettingsRef, persistSettingsWithRollback, setMailSettings]
   );
 
   const saveCloudinarySettings = useCallback(
@@ -696,22 +750,20 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const updateProfile = useCallback(
     (newProfile: UserProfile) => {
-      setProfile((prev) => {
-        const prevProfile = prev;
-        localStorage.setItem('job_finder_profile', JSON.stringify(newProfile));
-        void persistSettingsWithRollback(
-          'profile',
-          JSON.stringify(newProfile),
-          () => {
-            setProfile(prevProfile);
-            localStorage.setItem('job_finder_profile', JSON.stringify(prevProfile));
-          },
-          'save profile'
-        );
-        return newProfile;
-      });
+      const prevProfile = profileRef.current;
+      setProfile(newProfile);
+      localStorage.setItem('job_finder_profile', JSON.stringify(newProfile));
+      void persistSettingsWithRollback(
+        'profile',
+        JSON.stringify(newProfile),
+        () => {
+          setProfile(prevProfile);
+          localStorage.setItem('job_finder_profile', JSON.stringify(prevProfile));
+        },
+        'save profile'
+      );
     },
-    [persistSettingsWithRollback]
+    [persistSettingsWithRollback, profileRef, setProfile]
   );
 
   /* After marking a job as applied, scan the inbox for any mail from that
@@ -742,7 +794,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     } catch (err) {
       showToastError(`Inbox sync failed: ${toErrorMessage(err)}`);
     }
-  }, [refreshStats, showToastError]);
+  }, [refreshStats, setEmails, setInterviews, showToastError]);
 
   /* ------------------------- Applications CRUD ------------------------- */
 
@@ -750,85 +802,93 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     (data: Omit<JobApplication, 'id' | 'createdDate'>): JobApplication => {
       const newApp: JobApplication = {
         ...data,
-        id: 'job-' + Date.now(),
-        createdDate: new Date().toISOString().split('T')[0],
+        id: 'job-' + crypto.randomUUID(),
+        createdDate: todayDateOnly(),
         autoApplyStatus: data.autoApplyStatus || 'idle',
         autoApplyLogs: data.autoApplyLogs || [],
       };
       setApplications((prev) => [newApp, ...prev]);
-      refreshStats();
 
       void persistEntityWithRollback(
         'jobs',
         newApp,
-        () => {
-          setApplications((prev) => prev.filter((app) => app.id !== newApp.id));
-          refreshStats();
-        },
+        () => setApplications((prev) => prev.filter((app) => app.id !== newApp.id)),
         'add application',
         newApp.title || 'Untitled'
       );
       return newApp;
     },
-    [persistEntityWithRollback, refreshStats]
+    [persistEntityWithRollback, setApplications]
+  );
+
+  const adoptApplications = useCallback(
+    (jobs: JobApplication[]) => {
+      if (jobs.length === 0) return;
+      const incoming = new Map(jobs.map((j) => [j.id, j]));
+      setApplications((prev) => [
+        ...jobs.filter((j) => !prev.some((a) => a.id === j.id)),
+        ...prev.map((a) => incoming.get(a.id) ?? a),
+      ]);
+    },
+    [setApplications]
   );
 
   const updateApplication = useCallback(
     (id: string, partial: Partial<JobApplication>) => {
-      setApplications((prev) => {
-        const target = prev.find((a) => a.id === id);
-        if (!target) return prev;
-        const previous = target;
-        const justApplied = partial.status === 'applied' && target.status !== 'applied';
-        const updated = { ...target, ...partial };
+      const previous = applicationsRef.current.find((a) => a.id === id);
+      if (!previous) return;
+      const justApplied = partial.status === 'applied' && previous.status !== 'applied';
+      const updated = { ...previous, ...partial };
+      setApplications((prev) => prev.map((app) => (app.id === id ? updated : app)));
 
-        void (async () => {
-          const ok = await persistEntityWithRollback(
-            'jobs',
-            updated,
-            () => {
-              setApplications((curr) => curr.map((app) => (app.id === id ? previous : app)));
-              refreshStats();
-            },
-            'update application',
-            target.title || 'Job'
-          );
-          if (ok && justApplied) {
-            syncInboxAfterApply();
-          }
-        })();
-
-        return prev.map((app) => (app.id === id ? updated : app));
-      });
-      refreshStats();
+      void (async () => {
+        const ok = await persistEntityWithRollback(
+          'jobs',
+          updated,
+          () => setApplications((curr) => curr.map((app) => (app.id === id ? previous : app))),
+          'update application',
+          previous.title || 'Job'
+        );
+        if (ok && justApplied) void syncInboxAfterApply();
+      })();
     },
-    [persistEntityWithRollback, refreshStats, syncInboxAfterApply]
+    [applicationsRef, persistEntityWithRollback, setApplications, syncInboxAfterApply]
   );
 
   const deleteApplication = useCallback(
     (id: string) => {
-      setApplications((prev) => {
-        const targetIndex = prev.findIndex((a) => a.id === id);
-        if (targetIndex === -1) return prev;
-        const previous = prev[targetIndex];
-        const snapshot = prev;
+      const snapshot = applicationsRef.current;
+      const targetIndex = snapshot.findIndex((a) => a.id === id);
+      if (targetIndex === -1) return;
+      const previous = snapshot[targetIndex];
 
-        void deleteEntityWithRollback(
-          'jobs',
-          id,
-          () => {
-            setApplications((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
-            refreshStats();
-          },
-          'application',
-          previous.title || 'Job'
-        );
+      /* The server deletes a job's emails, interviews and reminders with it; mirror that here. */
+      const emailsSnapshot = emailsRef.current;
+      const interviewsSnapshot = interviewsRef.current;
+      const remindersSnapshot = remindersRef.current;
+      const droppedEmails = emailsSnapshot.filter((e) => e.jobId === id);
+      const droppedInterviews = interviewsSnapshot.filter((it) => it.jobId === id);
+      const droppedReminders = remindersSnapshot.filter((r) => r.refId === id);
 
-        return prev.filter((app) => app.id !== id);
-      });
-      refreshStats();
+      setApplications((prev) => prev.filter((app) => app.id !== id));
+      setEmails((prev) => prev.filter((e) => e.jobId !== id));
+      setInterviews((prev) => prev.filter((it) => it.jobId !== id));
+      setReminders((prev) => prev.filter((r) => r.refId !== id));
+
+      void deleteEntityWithRollback(
+        'jobs',
+        id,
+        () => {
+          setApplications((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
+          setEmails((curr) => droppedEmails.reduce((acc, e) => restoreEntityAtOriginalIndex(acc, e, emailsSnapshot, emailsSnapshot.indexOf(e)), curr));
+          setInterviews((curr) => droppedInterviews.reduce((acc, it) => restoreEntityAtOriginalIndex(acc, it, interviewsSnapshot, interviewsSnapshot.indexOf(it)), curr));
+          setReminders((curr) => droppedReminders.reduce((acc, r) => restoreEntityAtOriginalIndex(acc, r, remindersSnapshot, remindersSnapshot.indexOf(r)), curr));
+        },
+        'application',
+        previous.title || 'Job'
+      );
     },
-    [deleteEntityWithRollback, refreshStats]
+    [applicationsRef, deleteEntityWithRollback, emailsRef, interviewsRef, remindersRef, setApplications, setEmails, setInterviews, setReminders]
   );
 
   /* ------------------------- Contacts ------------------------- */
@@ -836,294 +896,232 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const addContact = useCallback(
     (data: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>): Contact => {
       const now = new Date().toISOString();
-      const contact: Contact = { ...data, id: 'c-' + Date.now(), createdAt: now, updatedAt: now };
+      const contact: Contact = { ...data, id: 'c-' + crypto.randomUUID(), createdAt: now, updatedAt: now };
       setContacts((prev) => [contact, ...prev]);
-      refreshStats();
 
       void persistEntityWithRollback(
         'contacts',
         contact,
-        () => {
-          setContacts((prev) => prev.filter((c) => c.id !== contact.id));
-          refreshStats();
-        },
+        () => setContacts((prev) => prev.filter((c) => c.id !== contact.id)),
         'add contact',
         contact.name || 'Contact'
       );
       return contact;
     },
-    [persistEntityWithRollback, refreshStats]
+    [persistEntityWithRollback, setContacts]
   );
 
   const updateContact = useCallback(
     (id: string, partial: Partial<Contact>) => {
-      setContacts((prev) => {
-        const target = prev.find((c) => c.id === id);
-        if (!target) return prev;
-        const previous = target;
-        const updated = { ...target, ...partial, updatedAt: new Date().toISOString() };
+      const previous = contactsRef.current.find((c) => c.id === id);
+      if (!previous) return;
+      const updated = { ...previous, ...partial, updatedAt: new Date().toISOString() };
+      setContacts((prev) => prev.map((c) => (c.id === id ? updated : c)));
 
-        void persistEntityWithRollback(
-          'contacts',
-          updated,
-          () => {
-            setContacts((curr) => curr.map((c) => (c.id === id ? previous : c)));
-            refreshStats();
-          },
-          'update contact',
-          target.name || 'Contact'
-        );
-
-        return prev.map((c) => (c.id === id ? updated : c));
-      });
-      refreshStats();
+      void persistEntityWithRollback(
+        'contacts',
+        updated,
+        () => setContacts((curr) => curr.map((c) => (c.id === id ? previous : c))),
+        'update contact',
+        previous.name || 'Contact'
+      );
     },
-    [persistEntityWithRollback, refreshStats]
+    [contactsRef, persistEntityWithRollback, setContacts]
   );
 
   const deleteContact = useCallback(
     (id: string) => {
-      setContacts((prev) => {
-        const targetIndex = prev.findIndex((c) => c.id === id);
-        if (targetIndex === -1) return prev;
-        const previous = prev[targetIndex];
-        const snapshot = prev;
+      const snapshot = contactsRef.current;
+      const targetIndex = snapshot.findIndex((c) => c.id === id);
+      if (targetIndex === -1) return;
+      const previous = snapshot[targetIndex];
+      setContacts((prev) => prev.filter((c) => c.id !== id));
 
-        void deleteEntityWithRollback(
-          'contacts',
-          id,
-          () => {
-            setContacts((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
-            refreshStats();
-          },
-          'contact',
-          previous.name || 'Contact'
-        );
-
-        return prev.filter((c) => c.id !== id);
-      });
-      refreshStats();
+      void deleteEntityWithRollback(
+        'contacts',
+        id,
+        () => setContacts((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex)),
+        'contact',
+        previous.name || 'Contact'
+      );
     },
-    [deleteEntityWithRollback, refreshStats]
+    [contactsRef, deleteEntityWithRollback, setContacts]
   );
 
   /* ------------------------- Emails ------------------------- */
 
   const addEmail = useCallback(
     (data: Omit<EmailMessage, 'id' | 'sentAt'>): EmailMessage => {
-      const email: EmailMessage = { ...data, id: 'e-' + Date.now(), sentAt: new Date().toISOString() };
+      const email: EmailMessage = { ...data, id: 'e-' + crypto.randomUUID(), sentAt: new Date().toISOString() };
       setEmails((prev) => [email, ...prev]);
 
       void persistEntityWithRollback(
         'emails',
         email,
-        () => {
-          setEmails((prev) => prev.filter((e) => e.id !== email.id));
-        },
+        () => setEmails((prev) => prev.filter((e) => e.id !== email.id)),
         'save email',
         email.subject || 'Email'
       );
       return email;
     },
-    [persistEntityWithRollback]
+    [persistEntityWithRollback, setEmails]
+  );
+
+  const adoptEmail = useCallback(
+    (email: EmailMessage) => {
+      setEmails((prev) => [email, ...prev.filter((e) => e.id !== email.id)]);
+      void refreshStats();
+    },
+    [refreshStats, setEmails]
   );
 
   const updateEmail = useCallback(
     (id: string, partial: Partial<EmailMessage>) => {
-      setEmails((prev) => {
-        const target = prev.find((e) => e.id === id);
-        if (!target) return prev;
-        const previous = target;
-        const updated = { ...target, ...partial };
+      const previous = emailsRef.current.find((e) => e.id === id);
+      if (!previous) return;
+      const updated = { ...previous, ...partial };
+      setEmails((prev) => prev.map((e) => (e.id === id ? updated : e)));
 
-        void persistEntityWithRollback(
-          'emails',
-          updated,
-          () => {
-            setEmails((curr) => curr.map((e) => (e.id === id ? previous : e)));
-          },
-          'update email',
-          target.subject || 'Email'
-        );
-
-        return prev.map((e) => (e.id === id ? updated : e));
-      });
+      void persistEntityWithRollback(
+        'emails',
+        updated,
+        () => setEmails((curr) => curr.map((e) => (e.id === id ? previous : e))),
+        'update email',
+        previous.subject || 'Email'
+      );
     },
-    [persistEntityWithRollback]
+    [emailsRef, persistEntityWithRollback, setEmails]
   );
 
   const deleteEmail = useCallback(
     (id: string) => {
-      setEmails((prev) => {
-        const targetIndex = prev.findIndex((e) => e.id === id);
-        if (targetIndex === -1) return prev;
-        const previous = prev[targetIndex];
-        const snapshot = prev;
+      const snapshot = emailsRef.current;
+      const targetIndex = snapshot.findIndex((e) => e.id === id);
+      if (targetIndex === -1) return;
+      const previous = snapshot[targetIndex];
+      setEmails((prev) => prev.filter((e) => e.id !== id));
 
-        void deleteEntityWithRollback(
-          'emails',
-          id,
-          () => {
-            setEmails((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
-          },
-          'email',
-          previous.subject || 'Email'
-        );
-
-        return prev.filter((e) => e.id !== id);
-      });
+      void deleteEntityWithRollback(
+        'emails',
+        id,
+        () => setEmails((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex)),
+        'email',
+        previous.subject || 'Email'
+      );
     },
-    [deleteEntityWithRollback]
+    [deleteEntityWithRollback, emailsRef, setEmails]
   );
 
   /* ------------------------- Interviews ------------------------- */
 
   const addInterview = useCallback(
     (data: Omit<InterviewEvent, 'id' | 'createdAt'>): InterviewEvent => {
-      const interview: InterviewEvent = { ...data, id: 'i-' + Date.now(), createdAt: new Date().toISOString() };
+      const interview: InterviewEvent = { ...data, id: 'i-' + crypto.randomUUID(), createdAt: new Date().toISOString() };
       setInterviews((prev) => [...prev, interview]);
-      refreshStats();
 
       void persistEntityWithRollback(
         'interviews',
         interview,
-        () => {
-          setInterviews((prev) => prev.filter((it) => it.id !== interview.id));
-          refreshStats();
-        },
+        () => setInterviews((prev) => prev.filter((it) => it.id !== interview.id)),
         'schedule interview',
         interview.title || 'Interview'
       );
       return interview;
     },
-    [persistEntityWithRollback, refreshStats]
+    [persistEntityWithRollback, setInterviews]
   );
 
   const updateInterview = useCallback(
     (id: string, partial: Partial<InterviewEvent>) => {
-      setInterviews((prev) => {
-        const target = prev.find((it) => it.id === id);
-        if (!target) return prev;
-        const previous = target;
-        const updated = { ...target, ...partial };
+      const previous = interviewsRef.current.find((it) => it.id === id);
+      if (!previous) return;
+      const updated = { ...previous, ...partial };
+      setInterviews((prev) => prev.map((it) => (it.id === id ? updated : it)));
 
-        void persistEntityWithRollback(
-          'interviews',
-          updated,
-          () => {
-            setInterviews((curr) => curr.map((it) => (it.id === id ? previous : it)));
-            refreshStats();
-          },
-          'update interview',
-          target.title || 'Interview'
-        );
-
-        return prev.map((it) => (it.id === id ? updated : it));
-      });
-      refreshStats();
+      void persistEntityWithRollback(
+        'interviews',
+        updated,
+        () => setInterviews((curr) => curr.map((it) => (it.id === id ? previous : it))),
+        'update interview',
+        previous.title || 'Interview'
+      );
     },
-    [persistEntityWithRollback, refreshStats]
+    [interviewsRef, persistEntityWithRollback, setInterviews]
   );
 
   const deleteInterview = useCallback(
     (id: string) => {
-      setInterviews((prev) => {
-        const targetIndex = prev.findIndex((it) => it.id === id);
-        if (targetIndex === -1) return prev;
-        const previous = prev[targetIndex];
-        const snapshot = prev;
+      const snapshot = interviewsRef.current;
+      const targetIndex = snapshot.findIndex((it) => it.id === id);
+      if (targetIndex === -1) return;
+      const previous = snapshot[targetIndex];
+      setInterviews((prev) => prev.filter((it) => it.id !== id));
 
-        void deleteEntityWithRollback(
-          'interviews',
-          id,
-          () => {
-            setInterviews((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
-            refreshStats();
-          },
-          'interview',
-          previous.title || 'Interview'
-        );
-
-        return prev.filter((it) => it.id !== id);
-      });
-      refreshStats();
+      void deleteEntityWithRollback(
+        'interviews',
+        id,
+        () => setInterviews((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex)),
+        'interview',
+        previous.title || 'Interview'
+      );
     },
-    [deleteEntityWithRollback, refreshStats]
+    [deleteEntityWithRollback, interviewsRef, setInterviews]
   );
 
   /* ------------------------- Reminders ------------------------- */
 
   const addReminder = useCallback(
     (data: Omit<Reminder, 'id' | 'createdAt'>): Reminder => {
-      const reminder: Reminder = { ...data, id: 'r-' + Date.now(), createdAt: new Date().toISOString() };
+      const reminder: Reminder = { ...data, id: 'r-' + crypto.randomUUID(), createdAt: new Date().toISOString() };
       setReminders((prev) => [...prev, reminder]);
-      refreshStats();
 
       void persistEntityWithRollback(
         'reminders',
         reminder,
-        () => {
-          setReminders((prev) => prev.filter((r) => r.id !== reminder.id));
-          refreshStats();
-        },
+        () => setReminders((prev) => prev.filter((r) => r.id !== reminder.id)),
         'create reminder',
         reminder.note || 'Reminder'
       );
       return reminder;
     },
-    [persistEntityWithRollback, refreshStats]
+    [persistEntityWithRollback, setReminders]
   );
 
   const toggleReminder = useCallback(
     (id: string) => {
-      setReminders((prev) => {
-        const target = prev.find((r) => r.id === id);
-        if (!target) return prev;
-        const previous = target;
-        const updated = { ...target, done: !target.done };
+      const previous = remindersRef.current.find((r) => r.id === id);
+      if (!previous) return;
+      const updated = { ...previous, done: !previous.done };
+      setReminders((prev) => prev.map((r) => (r.id === id ? updated : r)));
 
-        void persistEntityWithRollback(
-          'reminders',
-          updated,
-          () => {
-            setReminders((curr) => curr.map((r) => (r.id === id ? previous : r)));
-            refreshStats();
-          },
-          'toggle reminder',
-          target.note || 'Reminder'
-        );
-
-        return prev.map((r) => (r.id === id ? updated : r));
-      });
-      refreshStats();
+      void persistEntityWithRollback(
+        'reminders',
+        updated,
+        () => setReminders((curr) => curr.map((r) => (r.id === id ? previous : r))),
+        'toggle reminder',
+        previous.note || 'Reminder'
+      );
     },
-    [persistEntityWithRollback, refreshStats]
+    [persistEntityWithRollback, remindersRef, setReminders]
   );
 
   const deleteReminder = useCallback(
     (id: string) => {
-      setReminders((prev) => {
-        const targetIndex = prev.findIndex((r) => r.id === id);
-        if (targetIndex === -1) return prev;
-        const previous = prev[targetIndex];
-        const snapshot = prev;
+      const snapshot = remindersRef.current;
+      const targetIndex = snapshot.findIndex((r) => r.id === id);
+      if (targetIndex === -1) return;
+      const previous = snapshot[targetIndex];
+      setReminders((prev) => prev.filter((r) => r.id !== id));
 
-        void deleteEntityWithRollback(
-          'reminders',
-          id,
-          () => {
-            setReminders((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex));
-            refreshStats();
-          },
-          'reminder',
-          previous.note || 'Reminder'
-        );
-
-        return prev.filter((r) => r.id !== id);
-      });
-      refreshStats();
+      void deleteEntityWithRollback(
+        'reminders',
+        id,
+        () => setReminders((curr) => restoreEntityAtOriginalIndex(curr, previous, snapshot, targetIndex)),
+        'reminder',
+        previous.note || 'Reminder'
+      );
     },
-    [deleteEntityWithRollback, refreshStats]
+    [deleteEntityWithRollback, remindersRef, setReminders]
   );
 
   /* ------------------------- Scrape ------------------------- */
@@ -1185,7 +1183,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const generateDocuments = useCallback(
     async (jobId: string, options?: { tone?: string; focusSkills?: string[] }): Promise<TailoredDocuments> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'documents',
@@ -1198,7 +1196,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { documents: { ...job.documents, ...docs } });
       return docs;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateDocument = useCallback(
@@ -1207,7 +1205,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       docType: 'tailoredResume' | 'coverLetter' | 'motivationLetter' | 'followUpEmail',
       options?: { tone?: string; focusSkills?: string[] }
     ): Promise<TailoredDocuments> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'documents',
@@ -1220,12 +1218,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { documents: { ...job.documents, ...docs } });
       return docs;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateMatchAnalysis = useCallback(
     async (jobId: string): Promise<SkillsGapAnalysis> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'match_analysis',
@@ -1237,12 +1235,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { matchScore: analysis.matchScore, skillsGap: analysis });
       return analysis;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateSTARCards = useCallback(
     async (jobId: string): Promise<STARCard[]> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'star_flashcards',
@@ -1254,12 +1252,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { starFlashcards: cards });
       return cards;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateInterviewQuestions = useCallback(
     async (jobId: string): Promise<InterviewQuestion[]> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'interview_questions',
@@ -1271,12 +1269,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { interviewQuestions: questions });
       return questions;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateJobBrief = useCallback(
     async (jobId: string): Promise<JobBrief> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'job_brief',
@@ -1288,12 +1286,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { jobBrief: brief });
       return brief;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateSalaryIntel = useCallback(
     async (jobId: string): Promise<SalaryIntel> => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job) throw new Error('Job not found.');
       const data = await callGenerate({
         type: 'salary_intel',
@@ -1305,7 +1303,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateApplication(jobId, { salaryIntel: salary });
       return salary;
     },
-    [applications, callGenerate, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
   );
 
   const generateGlobalInsights = useCallback(async (): Promise<GlobalInsights> => {
@@ -1362,8 +1360,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   const triggerAutoApply = useCallback(
     async (jobId: string, opts?: { submit?: boolean }) => {
-      const job = applications.find((a) => a.id === jobId);
-      if (!job) return { status: 'failed' as const, matchScore: null };
+      const job = applicationsRef.current.find((a) => a.id === jobId);
+      if (!job) throw new Error('Job not found.');
 
       const submit = opts?.submit ?? false;
       updateApplication(jobId, {
@@ -1401,7 +1399,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           autoApplyStatus: finalStatus === 'skipped' ? 'idle' : finalStatus,
           autoApplyLogs: data.logs || [],
           status: data.status === 'applied' ? 'applied' : job.status,
-          appliedDate: data.status === 'applied' ? new Date().toISOString().split('T')[0] : job.appliedDate,
+          appliedDate: data.status === 'applied' ? todayDateOnly() : job.appliedDate,
           ...(typeof data.matchScore === 'number' && !job.matchScore ? { matchScore: data.matchScore } : {}),
         });
 
@@ -1418,71 +1416,64 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         throw err;
       }
     },
-    [applications, jobPayload, llmSettings, profile, updateApplication]
+    [applicationsRef, jobPayload, llmSettings, profile, updateApplication]
   );
 
-  const triggerAutoApplyBatch = useCallback(
-    async (
-      jobIds: string[],
-      opts?: { submit?: boolean; concurrency?: number }
-    ) => {
-      const limitConcurrency = Math.max(1, Math.min(opts?.concurrency || cloudinarySettings.concurrency || 3, 8));
-      let completed = 0;
-      let failed = 0;
-
-      const queue = [...jobIds];
-      const workers = Array.from({ length: limitConcurrency }).map(async () => {
-        while (queue.length > 0) {
-          const id = queue.shift();
-          if (!id) break;
-          try {
-            const res = await triggerAutoApply(id, opts);
-            if (res.status === 'applied' || res.status === 'manual_required') {
-              completed++;
-            } else {
-              failed++;
-            }
-          } catch {
-            failed++;
-          }
-        }
-      });
-
-      await Promise.all(workers);
-      return { completed, failed };
-    },
-    [cloudinarySettings.concurrency, triggerAutoApply]
-  );
-
-  const triggerMatchBatch = useCallback(
-    async (jobIds: string[], concurrency = 4) => {
+  /* Runs `task` over the ids with bounded concurrency and reports every per-job failure. */
+  const runBatch = useCallback(
+    async (jobIds: string[], concurrency: number, task: (id: string) => Promise<boolean>): Promise<BatchResult> => {
+      const result: BatchResult = { completed: 0, failed: 0, failures: [] };
       const queue = [...jobIds];
       const workers = Array.from({ length: Math.max(1, Math.min(concurrency, 8)) }).map(async () => {
         while (queue.length > 0) {
           const id = queue.shift();
           if (!id) break;
           try {
-            await generateMatchAnalysis(id);
-          } catch {
-            /* ignore failures in batch */
+            if (await task(id)) result.completed++;
+            else {
+              result.failed++;
+              result.failures.push({ jobId: id, message: 'The agent did not complete this job.' });
+            }
+          } catch (err) {
+            result.failed++;
+            result.failures.push({ jobId: id, message: toErrorMessage(err) });
           }
         }
       });
       await Promise.all(workers);
+      return result;
     },
-    [generateMatchAnalysis]
+    []
+  );
+
+  const triggerAutoApplyBatch = useCallback(
+    (jobIds: string[], opts?: { submit?: boolean; concurrency?: number }) =>
+      runBatch(jobIds, opts?.concurrency || cloudinarySettings.concurrency || 3, async (id) => {
+        const res = await triggerAutoApply(id, opts);
+        return res.status === 'applied' || res.status === 'manual_required';
+      }),
+    [cloudinarySettings.concurrency, runBatch, triggerAutoApply]
+  );
+
+  const triggerMatchBatch = useCallback(
+    (jobIds: string[], concurrency = 4) =>
+      runBatch(jobIds, concurrency, async (id) => {
+        await generateMatchAnalysis(id);
+        return true;
+      }),
+    [generateMatchAnalysis, runBatch]
   );
 
   /* ------------------------- Flashcards ------------------------- */
 
   const updateCardStatus = useCallback(
     (jobId: string, cardId: string, status: 'unstudied' | 'learning' | 'mastered') => {
-      const job = applications.find((a) => a.id === jobId);
+      const job = applicationsRef.current.find((a) => a.id === jobId);
       if (!job || !job.starFlashcards) return;
       const updatedCards = job.starFlashcards.map((card) => (card.id === cardId ? { ...card, status } : card));
       updateApplication(jobId, { starFlashcards: updatedCards });
     },
-    [applications, updateApplication]
+    [applicationsRef, updateApplication]
   );
 
   /* ------------------------- LinkedIn ------------------------- */
@@ -1591,6 +1582,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateContact,
       deleteContact,
       addEmail,
+      adoptEmail,
+      adoptApplications,
       updateEmail,
       deleteEmail,
       addInterview,
@@ -1652,6 +1645,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       updateContact,
       deleteContact,
       addEmail,
+      adoptEmail,
+      adoptApplications,
       updateEmail,
       deleteEmail,
       addInterview,

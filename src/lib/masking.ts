@@ -75,3 +75,59 @@ export function redactSettings(all: Record<string, string>): Record<string, stri
   }
   return out;
 }
+
+function parseJson<T>(raw: string | undefined): T | null {
+  if (raw === undefined) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+const isConnectorKeys = (k: string) => k === "crawler_connector_keys" || k.startsWith("connector_key:") || k === "crawler_keys";
+
+/**
+ * Inverse of `redactSettings` for one setting on import. A masked or stub value never
+ * replaces a real one: the currently stored secret is kept, and when none exists the
+ * secret is left unset. Returns `null` when the setting should not be written at all.
+ */
+export function restoreRedactedSetting(key: string, incoming: string, stored: string | undefined): string | null {
+  if (key === "llm_providers") {
+    const chain = parseJson<{ id: string; apiKey?: string }[]>(incoming);
+    if (!chain) return incoming;
+    const keyById = new Map((parseJson<{ id: string; apiKey?: string }[]>(stored) ?? []).map((p) => [p.id, p.apiKey ?? ""]));
+    return JSON.stringify(chain.map((p) => (isMasked(p.apiKey) ? { ...p, apiKey: keyById.get(p.id) ?? "" } : p)));
+  }
+  if (key === "mail_settings" || key === "cloudinary_settings") {
+    const fields = key === "mail_settings" ? ["imapPass", "smtpPass"] : ["apiKey", "apiSecret"];
+    const value = parseJson<Record<string, unknown>>(incoming);
+    if (!value) return incoming;
+    const current = parseJson<Record<string, unknown>>(stored) ?? {};
+    for (const f of fields) {
+      if (isMasked(value[f] as string | undefined)) value[f] = current[f] ?? "";
+    }
+    return JSON.stringify(value);
+  }
+  if (key === "gmail_oauth" || key === "gmail_settings") {
+    // The export only carries a status stub (no tokens). Real tokens, if present, pass through.
+    const t = parseJson<{ accessToken?: string; refreshToken?: string }>(incoming);
+    if (t && (t.accessToken || t.refreshToken)) return incoming;
+    return stored ?? null;
+  }
+  if (isConnectorKeys(key)) {
+    const keys = parseJson<Record<string, unknown>>(incoming);
+    if (!keys) return isMasked(incoming) ? stored ?? null : incoming;
+    const current = parseJson<Record<string, unknown>>(stored) ?? {};
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(keys)) {
+      if (typeof v === "string" && isMasked(v)) {
+        if (typeof current[k] === "string") out[k] = current[k];
+      } else {
+        out[k] = v;
+      }
+    }
+    return JSON.stringify(out);
+  }
+  return incoming;
+}

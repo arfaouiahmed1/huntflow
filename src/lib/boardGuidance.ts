@@ -1,4 +1,5 @@
 import { ApplicationStatus, EmailMessage, InterviewEvent, JobApplication } from "@/types";
+import { dayDiff, todayDateOnly } from "@/lib/dateOnly";
 
 /**
  * Deterministic board coaching — no LLM. Derives per-column summaries from the
@@ -15,26 +16,22 @@ export interface ColumnGuidance {
 }
 
 export interface BoardGuidanceOptions {
-  /** ISO date (yyyy-mm-dd) to treat as "today". Defaults to the real date. */
+  /** Local calendar day (yyyy-mm-dd) to treat as "today". Defaults to the real local date. */
   today?: string;
 }
 
 export type BoardGuidance = Record<ApplicationStatus, ColumnGuidance>;
 
-const DAY_MS = 86_400_000;
-
-function daysFrom(iso: string, today: Date): number {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return Number.NaN;
-  return Math.round((d.getTime() - today.getTime()) / DAY_MS);
+function daysFrom(iso: string, today: string): number {
+  return dayDiff(today, iso) ?? Number.NaN;
 }
 
-function isPast(dateStr: string, today: Date): boolean {
+function isPast(dateStr: string, today: string): boolean {
   const diff = daysFrom(dateStr, today);
   return Number.isFinite(diff) && diff < 0;
 }
 
-function isUpcoming(dateStr: string, today: Date, horizonDays: number): boolean {
+function isUpcoming(dateStr: string, today: string, horizonDays: number): boolean {
   const diff = daysFrom(dateStr, today);
   return Number.isFinite(diff) && diff >= 0 && diff <= horizonDays;
 }
@@ -67,7 +64,7 @@ export function buildBoardGuidance(
   emails: EmailMessage[] = [],
   opts: BoardGuidanceOptions = {}
 ): BoardGuidance {
-  const today = new Date(`${opts.today ?? new Date().toISOString().slice(0, 10)}T00:00:00`);
+  const today = opts.today ?? todayDateOnly();
 
   const byStatus = (status: ApplicationStatus) => applications.filter((a) => a.status === status);
 

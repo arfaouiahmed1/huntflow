@@ -9,7 +9,7 @@ import {
   CheckCircle2,
   CircleAlert,
 } from "lucide-react";
-import { useApp } from "@/context/AppContext";
+import { useApp, type BatchResult } from "@/context/AppContext";
 import { JobApplication, EmployerReview } from "@/types";
 import { useToast } from "@/components/ui/Toaster";
 import { Button } from "@/components/ui/Button";
@@ -79,6 +79,7 @@ export default function JobsPage() {
     profile,
     triggerAutoApplyBatch,
     triggerMatchBatch,
+    adoptApplications,
     cloudinarySettings,
     refreshData,
   } = useApp();
@@ -249,33 +250,36 @@ export default function JobsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled }),
       });
-      if (res.ok) {
-        setSources((prev: CrawlerSourcePublic[]) => prev.map((s: CrawlerSourcePublic) => (s.id === id ? { ...s, enabled } : s)));
-      }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.success === false) throw new Error(data?.error || `Could not update source (HTTP ${res.status}).`);
+      setSources((prev: CrawlerSourcePublic[]) => prev.map((s: CrawlerSourcePublic) => (s.id === id ? { ...s, enabled } : s)));
     } catch (err) {
-      console.warn("Toggle source failed", err);
+      error(err instanceof Error ? err.message : "Could not update source.");
     }
-  }, []);
+  }, [error]);
 
   const handleSaveSearch = useCallback(async () => {
     try {
-      const res = await fetch("/api/data/saved_searches", {
+      const res = await fetch("/api/crawl/saved-searches", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: `${keyword} (${channel})`,
-          channel,
-          query: { keyword, facets },
+          channel: channel === "without_whiteboards" ? "ats" : channel,
+          query: {
+            keyword,
+            facets: { ...facets, interviewStyle: channel === "without_whiteboards" ? "without_whiteboards" : undefined },
+          },
           cadenceMinutes: 180,
         }),
       });
-      if (res.ok) {
-        success("Saved search registered! The crawler will monitor this query automatically.");
-      }
-    } catch {
-      warn("Saved search registered locally.");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || data?.success === false) throw new Error(data?.error || `Could not save the search (HTTP ${res.status}).`);
+      success("Saved search registered! The crawler will monitor this query automatically.");
+    } catch (err) {
+      error(err instanceof Error ? err.message : "Could not save the search.");
     }
-  }, [keyword, channel, facets, success, warn]);
+  }, [keyword, channel, facets, success, error]);
 
   const handleIngestCompany = useCallback(
     async (token: string, provider: string, name: string) => {
@@ -289,12 +293,11 @@ export default function JobsPage() {
             limit: 50,
           }),
         });
-        const data = await res.json();
-        if (data.success) {
-          await fetchInbox();
-          success(`Ingested roles directly from ${name} into the Discovery Inbox!`);
-          void refreshData();
-        }
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success) throw new Error(data?.error || `Could not ingest ${name} (HTTP ${res.status}).`);
+        await fetchInbox();
+        success(`Ingested roles directly from ${name} into the Discovery Inbox!`);
+        void refreshData();
       } catch (err) {
         error(err instanceof Error ? err.message : "Failed to ingest company roles");
       }
@@ -348,9 +351,32 @@ export default function JobsPage() {
   const promoteInbox = useCallback(
     async (job: JobApplication): Promise<JobApplication | null> => {
       const data = await decideInbox(job, "saved");
-      return data?.job ?? null;
+      const promoted = data?.job ?? null;
+      // The server already stored it; put it in app state now so the batch triggers can find it.
+      if (promoted) adoptApplications([promoted]);
+      return promoted;
     },
-    [decideInbox]
+    [decideInbox, adoptApplications]
+  );
+
+  const reportBatch = useCallback(
+    (verb: string, result: BatchResult) => {
+      if (result.failed === 0) {
+        success(`${verb}: ${result.completed} job(s) finished.`);
+        return;
+      }
+      const reasons = [...new Set(result.failures.map((f) => f.message))].slice(0, 3).join("; ");
+      error(`${verb}: ${result.failed} of ${result.completed + result.failed} job(s) failed. ${reasons}`);
+    },
+    [success, error]
+  );
+
+  const autoApplyPromoted = useCallback(
+    async (job: JobApplication) => {
+      const promoted = await promoteInbox(job);
+      if (promoted) reportBatch("Auto-apply", await triggerAutoApplyBatch([promoted.id], { submit: false }));
+    },
+    [promoteInbox, triggerAutoApplyBatch, reportBatch]
   );
 
   const handleSave = useCallback(
@@ -452,10 +478,10 @@ export default function JobsPage() {
         return;
       }
       success(`Dispatched parallel auto-apply workers for ${ids.length} roles…`);
-      await triggerAutoApplyBatch(ids, { submit: false });
+      reportBatch("Auto-apply", await triggerAutoApplyBatch(ids, { submit: false }));
       void refreshData();
     },
-    [promoteInbox, triggerAutoApplyBatch, success, warn, refreshData]
+    [promoteInbox, triggerAutoApplyBatch, reportBatch, success, warn, refreshData]
   );
 
   const handleBatchMatch = useCallback(
@@ -470,10 +496,10 @@ export default function JobsPage() {
         return;
       }
       success(`Running parallel AI ATS match analysis on ${ids.length} jobs…`);
-      await triggerMatchBatch(ids);
+      reportBatch("ATS match analysis", await triggerMatchBatch(ids));
       void refreshData();
     },
-    [promoteInbox, triggerMatchBatch, success, warn, refreshData]
+    [promoteInbox, triggerMatchBatch, reportBatch, success, warn, refreshData]
   );
   /* Inbox rows are server-filtered to pending (new/seen); facets narrow client-side. */
   const visibleJobs = useMemo(() => {
@@ -679,10 +705,7 @@ export default function JobsPage() {
         <JobSwipeDeck
           jobs={visibleJobs}
           onSave={handleSave}
-          onAutoApply={async (job) => {
-            const promoted = await promoteInbox(job);
-            if (promoted) await triggerAutoApplyBatch([promoted.id], { submit: false });
-          }}
+          onAutoApply={autoApplyPromoted}
           onTailor={(job) => {
             void promoteInbox(job);
           }}
@@ -695,10 +718,7 @@ export default function JobsPage() {
         <JobMatrixView
           jobs={visibleJobs}
           onSave={handleSave}
-          onAutoApply={async (job) => {
-            const promoted = await promoteInbox(job);
-            if (promoted) await triggerAutoApplyBatch([promoted.id], { submit: false });
-          }}
+          onAutoApply={autoApplyPromoted}
           onTailor={(job) => {
             void promoteInbox(job);
           }}

@@ -186,7 +186,7 @@ if (typeof document === "undefined" || !document.createElement) {
 }
 
 // Test harness to render AppContext and capture its live API
-function renderAppContext() {
+function renderAppContext(strict = false) {
   let contextApi!: ReturnType<typeof useApp>;
   let toastApi!: ReturnType<typeof useToast>;
 
@@ -199,18 +199,13 @@ function renderAppContext() {
   const container = document.createElement("div");
   const root = createRoot(container as unknown as HTMLElement);
 
+  const tree = React.createElement(
+    ToasterProvider,
+    null,
+    React.createElement(AppProvider, null, React.createElement(TestConsumer, null))
+  );
   act(() => {
-    root.render(
-      React.createElement(
-        ToasterProvider,
-        null,
-        React.createElement(
-          AppProvider,
-          null,
-          React.createElement(TestConsumer, null)
-        )
-      )
-    );
+    root.render(strict ? React.createElement(React.StrictMode, null, tree) : tree);
   });
 
   return {
@@ -816,6 +811,207 @@ describe("AppContext Optimistic Mutation Rollback & State Resilience", () => {
     const currInterview = harness.api.interviews.find((i) => i.id === "int-google-1");
     expect(currInterview?.notes).toBe("Onsite Round 1");
 
+    harness.unmount();
+  });
+});
+
+describe("AppContext write ordering and data integrity", () => {
+  let originalFetch: typeof global.fetch;
+  const makeJob = (id: string, over: Partial<JobApplication> = {}): JobApplication => ({
+    id,
+    title: "Role " + id,
+    company: "Acme",
+    location: "Remote",
+    jobDescription: "",
+    status: "wishlist",
+    createdDate: "2026-08-01",
+    ...over,
+  });
+  const settle = (ms = 30) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    localStorage.clear();
+  });
+  afterEach(() => {
+    global.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  it("issues each write once under StrictMode and gives every new record a unique id", async () => {
+    const posts: string[] = [];
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1")] }), { status: 200 }));
+      if (opts?.method === "POST") posts.push(u);
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext(true);
+    await settle();
+
+    await act(async () => {
+      harness.api.updateApplication("j1", { notes: "once" });
+    });
+    await settle();
+    expect(posts.filter((u) => u === "/api/data/jobs")).toHaveLength(1);
+
+    const ids = new Set<string>();
+    await act(async () => {
+      for (let i = 0; i < 5; i++) {
+        ids.add(harness.api.addContact({ name: "N" + i, role: "", company: "", email: "", phone: "", linkedin: "", source: "other", relationship: "other", notes: "", priority: "medium", companyIds: [] }).id);
+      }
+    });
+    expect(ids.size).toBe(5);
+    harness.unmount();
+  });
+
+  it("a stale failed write cannot roll back a newer successful edit", async () => {
+    let call = 0;
+    let failFirst!: (r: Response) => void;
+    const first = new Promise<Response>((r) => { failFirst = r; });
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1", { title: "Original" })] }), { status: 200 }));
+      if (u === "/api/data/jobs" && opts?.method === "POST") return ++call === 1 ? first : Promise.resolve(new Response("{}", { status: 200 }));
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+
+    await act(async () => { harness.api.updateApplication("j1", { title: "Older" }); });
+    await act(async () => { harness.api.updateApplication("j1", { title: "Newer" }); });
+    await act(async () => {
+      failFirst(new Response(JSON.stringify({ error: "disk full" }), { status: 500 }));
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    expect(harness.api.applications.find((a) => a.id === "j1")?.title).toBe("Newer");
+    expect(call).toBe(2);
+    harness.unmount();
+  });
+
+  it("when the newest write fails, the UI returns to the last saved state, not an unsaved intermediate", async () => {
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1", { title: "Saved" })] }), { status: 200 }));
+      if (u === "/api/data/jobs" && opts?.method === "POST") return Promise.resolve(new Response(JSON.stringify({ error: "locked" }), { status: 500 }));
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+    await act(async () => {
+      harness.api.updateApplication("j1", { title: "Typed 1" });
+      harness.api.updateApplication("j1", { title: "Typed 2" });
+    });
+    await settle();
+    expect(harness.api.applications.find((a) => a.id === "j1")?.title).toBe("Saved");
+    harness.unmount();
+  });
+
+  it("refreshes stats only after the write has resolved", async () => {
+    const order: string[] = [];
+    let finishWrite!: (r: Response) => void;
+    const write = new Promise<Response>((r) => { finishWrite = r; });
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1")] }), { status: 200 }));
+      if (u === "/api/data/jobs" && opts?.method === "POST") {
+        order.push("write-start");
+        return write.then((r) => { order.push("write-done"); return r; });
+      }
+      if (u === "/api/data/stats") {
+        order.push("stats");
+        return Promise.resolve(new Response(JSON.stringify({ funnel: [], weekly: [], responseRate: { replied: 0, sent: 0, rate: 0 }, overdueFollowUps: 0, upcomingInterviews: 0, topCompanies: [], contactCount: 0, openPositions: 0 }), { status: 200 }));
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+    order.length = 0;
+
+    await act(async () => { harness.api.updateApplication("j1", { notes: "x" }); });
+    await settle();
+    expect(order).toEqual(["write-start"]);
+    await act(async () => { finishWrite(new Response("{}", { status: 200 })); });
+    await settle();
+    expect(order).toEqual(["write-start", "write-done", "stats"]);
+    harness.unmount();
+  });
+
+  it("deleting an application also removes its emails, interviews and reminders, and restores them on failure", async () => {
+    const email = { id: "e1", jobId: "j1", direction: "sent", subject: "s", body: "", sentAt: "2026-08-02T00:00:00Z", threadId: "t", status: "sent", read: true } as EmailMessage;
+    const otherEmail = { ...email, id: "e2", jobId: "j2" } as EmailMessage;
+    const interview = { id: "i1", jobId: "j1", title: "t", type: "video", scheduledAt: "2026-09-01T10:00:00Z", durationMin: 45, location: "", notes: "", status: "scheduled", createdAt: "2026-08-01" } as InterviewEvent;
+    const reminder = { id: "r1", kind: "follow_up", refId: "j1", dueAt: "2026-09-01", done: false, note: "n", createdAt: "2026-08-01" } as Reminder;
+    let failDelete = false;
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") {
+        return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1"), makeJob("j2")], emails: [email, otherEmail], interviews: [interview], reminders: [reminder] }), { status: 200 }));
+      }
+      if (opts?.method === "DELETE") {
+        return failDelete ? Promise.resolve(new Response(JSON.stringify({ error: "nope" }), { status: 500 })) : Promise.resolve(new Response("{}", { status: 200 }));
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+
+    await act(async () => { harness.api.deleteApplication("j1"); });
+    await settle();
+    expect(harness.api.emails.map((e) => e.id)).toEqual(["e2"]);
+    expect(harness.api.interviews).toHaveLength(0);
+    expect(harness.api.reminders).toHaveLength(0);
+
+    failDelete = true;
+    await act(async () => { harness.api.deleteApplication("j2"); });
+    await settle();
+    expect(harness.api.applications.map((a) => a.id)).toEqual(["j2"]);
+    expect(harness.api.emails.map((e) => e.id)).toEqual(["e2"]);
+    harness.unmount();
+  });
+
+  it("batch triggers find jobs adopted a moment earlier and report the ones that fail", async () => {
+    const generated: string[] = [];
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [] }), { status: 200 }));
+      if (u === "/api/generate") {
+        generated.push(JSON.parse(String(opts?.body)).job.id);
+        return Promise.resolve(new Response(JSON.stringify({ analysis: { matchScore: 71, fit: "medium", strengths: [], missingSkills: [], recommendations: [] } }), { status: 200 }));
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+
+    let result!: Awaited<ReturnType<typeof harness.api.triggerMatchBatch>>;
+    await act(async () => {
+      harness.api.adoptApplications([makeJob("promoted-1")]);
+      result = await harness.api.triggerMatchBatch(["promoted-1", "ghost"]);
+    });
+    expect(generated).toEqual(["promoted-1"]);
+    expect(result.completed).toBe(1);
+    expect(result.failures).toEqual([{ jobId: "ghost", message: "Job not found." }]);
+    harness.unmount();
+  });
+
+  it("adoptEmail shows a server-saved email without writing it a second time", async () => {
+    const posts: string[] = [];
+    global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
+      const u = String(url);
+      if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [] }), { status: 200 }));
+      if (opts?.method === "POST") posts.push(u);
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+    const harness = renderAppContext();
+    await settle();
+    await act(async () => {
+      harness.api.adoptEmail({ id: "e-srv", direction: "sent", subject: "Hi", body: "", sentAt: "2026-08-02T00:00:00Z", threadId: "t", status: "sent", read: true } as EmailMessage);
+    });
+    await settle();
+    expect(harness.api.emails.map((e) => e.id)).toEqual(["e-srv"]);
+    expect(posts.filter((u) => u.startsWith("/api/data/emails"))).toEqual([]);
     harness.unmount();
   });
 });

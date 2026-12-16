@@ -25,6 +25,7 @@ import type {
   DiscoveryQueueCounts,
 } from "./crawler/contracts";
 import { initialProfile } from "./initialData";
+import { localDateString, todayDateOnly } from "./dateOnly";
 // without asking Next's file tracer to follow the entire repository.
 const DATA_DIR = process.env.HUNTFLOW_DATA_DIR || "data";
 const DB_PATH = process.env.HUNTFLOW_DB_PATH || path.join(DATA_DIR, "huntflow.db");
@@ -597,6 +598,8 @@ function rowToJob(row: Record<string, unknown>): JobApplication {
     sourceConfidence: row.source_confidence == null ? undefined : Number(row.source_confidence),
     sourcesCount: row.sources_count == null ? undefined : Number(row.sources_count),
     rankingBreakdown: json(row.ranking_breakdown, undefined),
+    visaSignal: (row.visa_signal as JobApplication["visaSignal"]) || undefined,
+    techTags: json(row.tech_tags, undefined),
   };
 }
 
@@ -860,7 +863,7 @@ export const crawlerSourcesRepo = {
       updatedAt: String(r.updated_at),
     }));
   },
-  upsert(id: string, definition: SourceDefinition, origin = "builtin", enabled = true): void {
+  upsert(id: string, definition: SourceDefinition, origin = "builtin", enabled = true, stamps?: { createdAt: string; updatedAt: string }): void {
     const now = new Date().toISOString();
     getDb().prepare(`
       INSERT INTO crawler_sources (id, definition_json, origin, enabled, created_at, updated_at)
@@ -870,7 +873,7 @@ export const crawlerSourcesRepo = {
         origin=excluded.origin,
         enabled=excluded.enabled,
         updated_at=excluded.updated_at
-    `).run(id, JSON.stringify(definition), origin, enabled ? 1 : 0, now, now);
+    `).run(id, JSON.stringify(definition), origin, enabled ? 1 : 0, stamps?.createdAt ?? now, stamps?.updatedAt ?? now);
   },
   setEnabled(id: string, enabled: boolean): void {
     const now = new Date().toISOString();
@@ -1069,6 +1072,16 @@ export const crawlerRunsRepo = {
         errors,
       };
     });
+  },
+  /** Full-row restore for backup import. */
+  restore(run: CrawlerRunSummary): void {
+    getDb().prepare(`
+      INSERT INTO crawler_runs (id, channel, status, started_at, finished_at, fetched_count, accepted_count, duplicate_count, error_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      run.runId, run.channel, run.status, run.startedAt, run.finishedAt ?? null,
+      run.fetchedCount, run.acceptedCount, run.duplicateCount, run.errors ? JSON.stringify(run.errors) : null
+    );
   },
   deleteAll(): void {
     getDb().prepare("DELETE FROM crawler_runs").run();
@@ -1493,13 +1506,20 @@ export const savedSearchesRepo = {
   delete(id: string): void {
     getDb().prepare("DELETE FROM saved_searches WHERE id = ?").run(id);
   },
+  /** Full-row restore for backup import (keeps schedule and timestamps). */
+  restore(s: SavedSearchRecord): void {
+    getDb().prepare(`
+      INSERT INTO saved_searches (id, name, channel, query_json, cadence_minutes, enabled, last_run_at, next_run_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(s.id, s.name, s.channel, s.queryJson, s.cadenceMinutes, s.enabled ? 1 : 0, s.lastRunAt ?? null, s.nextRunAt ?? null, s.createdAt, s.updatedAt);
+  },
   deleteAll(): void {
     getDb().prepare("DELETE FROM saved_searches").run();
   },
 };
 
 export const enrichmentSourcesRepo = {
-  upsert(source: { id: string; repo: string; commitSha: string; license: string; purpose: string; enabled?: boolean }): void {
+  upsert(source: { id: string; repo: string; commitSha: string; license: string; purpose: string; enabled?: boolean; checkedAt?: string }): void {
     const now = new Date().toISOString();
     getDb().prepare(`
       INSERT INTO enrichment_sources (id, repo, commit_sha, license, purpose, enabled, checked_at)
@@ -1511,7 +1531,7 @@ export const enrichmentSourcesRepo = {
         purpose=excluded.purpose,
         enabled=excluded.enabled,
         checked_at=excluded.checked_at
-    `).run(source.id, source.repo, source.commitSha, source.license, source.purpose, source.enabled !== false ? 1 : 0, now);
+    `).run(source.id, source.repo, source.commitSha, source.license, source.purpose, source.enabled !== false ? 1 : 0, source.checkedAt ?? now);
   },
   get(id: string): EnrichmentSourceRecord | null {
     const r = getDb().prepare("SELECT * FROM enrichment_sources WHERE id = ?").get(id) as Record<string, unknown> | undefined;
@@ -1544,7 +1564,7 @@ export const enrichmentSourcesRepo = {
 };
 
 export const enrichmentItemsRepo = {
-  upsert(item: { sourceId: string; itemKey: string; payload?: unknown; payloadJson?: string; provenance?: string }): void {
+  upsert(item: { sourceId: string; itemKey: string; payload?: unknown; payloadJson?: string; provenance?: string; updatedAt?: string }): void {
     const now = new Date().toISOString();
     let payloadJson = "{}";
     if (typeof item.payloadJson === "string") {
@@ -1559,7 +1579,7 @@ export const enrichmentItemsRepo = {
         payload_json=excluded.payload_json,
         provenance=excluded.provenance,
         updated_at=excluded.updated_at
-    `).run(item.sourceId, item.itemKey, payloadJson, item.provenance ?? "", now);
+    `).run(item.sourceId, item.itemKey, payloadJson, item.provenance ?? "", item.updatedAt ?? now);
   },
   get(sourceId: string, itemKey: string): EnrichmentItemRecord | null {
     const r = getDb().prepare("SELECT * FROM enrichment_items WHERE source_id = ? AND item_key = ?").get(sourceId, itemKey) as Record<string, unknown> | undefined;
@@ -2123,17 +2143,21 @@ export const agentStateRepo = {
   },
   all(agent: string): AgentState[] {
     const rows = getDb().prepare("SELECT * FROM agent_state WHERE agent = ?").all(agent);
-    return rows.map((r) => {
-      const row = r as Record<string, unknown>;
-      return {
-        agent: String(row.agent),
-        key: String(row.key),
-        value: String(row.value),
-        updatedAt: String(row.updated_at),
-      };
-    });
+    return rows.map(rowToAgentState);
+  },
+  listAll(): AgentState[] {
+    return getDb().prepare("SELECT * FROM agent_state ORDER BY agent, key").all().map(rowToAgentState);
+  },
+  /** Full-row restore for backup import (keeps updatedAt). */
+  restore(s: AgentState): void {
+    getDb().prepare("INSERT INTO agent_state (agent, key, value, updated_at) VALUES (?, ?, ?, ?)").run(s.agent, s.key, s.value, s.updatedAt);
   },
 };
+
+function rowToAgentState(r: unknown): AgentState {
+  const row = r as Record<string, unknown>;
+  return { agent: String(row.agent), key: String(row.key), value: String(row.value), updatedAt: String(row.updated_at) };
+}
 
 export interface VaultDoc {
   id: string;
@@ -2518,6 +2542,12 @@ export const questionnaireRepo = {
       );
     return item;
   },
+  /** Full-row restore for backup import (keeps updatedAt). */
+  restore(item: QuestionnaireItem) {
+    getDb()
+      .prepare("INSERT INTO questionnaires (id, key, question, answer, category, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(item.id, item.key, item.question, item.answer, item.category, item.updatedAt);
+  },
   remove(key: string) {
     getDb().prepare("DELETE FROM questionnaires WHERE key = ?").run(key);
   },
@@ -2649,7 +2679,7 @@ export function computeStats(): AnalyticsStats {
           .prepare(
             "SELECT COUNT(*) AS n FROM jobs WHERE applied_date >= ? AND applied_date < ?"
           )
-          .get(weekStart.toISOString().slice(0, 10), weekEnd.toISOString().slice(0, 10)) as Record<string, unknown>
+          .get(localDateString(weekStart), localDateString(weekEnd)) as Record<string, unknown>
       ).n
     );
     const interviews = Number(
@@ -2662,7 +2692,7 @@ export function computeStats(): AnalyticsStats {
       ).n
     );
     weekly.push({
-      week: weekStart.toISOString().slice(0, 10),
+      week: localDateString(weekStart),
       applied,
       interviews,
     });
@@ -2685,7 +2715,7 @@ export function computeStats(): AnalyticsStats {
         .prepare(
           "SELECT COUNT(*) AS n FROM jobs WHERE follow_up_due IS NOT NULL AND follow_up_due < ? AND status NOT IN ('offer', 'rejected')"
         )
-        .get(new Date().toISOString().slice(0, 10)) as Record<string, unknown>
+        .get(todayDateOnly()) as Record<string, unknown>
     ).n
   );
 
@@ -2749,6 +2779,8 @@ export const ALL_TABLES_IN_DELETION_ORDER = [
   "emails",
   "contacts",
   "resume_docs",
+  "resume_variants",
+  "questionnaires",
   "agent_checkpoint_writes",
   "agent_checkpoints",
   "agent_run_history",
@@ -2852,7 +2884,7 @@ export interface BackupData {
   notifications?: NotificationItem[];
   agentRunHistory?: AgentRunHistoryEntry[];
   memoryEmbeddings?: MemoryEmbedding[];
-  crawlerSources?: Array<{ id: string; definition: SourceDefinition; origin: string; enabled: boolean }>;
+  crawlerSources?: Array<{ id: string; definition: SourceDefinition; origin: string; enabled: boolean; createdAt?: string; updatedAt?: string }>;
   crawlerSourceState?: SourceSyncState[];
   crawlerRuns?: CrawlerRunSummary[];
   savedSearches?: SavedSearchRecord[];
@@ -2860,6 +2892,9 @@ export interface BackupData {
   enrichmentItems?: EnrichmentItemRecord[];
   jobSourceEdges?: JobSourceEdge[];
   discoveryQueue?: DiscoveryQueueItem[];
+  resumeVariants?: ResumeVariant[];
+  questionnaires?: QuestionnaireItem[];
+  agentState?: AgentState[];
 }
 
 export function exportAllData(): BackupData {
@@ -2877,7 +2912,7 @@ export function exportAllData(): BackupData {
     notifications: notificationsRepo.list(100000),
     agentRunHistory: agentRunHistoryRepo.listRecent(100000),
     memoryEmbeddings: memoryEmbeddingsRepo.list(100000),
-    crawlerSources: crawlerSourcesRepo.list().map((s) => ({ id: s.id, definition: s.definition, origin: s.origin, enabled: s.enabled })),
+    crawlerSources: crawlerSourcesRepo.list().map((s) => ({ id: s.id, definition: s.definition, origin: s.origin, enabled: s.enabled, createdAt: s.createdAt, updatedAt: s.updatedAt })),
     crawlerSourceState: crawlerSourceStateRepo.list(),
     crawlerRuns: crawlerRunsRepo.listRecent(100000),
     savedSearches: savedSearchesRepo.list(),
@@ -2885,6 +2920,9 @@ export function exportAllData(): BackupData {
     enrichmentItems: enrichmentItemsRepo.listAll(100000),
     jobSourceEdges: jobSourceEdgesRepo.listAll(100000),
     discoveryQueue: discoveryQueueRepo.list({ statuses: ["new", "seen", "saved", "dismissed"], limit: 100000 }),
+    resumeVariants: resumeVariantsRepo.list(),
+    questionnaires: questionnaireRepo.list(),
+    agentState: agentStateRepo.listAll(),
   };
 }
 
@@ -2964,17 +3002,20 @@ export function importAllData(data: BackupData): { counts: Record<string, number
 
     for (const [key, value] of Object.entries(data.settings ?? {})) settingsRepo.set(key, value);
     for (const entry of data.usage ?? []) usageRepo.log(entry);
-    for (const cs of data.crawlerSources ?? []) crawlerSourcesRepo.upsert(cs.id, cs.definition, cs.origin, cs.enabled);
+    for (const cs of data.crawlerSources ?? []) crawlerSourcesRepo.upsert(cs.id, cs.definition, cs.origin, cs.enabled, cs.createdAt && cs.updatedAt ? { createdAt: cs.createdAt, updatedAt: cs.updatedAt } : undefined);
     for (const css of data.crawlerSourceState ?? []) crawlerSourceStateRepo.upsert(css);
-    for (const cr of data.crawlerRuns ?? []) crawlerRunsRepo.create({ id: cr.runId, channel: cr.channel, status: cr.status });
-    for (const ss of data.savedSearches ?? []) savedSearchesRepo.create(ss);
+    for (const cr of data.crawlerRuns ?? []) crawlerRunsRepo.restore(cr);
+    for (const ss of data.savedSearches ?? []) savedSearchesRepo.restore(ss);
     for (const es of data.enrichmentSources ?? []) enrichmentSourcesRepo.upsert(es);
     for (const ei of data.enrichmentItems ?? []) {
       const payload = ei.payloadJson ? JSON.parse(ei.payloadJson) : {};
-      enrichmentItemsRepo.upsert({ sourceId: ei.sourceId, itemKey: ei.itemKey, payload, provenance: ei.provenance });
+      enrichmentItemsRepo.upsert({ sourceId: ei.sourceId, itemKey: ei.itemKey, payload, provenance: ei.provenance, updatedAt: ei.updatedAt });
     }
     for (const jse of data.jobSourceEdges ?? []) jobSourceEdgesRepo.upsertEdge({ ...jse, jobId: jse.jobId! });
     for (const item of data.discoveryQueue ?? []) discoveryQueueRepo.restore(item);
+    for (const v of data.resumeVariants ?? []) resumeVariantsRepo.upsert(v);
+    for (const q of data.questionnaires ?? []) questionnaireRepo.restore(q);
+    for (const st of data.agentState ?? []) agentStateRepo.restore(st);
     markSeeded();
     db.exec("COMMIT");
   } catch (e) {
@@ -2997,6 +3038,8 @@ export function importAllData(data: BackupData): { counts: Record<string, number
       notifications: data.notifications?.length ?? 0,
       agentRunHistory: data.agentRunHistory?.length ?? 0,
       memoryEmbeddings: data.memoryEmbeddings?.length ?? 0,
+      resumeVariants: data.resumeVariants?.length ?? 0,
+      questionnaires: data.questionnaires?.length ?? 0,
     },
   };
 }

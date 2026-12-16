@@ -13,6 +13,7 @@ import StatusSelect from "@/components/ui/StatusSelect";
 import { statusConfig } from "@/components/ui/StatusBadge";
 import { palette, tint } from "@/lib/theme";
 import { displayJobCompany, displayJobTitle } from "@/lib/jobDisplay";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 const AVATAR_TONES = [palette.chartreuse, palette.sky, palette.violet, palette.amber, palette.coral];
 
@@ -37,7 +38,7 @@ function JobCardComponent({
   const tone = AVATAR_TONES[(company.length + index) % AVATAR_TONES.length];
   const logo = logoFailed ? null : companyLogoUrl(company, job.url);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayDateOnly();
   const followUpOverdue = Boolean(job.followUpDue && job.followUpDue <= today && job.status !== "offer" && job.status !== "rejected");
   const followUpDays = relativeDays(job.followUpDue);
 

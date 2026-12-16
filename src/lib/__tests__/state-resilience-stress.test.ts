@@ -389,7 +389,8 @@ describe('Milestone 2 Challenger 2 — Deep Resilience & Adversarial Stress Test
       }
       if (urlStr.startsWith('/api/data/jobs/') && opts?.method === 'DELETE') {
         // Delete requests fail over network
-        return Promise.reject(new Error('Network gateway timeout'));
+        // Fail after a beat so the optimistic state is observable before the rollback.
+        return new Promise((_, reject) => setTimeout(() => reject(new Error('Network gateway timeout')), 30));
       }
       return Promise.resolve(new Response('{}', { status: 200 }));
     });

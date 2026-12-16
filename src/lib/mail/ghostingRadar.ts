@@ -6,6 +6,7 @@
  */
 
 import { JobApplication, EmailMessage } from "@/types";
+import { dayDiff, todayDateOnly } from "@/lib/dateOnly";
 
 export interface GhostedApplication {
   jobId: string;
@@ -55,10 +56,8 @@ export function scanGhostingRadar(
   const activeApplied = jobs.filter((j) => j.status === "applied");
 
   for (const job of activeApplied) {
-    const appliedTimestamp = job.appliedDate
-      ? new Date(job.appliedDate).getTime()
-      : new Date(job.createdDate).getTime();
-    if (Number.isNaN(appliedTimestamp)) continue;
+    const elapsed = dayDiff(job.appliedDate || job.createdDate, todayDateOnly());
+    if (elapsed === null) continue;
 
     // Check if any recent emails exist for this company
     const hasRecentEmail = emails.some((e) => {
@@ -70,7 +69,7 @@ export function scanGhostingRadar(
 
     if (hasRecentEmail) continue;
 
-    const daysElapsed = Math.max(0, Math.floor((now - appliedTimestamp) / 86400000));
+    const daysElapsed = Math.max(0, elapsed);
     if (daysElapsed >= thresholdDays) {
       const riskCategory =
         daysElapsed >= 45 ? "critical_45d" : daysElapsed >= 30 ? "dormant_30d" : "stale_14d";

@@ -103,14 +103,14 @@ export async function POST(req: Request) {
 
     const { contact, job } = findContactAndJob(to);
     const email: EmailMessage = {
-      id: "e-" + Date.now(),
+      id: "e-" + crypto.randomUUID(),
       contactId: contact?.id,
       jobId: jobId ?? job?.id,
       direction: "sent",
       subject,
       body,
       sentAt: new Date().toISOString(),
-      threadId: `thread-${Date.now()}`,
+      threadId: `thread-${crypto.randomUUID()}`,
       status: "sent",
       read: true,
     };

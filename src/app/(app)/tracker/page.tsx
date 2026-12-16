@@ -1,7 +1,7 @@
 "use client";
 import Select from "@/components/ui/Select";
 
-import { useState, useMemo, useEffect, useDeferredValue, useCallback } from "react";
+import { useState, useMemo, useEffect, useDeferredValue, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
@@ -73,7 +73,7 @@ const SORT_OPTIONS: { id: SortKey; label: string }[] = [
 ];
 
 export default function TrackerPage() {
-  const { applications, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, triggerAutoApply } = useApp();
+  const { applications, dataReady, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, triggerAutoApply } = useApp();
   const router = useRouter();
   const openJob = useCallback((id: string) => router.push(`/jobs/${id}`), [router]);
   const { success, error } = useToast();
@@ -102,8 +102,8 @@ export default function TrackerPage() {
   const [ghostFollowupCopied, setGhostFollowupCopied] = useState(false);
 
   const ghostedApplications = useMemo(
-    () => scanGhostingRadar(applications, 14, profile.name || "Candidate"),
-    [applications, profile.name]
+    () => scanGhostingRadar(applications, 14, profile.name || "Candidate", emails),
+    [applications, emails, profile.name]
   );
   const MAX_ITERATIONS = 3;
   const [explainJobId, setExplainJobId] = useState<string | null>(null);
@@ -115,8 +115,26 @@ export default function TrackerPage() {
   const [explainError, setExplainError] = useState("");
   const [explainBudget, setExplainBudget] = useState({ maxPrompt: 10000, maxOutput: 2000 });
 
+  const explainInFlight = useRef(false);
+
+  const streamExplain = (text: string) =>
+    new Promise<void>((resolve) => {
+      let idx = 0;
+      const step = () => {
+        if (idx >= text.length) {
+          resolve();
+          return;
+        }
+        const chunk = text.slice(idx, idx + 8);
+        idx += 8;
+        setExplainStream((prev) => prev + chunk);
+        window.setTimeout(step, 18);
+      };
+      step();
+    });
+
   const handleExplainFit = async (job: JobApplication) => {
-    if (explainLoading) return;
+    if (explainInFlight.current) return;
     if (explainIter >= MAX_ITERATIONS) {
       setExplainError(`MAX_ITERATIONS guard hit (${MAX_ITERATIONS}) — using offline fallback.`);
       const fb = matchFallback(job, profile);
@@ -127,6 +145,7 @@ export default function TrackerPage() {
       });
       return;
     }
+    explainInFlight.current = true;
     setExplainJobId(job.id);
     setExplainLoading(true);
     setExplainError("");
@@ -135,40 +154,44 @@ export default function TrackerPage() {
     setExplainHits([]);
     setExplainIter((n) => n + 1);
 
-    let analysis: SkillsGapAnalysis | null = null;
-    let source: string = "live_llm";
-    let vaultTopHits: { docName: string; chunkIndex: number; text: string; score: number; model: string }[] = [];
-    let budget = { maxPrompt: 10000, maxOutput: 2000 };
     try {
-      const res = await fetch("/api/tracker/explain", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId: job.id }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.error?.message || data?.error || `explain failed ${res.status}`);
-      const payload = data.analysis as SkillsGapAnalysis | undefined;
-      if (!payload || typeof payload.matchScore !== "number") throw new Error("Invalid analysis payload");
-      analysis = payload;
-      source = (payload as unknown as { source?: string })?.source ?? data.source ?? "live_llm";
-      vaultTopHits = (data.vaultHits ?? []) as typeof vaultTopHits;
-      budget = data.budget ?? budget;
-      setExplainHits(vaultTopHits);
-      setExplainBudget(budget);
-      if (source === "heuristic_fallback") {
-        setExplainError("Offline — using deterministic matchFallback (heuristic_fallback).");
+      let analysis: SkillsGapAnalysis;
+      let source: string = "live_llm";
+      let vaultTopHits: { docName: string; chunkIndex: number; text: string; score: number; model: string }[] = [];
+      let budget = { maxPrompt: 10000, maxOutput: 2000 };
+      try {
+        const res = await fetch("/api/tracker/explain", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jobId: job.id }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data?.error?.message || data?.error || `explain failed ${res.status}`);
+        const payload = data.analysis as SkillsGapAnalysis | undefined;
+        if (!payload || typeof payload.matchScore !== "number") throw new Error("Invalid analysis payload");
+        analysis = payload;
+        source = (payload as unknown as { source?: string })?.source ?? data.source ?? "live_llm";
+        vaultTopHits = (data.vaultHits ?? []) as typeof vaultTopHits;
+        budget = data.budget ?? budget;
+        setExplainHits(vaultTopHits);
+        setExplainBudget(budget);
+        if (source === "heuristic_fallback") {
+          setExplainError("Offline — using deterministic matchFallback (heuristic_fallback).");
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Explain fit failed.";
+        error(`Explain fit failed: ${message}`);
+        analysis = matchFallback(job, profile);
+        source = "heuristic_fallback";
+        setExplainHits([]);
+        setExplainError(`Offline — using deterministic matchFallback (heuristic_fallback). ${message.slice(0, 80)}`);
       }
-    } catch (err) {
-      analysis = matchFallback(job, profile);
-      source = "heuristic_fallback";
-      vaultTopHits = [];
-      setExplainHits([]);
-      setExplainError(`Offline — using deterministic matchFallback (heuristic_fallback).${err instanceof Error ? ` ${err.message.slice(0, 80)}` : ""}`);
-    }
 
-    if (analysis) {
       setExplainAnalysis(analysis);
-      updateApplication(job.id, { matchScore: analysis.matchScore, skillsGap: analysis });
+      // A heuristic fallback is only shown, never saved: it must not replace a real score.
+      if (source !== "heuristic_fallback") {
+        updateApplication(job.id, { matchScore: analysis.matchScore, skillsGap: analysis });
+      }
       const cites = vaultTopHits.length ? vaultTopHits.map((h) => `${h.docName}#${h.chunkIndex} [${h.model} · ${(h.score * 100).toFixed(0)}%]`).join(" · ") : "no vault hits (upload evidence to cite)";
       const budgetNote = `budget ${budget.maxPrompt}/${budget.maxOutput} (match_analysis 10k/2k)`;
       const fullText = [
@@ -180,22 +203,14 @@ export default function TrackerPage() {
         analysis.recommendations[0] ? `Next: ${analysis.recommendations[0]}` : "",
       ].filter(Boolean).join("\n\n");
 
-      let idx = 0;
-      const streamStep = () => {
-        if (idx >= fullText.length) {
-          fetch("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "insight", content: `Explain fit ${job.title} @ ${job.company}: ${analysis!.fit} ${analysis!.matchScore}% — ${analysis!.strengths[0]?.slice(0, 120) ?? ""} [cites ${vaultTopHits.length}]`, jobId: job.id, source: "tracker-explain", importance: 2 }) }).catch((err) => {
-            error(err instanceof Error ? err.message : "Failed to log explain fit to memory.");
-          });
-          return;
-        }
-        const chunk = fullText.slice(idx, idx + 8);
-        idx += 8;
-        setExplainStream((prev) => prev + chunk);
-        window.setTimeout(streamStep, 18);
-      };
-      streamStep();
+      await streamExplain(fullText);
+      fetch("/api/memory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "insight", content: `Explain fit ${job.title} @ ${job.company}: ${analysis.fit} ${analysis.matchScore}% — ${analysis.strengths[0]?.slice(0, 120) ?? ""} [cites ${vaultTopHits.length}]`, jobId: job.id, source: "tracker-explain", importance: 2 }) }).catch((err) => {
+        error(err instanceof Error ? err.message : "Failed to log explain fit to memory.");
+      });
+    } finally {
+      explainInFlight.current = false;
+      setExplainLoading(false);
     }
-    setExplainLoading(false);
   };
 
   const [liOpen, setLiOpen] = useState(false);
@@ -208,14 +223,19 @@ export default function TrackerPage() {
     return applications.filter((a) => isLinkedInJobUrl(a.url || "")).map((a) => a.url || "");
   }, [applications]);
 
+  const deepLinkHandled = useRef(false);
   useEffect(() => {
+    // Wait for hydration: before it, `applications` is the placeholder seed, not the saved data.
+    if (!dataReady || deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
     const params = new URLSearchParams(window.location.search);
     const openAddTimer = params.get("add") === "1"
       ? window.setTimeout(() => setShowAdd(true), 0)
       : undefined;
     const open = params.get("open");
-    if (open && applications.some((a) => a.id === open)) {
-      openJob(open);
+    if (open) {
+      if (applications.some((a) => a.id === open)) openJob(open);
+      else error("The job you tried to open no longer exists.");
     }
     if (window.location.search) {
       window.history.replaceState({}, "", "/tracker");
@@ -224,7 +244,7 @@ export default function TrackerPage() {
       if (openAddTimer !== undefined) window.clearTimeout(openAddTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [dataReady]);
 
   // Discovery lives in the Inbox (/jobs): crawling only queues there, and
   // swipe-right promotes keepers into this tracker. This entry point routes

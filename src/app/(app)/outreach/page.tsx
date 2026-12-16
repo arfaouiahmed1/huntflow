@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
 import { useToast } from "@/components/ui/Toaster";
 import { cn } from "@/lib/utils";
+import { formatDateOnly } from "@/lib/dateOnly";
 
 const TEMPLATES = [
   {
@@ -59,7 +60,7 @@ Best regards,
 ];
 
 export default function OutreachPage() {
-  const { contacts, emails, applications, addEmail, mailSettings, refreshStats, profile } = useApp();
+  const { contacts, emails, applications, adoptEmail, mailSettings, refreshData, profile } = useApp();
   const { success, error } = useToast();
   const [contactId, setContactId] = useState("");
   const [jobId, setJobId] = useState("");
@@ -78,7 +79,7 @@ export default function OutreachPage() {
     const company = job?.company || contact?.company || "{company}";
     const role = job?.title || "{role}";
     const name = contact?.name?.split(" ")[0] || "{name}";
-    const date = job?.appliedDate ? new Date(job.appliedDate).toLocaleDateString() : "{date}";
+    const date = (job?.appliedDate && formatDateOnly(job.appliedDate)) || "{date}";
     setSubject(tmpl.subject.replaceAll("{company}", company).replaceAll("{role}", role));
     const me = [profile.name, [profile.phone, profile.linkedin].filter(Boolean).join(" · ")].filter(Boolean).join("\n") || "{your name}";
     setBody(tmpl.body.replaceAll("{me}", me).replaceAll("{company}", company).replaceAll("{role}", role).replaceAll("{name}", name).replaceAll("{date}", date));
@@ -102,25 +103,12 @@ export default function OutreachPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Send failed.");
-      if (data.email) {
-        addEmail(data.email);
-      } else {
-        addEmail({
-          contactId: contact.id,
-          jobId: job?.id,
-          direction: "sent",
-          subject,
-          body,
-          threadId: crypto.randomUUID(),
-          status: "sent",
-          read: true,
-        });
-      }
+      // /api/mail/send already stored the email; only mirror it into state.
+      adoptEmail(data.email);
       success(`Email sent to ${contact.name}.`);
       setSubject("");
       setBody("");
       setTemplate("");
-      refreshStats();
     } catch (e) {
       error(e instanceof Error ? e.message : "Send failed.");
     } finally {
@@ -134,6 +122,7 @@ export default function OutreachPage() {
       const res = await fetch("/api/mail/sync", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sync failed.");
+      await refreshData();
       success(
         data.synced > 0
           ? `Inbox scanned — ${data.synced} new message${data.synced > 1 ? "s" : ""} matched to your pipeline.`
@@ -311,7 +300,7 @@ export default function OutreachPage() {
                             <Building2 className="h-3 w-3" /> {jobLabel(e.jobId)}
                           </span>
                         )}
-                        <span className="ml-auto shrink-0 font-mono">{new Date(e.sentAt).toLocaleDateString()}</span>
+                        <span className="ml-auto shrink-0 font-mono">{formatDateOnly(e.sentAt)}</span>
                       </p>
                     </div>
                   </div>

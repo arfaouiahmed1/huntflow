@@ -1,6 +1,7 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import { palette } from "./theme";
+import { dayDiff, parseDateOnly } from "./dateOnly";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -8,14 +9,15 @@ export function cn(...inputs: ClassValue[]) {
 
 export function formatDate(iso?: string) {
   if (!iso) return "—";
-  const d = new Date(iso);
+  const d = parseDateOnly(iso);
+  if (!d) return "—";
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export function relativeDays(iso?: string) {
   if (!iso) return null;
-  const d = new Date(iso);
-  const diff = Math.round((d.getTime() - Date.now()) / 86400000);
+  const diff = dayDiff(new Date(), iso);
+  if (diff === null) return null;
   if (diff === 0) return "Today";
   if (diff < 0) return `${Math.abs(diff)}d ago`;
   return `${diff}d left`;

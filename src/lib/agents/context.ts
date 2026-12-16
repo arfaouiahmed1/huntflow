@@ -10,6 +10,7 @@ import { usageRepo } from "@/lib/db";
 import { truncateToTokens, estimateTokens } from "@/lib/llm/tokens";
 import { localEmbed } from "@/lib/vault/embeddings";
 import { searchVault } from "@/lib/vault";
+import { todayDateOnly } from "@/lib/dateOnly";
 
 export interface SharedContextInput {
   profile: UserProfile;
@@ -77,7 +78,7 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
     queryEmbedding: qEmbedding,
   });
   const pendingFollowUps = jobs.filter(
-    (j) => j.followUpDue && j.followUpDue < new Date().toISOString().slice(0, 10) && !["offer", "rejected"].includes(j.status)
+    (j) => j.followUpDue && j.followUpDue < todayDateOnly() && !["offer", "rejected"].includes(j.status)
   );
   const upcomingInterviews = interviews.filter((i) => i.status === "scheduled" && i.scheduledAt >= new Date().toISOString());
 
@@ -101,7 +102,7 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
   if (activeEmails.trim()) parts.push(`Recent email activity:\n${activeEmails}`);
   if (recentNotes.trim()) parts.push(`Most recently touched jobs:\n${recentNotes}`);
   const upcomingReminders = reminders
-    .filter((r) => !r.done && r.dueAt >= new Date().toISOString().slice(0, 10))
+    .filter((r) => !r.done && r.dueAt >= todayDateOnly())
     .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
     .slice(0, 5);
   if (upcomingReminders.length) {

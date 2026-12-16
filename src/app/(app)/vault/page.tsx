@@ -32,6 +32,7 @@ import { Button } from "@/components/ui/Button";
 import Select from "@/components/ui/Select";
 import DateField from "@/components/ui/DateField";
 import ProfileCoach from "@/components/ProfileCoach";
+import { useFeatures } from "@/lib/workspacePrefs";
 import { cn } from "@/lib/utils";
 
 import {
@@ -118,6 +119,7 @@ function ProfileSyncBadge({ saving }: { saving: boolean }) {
 
 export default function VaultPage() {
   const { profile, updateProfile, importLinkedInProfile } = useApp();
+  const { linkedin: linkedinOn } = useFeatures();
   const { success, error, warn } = useToast();
   const [activeTab, setActiveTab] = useState<"info" | "documents">("info");
 
@@ -510,48 +512,50 @@ export default function VaultPage() {
                     if (e.target) e.target.value = "";
                   }
                 }} />
-                <Button variant="outline" size="sm" loading={importingProfile} onClick={async () => {
-                  const handleRaw = profileForm.linkedin || "";
-                  let handle = handleRaw.trim();
-                  if (!handle) {
-                    const input = window.prompt("Paste your LinkedIn profile URL or handle (e.g. https://linkedin.com/in/your-handle or your-handle):");
-                    if (!input) return;
-                    handle = input.trim();
-                  }
-                  // extract handle from URL
-                  try {
-                    const u = new URL(handle);
-                    const parts = u.pathname.split("/").filter(Boolean);
-                    const idx = parts.indexOf("in");
-                    handle = idx >= 0 && parts[idx+1] ? parts[idx+1] : parts[parts.length-1] || handle;
-                  } catch { /* not a URL, treat as handle */ handle = handle.split("/").filter(Boolean).pop() || handle; }
-                  handle = handle.replace(/^@/, "");
-                  if (!handle) { error("Invalid LinkedIn handle"); return; }
-                  setImportingProfile(true);
-                  try {
-                    const data = await importLinkedInProfile(handle);
-                    const patch: Record<string, string> = {};
-                    if (data.name) patch.name = data.name;
-                    if (data.headline) patch.headline = data.headline;
-                    // location often contains city + country; split heuristic
-                    if (data.location) {
-                      const loc = data.location;
-                      patch.location = loc;
-                      const locParts = loc.split(",").map(s=>s.trim());
-                      if (locParts[0]) patch.city = locParts[0];
-                      if (locParts[1]) patch.country = locParts[1];
+                {linkedinOn && (
+                  <Button variant="outline" size="sm" loading={importingProfile} onClick={async () => {
+                    const handleRaw = profileForm.linkedin || "";
+                    let handle = handleRaw.trim();
+                    if (!handle) {
+                      const input = window.prompt("Paste your LinkedIn profile URL or handle (e.g. https://linkedin.com/in/your-handle or your-handle):");
+                      if (!input) return;
+                      handle = input.trim();
                     }
-                    if (data.about) patch.summary = data.about.slice(0, 3000);
-                    if (data.skills?.length) patch.skills = data.skills as unknown as string;
-                    // experience/education are arrays — show toast but keep form for manual review if large
-                    setProfileForm((prev) => ({ ...prev, ...patch } as typeof prev));
-                    success(`LinkedIn import — ${data.name || handle} (${data.experience?.length || 0} roles, ${data.skills?.length || 0} skills) prefilled. Review ZIP/state then save.`);
-                  } catch (err) {
-                    error(err instanceof Error ? err.message : "LinkedIn import failed — check sidecar and handle");
-                  } finally { setImportingProfile(false); }
-                }}>
-                  <Link2 className="h-3.5 w-3.5" /> Import from LinkedIn
-                </Button>
+                    // extract handle from URL
+                    try {
+                      const u = new URL(handle);
+                      const parts = u.pathname.split("/").filter(Boolean);
+                      const idx = parts.indexOf("in");
+                      handle = idx >= 0 && parts[idx+1] ? parts[idx+1] : parts[parts.length-1] || handle;
+                    } catch { /* not a URL, treat as handle */ handle = handle.split("/").filter(Boolean).pop() || handle; }
+                    handle = handle.replace(/^@/, "");
+                    if (!handle) { error("Invalid LinkedIn handle"); return; }
+                    setImportingProfile(true);
+                    try {
+                      const data = await importLinkedInProfile(handle);
+                      const patch: Record<string, string> = {};
+                      if (data.name) patch.name = data.name;
+                      if (data.headline) patch.headline = data.headline;
+                      // location often contains city + country; split heuristic
+                      if (data.location) {
+                        const loc = data.location;
+                        patch.location = loc;
+                        const locParts = loc.split(",").map(s=>s.trim());
+                        if (locParts[0]) patch.city = locParts[0];
+                        if (locParts[1]) patch.country = locParts[1];
+                      }
+                      if (data.about) patch.summary = data.about.slice(0, 3000);
+                      if (data.skills?.length) patch.skills = data.skills as unknown as string;
+                      // experience/education are arrays — show toast but keep form for manual review if large
+                      setProfileForm((prev) => ({ ...prev, ...patch } as typeof prev));
+                      success(`LinkedIn import — ${data.name || handle} (${data.experience?.length || 0} roles, ${data.skills?.length || 0} skills) prefilled. Review ZIP/state then save.`);
+                    } catch (err) {
+                      error(err instanceof Error ? err.message : "LinkedIn import failed — check sidecar and handle");
+                    } finally { setImportingProfile(false); }
+                  }}>
+                    <Link2 className="h-3.5 w-3.5" /> Import from LinkedIn
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" loading={importingProfile} onClick={() => resumeImportRef.current?.click()}>
                   <UploadCloud className="h-3.5 w-3.5" /> Import from Resume
                 </Button>

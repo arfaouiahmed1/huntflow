@@ -20,7 +20,6 @@ describe("Task 15-16 — Job Detail bounded lazy + dedup smoke", () => {
   const overviewSrc = readSrc("src/components/detail/JobDetailOverview.tsx");
   const salarySrc = readSrc("src/components/detail/JobDetailSalaryPanel.tsx");
   const skillsSrc = readSrc("src/components/detail/JobDetailSkillsPanel.tsx");
-  const agentSrc = readSrc("src/components/detail/JobDetailAgentRun.tsx");
   const lazySrc = readSrc("src/components/detail/LazyReveal.tsx");
 
   it("creates bounded detail components each <=150 lines and using design tokens", () => {
@@ -28,7 +27,6 @@ describe("Task 15-16 — Job Detail bounded lazy + dedup smoke", () => {
     expect(lineCount(overviewSrc)).toBeLessThanOrEqual(150);
     expect(lineCount(salarySrc)).toBeLessThanOrEqual(150);
     expect(lineCount(skillsSrc)).toBeLessThanOrEqual(150);
-    expect(lineCount(agentSrc)).toBeLessThanOrEqual(150);
     expect(lineCount(lazySrc)).toBeLessThanOrEqual(150);
 
     // Design tokens: no hardcoded hex in detail components (allow globals.css). Use var(--)
@@ -45,7 +43,7 @@ describe("Task 15-16 — Job Detail bounded lazy + dedup smoke", () => {
     expect(viewSrc).toContain('dynamic(() => import("@/components/documents/DocumentsPanel")');
     expect(viewSrc).toContain('dynamic(() => import("@/components/flashcards/FlashcardsPanel")');
     expect(viewSrc).toContain('dynamic(() => import("@/components/intel/InterviewQuestionsPanel")');
-    expect(viewSrc).toContain('dynamic(() => import("@/components/detail/JobDetailAgentRun")');
+    expect(viewSrc).toContain('dynamic(() => import("@/components/agent/JobDetailAgentRun")');
 
     // each heavy panel has ssr:false + loading skeleton — count loading placeholders
     const skeletonCount = (viewSrc.match(/loading:\s*\(\)\s*=>\s*<SectionPlaceholder/g) || []).length;
@@ -63,11 +61,6 @@ describe("Task 15-16 — Job Detail bounded lazy + dedup smoke", () => {
     // LazyReveal component itself uses IntersectionObserver with rootMargin 320px
     expect(lazySrc).toContain("IntersectionObserver");
     expect(lazySrc).toContain('rootMargin');
-  });
-
-  it("reuses existing JobDetailAgentRun via detail re-export", () => {
-    expect(agentSrc).toContain('from "@/components/agent/JobDetailAgentRun"');
-    expect(viewSrc).toContain('import("@/components/detail/JobDetailAgentRun")');
   });
 
   it("deduplicates Job Brief / salary / skills markup to single source (no duplicate section titles)", () => {

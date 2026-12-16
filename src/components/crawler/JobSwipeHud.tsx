@@ -13,9 +13,11 @@ interface JobSwipeHudProps {
   job: JobApplication;
   viewTab: "summary" | "screenshot";
   onToggleTab: () => void;
+  /** Show the ↑ auto-apply shortcut hint. */
+  autoApply?: boolean;
 }
 
-export function JobSwipeHud({ job, viewTab, onToggleTab }: JobSwipeHudProps) {
+export function JobSwipeHud({ job, viewTab, onToggleTab, autoApply = false }: JobSwipeHudProps) {
   const matchScore = job.matchScore ?? 75;
   const salaryIntel = job.salaryIntel;
   const dealbreakers = job.skillsGap?.dealbreakers || [];
@@ -98,9 +100,11 @@ export function JobSwipeHud({ job, viewTab, onToggleTab }: JobSwipeHudProps) {
           <span className="flex items-center gap-1">
             <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-[var(--paper)]">→</kbd> Save Wishlist
           </span>
-          <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-[var(--paper)]">↑</kbd> Run Auto-Apply
-          </span>
+          {autoApply && (
+            <span className="flex items-center gap-1">
+              <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-[var(--paper)]">↑</kbd> Run Auto-Apply
+            </span>
+          )}
           <span className="flex items-center gap-1">
             <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[9px] text-[var(--paper)]">↓</kbd> Details
           </span>

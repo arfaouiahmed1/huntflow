@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, ArrowRight, ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isPathEnabled } from "@/lib/features";
+import { useFeatures } from "@/lib/workspacePrefs";
 
 type Faq = { q: string; a: string; href: string; hrefLabel: string };
 type Category = { id: string; label: string; items: Faq[] };
@@ -125,7 +127,8 @@ const CATEGORIES: Category[] = [
   },
 ];
 
-export default function FaqPage() {
+export default function FaqPanel() {
+  const features = useFeatures();
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("all");
   const [open, setOpen] = useState<string | null>("ai-0");
@@ -143,9 +146,9 @@ export default function FaqPage() {
   const count = filtered.reduce((n, c) => n + c.items.length, 0);
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-6 overflow-x-clip px-1">
+    <div className="space-y-6 overflow-x-clip px-1">
       <header className="space-y-2">
-        <h1 className="font-display text-2xl font-bold text-paper sm:text-3xl">FAQ</h1>
+        <h2 className="font-display text-xl font-bold text-paper sm:text-2xl">FAQ</h2>
         <p className="max-w-2xl text-sm leading-relaxed text-dim">
           Truthful, setup-focused answers drawn from the app itself. Search or filter by category —
           each answer ends with the surface that fixes it.
@@ -226,9 +229,11 @@ export default function FaqPage() {
                 {isOpen && (
                   <div id={`${key}-panel`} className="px-4 pb-4">
                     <p className="max-w-3xl text-xs leading-relaxed text-dim">{f.a}</p>
-                    <Link href={f.href} className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-chartreuse hover:underline">
-                      {f.hrefLabel} <ArrowRight className="h-3 w-3" />
-                    </Link>
+                    {isPathEnabled(features, f.href) && (
+                      <Link href={f.href} className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-chartreuse hover:underline">
+                        {f.hrefLabel} <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    )}
                   </div>
                 )}
               </div>

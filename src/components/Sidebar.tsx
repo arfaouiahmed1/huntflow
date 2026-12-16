@@ -13,7 +13,6 @@ import {
   WifiOff,
   Activity,
   Users,
-  Mail,
   CalendarClock,
   MessagesSquare,
   Archive,
@@ -21,11 +20,12 @@ import {
   FileSignature,
   PanelLeftClose,
   PanelLeftOpen,
-  GraduationCap,
   BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppearance } from "@/context/AppearanceContext";
+import { isPathEnabled } from "@/lib/features";
+import { useFeatures } from "@/lib/workspacePrefs";
 import NotificationCenter from "./NotificationCenter";
 
 const nav = [
@@ -36,20 +36,17 @@ const nav = [
   { href: "/agent", label: "Auto-Apply Agent", icon: Bot },
   { href: "/assistant", label: "Assistant", icon: MessagesSquare },
   { href: "/vault", label: "Profile & Evidence", icon: Archive },
-  { href: "/network", label: "Network", icon: Users },
-  { href: "/outreach", label: "Outreach", icon: Mail },
+  { href: "/network", label: "People", icon: Users },
   { href: "/interviews", label: "Interviews", icon: CalendarClock },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-const settingsSubNav = [
-  { href: "/guide", label: "Guide & Demo", icon: GraduationCap },
-  { href: "/faq", label: "FAQ", icon: BookOpen },
- ];
+const settingsSubNav = [{ href: "/guide", label: "Help", icon: BookOpen }];
 
 function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
   const [online, setOnline] = useState<boolean | null>(null);
   const router = useRouter();
+  const features = useFeatures();
 
   useEffect(() => {
     let cancelled = false;
@@ -66,6 +63,7 @@ function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (!isPathEnabled(features, "/assistant")) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
@@ -74,7 +72,7 @@ function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [router]);
+  }, [router, features]);
 
   const state =
     online === null ? "checking" : online ? "online" : "offline";
@@ -113,6 +111,8 @@ function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const features = useFeatures();
+  const visibleNav = nav.filter(({ href }) => isPathEnabled(features, href));
   const { appearance, toggleSidebar } = useAppearance();
   const sidebarCollapsed = appearance.sidebarCollapsed;
 
@@ -162,7 +162,7 @@ export default function Sidebar() {
         </div>
 
         <nav className="flex flex-1 flex-col gap-1.5 px-3 overflow-y-auto">
-          {nav.map(({ href, label, icon: Icon }) => {
+          {visibleNav.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
             return (
               <Link key={href} href={href} aria-label={label} title={label}>
@@ -239,7 +239,7 @@ export default function Sidebar() {
           <div className="flex items-center gap-2">
             <NotificationCenter />
             <nav className="flex max-w-[calc(100vw-12rem)] items-center gap-0.5 overflow-x-auto">
-              {nav.map(({ href, label, icon: Icon }) => {
+              {visibleNav.map(({ href, label, icon: Icon }) => {
                 const active = pathname === href;
                 return (
                   <Link

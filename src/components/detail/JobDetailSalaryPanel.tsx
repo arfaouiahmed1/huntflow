@@ -3,6 +3,7 @@
 import { DollarSign, Gem } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import type { SalaryIntel } from "@/types";
+import { useFeatures } from "@/lib/workspacePrefs";
 
 interface JobDetailSalaryPanelProps {
   salary?: string;
@@ -12,6 +13,8 @@ interface JobDetailSalaryPanelProps {
 }
 
 export default function JobDetailSalaryPanel({ salary, salaryIntel, onGenerate, loading }: JobDetailSalaryPanelProps) {
+  // Parked with the other job extras; the generator stays wired for when it is switched on.
+  if (!useFeatures().jobExtras) return null;
   return (
     <section data-testid="salary-panel" className="rounded-2xl border border-[var(--line)] bg-black/15 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">

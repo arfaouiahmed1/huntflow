@@ -24,7 +24,7 @@ import CrawlerDiscoveryControls from "@/components/crawler/CrawlerDiscoveryContr
 import type { ChannelKey } from "@/components/crawler/CrawlerChannelBar";
 import type { CrawlerFacetFilters, CrawlerSourcePublic } from "@/lib/crawler/contracts";
 import { persistNotification } from "@/lib/notificationsClient";
-import { getStoredWorkspacePrefs, sendDesktopNotification } from "@/lib/workspacePrefs";
+import { getStoredWorkspacePrefs, sendDesktopNotification, useFeatures } from "@/lib/workspacePrefs";
 import { readJsonResponse } from "@/lib/errors";
 
 interface CrawlSourceResult {
@@ -75,6 +75,7 @@ interface InboxCounts {
   pending: number;
 }
 export default function JobsPage() {
+  const { agent: agentOn } = useFeatures();
   const {
     profile,
     triggerAutoApplyBatch,
@@ -705,7 +706,7 @@ export default function JobsPage() {
         <JobSwipeDeck
           jobs={visibleJobs}
           onSave={handleSave}
-          onAutoApply={autoApplyPromoted}
+          onAutoApply={agentOn ? autoApplyPromoted : undefined}
           onTailor={(job) => {
             void promoteInbox(job);
           }}
@@ -718,12 +719,12 @@ export default function JobsPage() {
         <JobMatrixView
           jobs={visibleJobs}
           onSave={handleSave}
-          onAutoApply={autoApplyPromoted}
+          onAutoApply={agentOn ? autoApplyPromoted : undefined}
           onTailor={(job) => {
             void promoteInbox(job);
           }}
           onBatchSave={handleBatchSave}
-          onBatchAutoApply={handleBatchAutoApply}
+          onBatchAutoApply={agentOn ? handleBatchAutoApply : undefined}
           onBatchMatch={handleBatchMatch}
         />
       )}

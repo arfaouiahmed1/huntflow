@@ -31,7 +31,8 @@ import { cn } from "@/lib/utils";
 
 interface JobSwipeDeckProps {
   jobs: JobApplication[];
-  onAutoApply: (job: JobApplication) => void;
+  /** Omit to hide the auto-apply button and its keyboard shortcut. */
+  onAutoApply?: (job: JobApplication) => void;
   onTailor: (job: JobApplication) => void;
   onRunEmployerReview: (job: JobApplication) => void;
   onCrawlMore?: () => void;
@@ -121,7 +122,7 @@ export function JobSwipeDeck({
         handleSaveAndNext();
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        if (job) onAutoApply(job);
+        if (job && onAutoApply) onAutoApply(job);
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setDetailsExpanded((d) => !d);
@@ -179,6 +180,7 @@ export function JobSwipeDeck({
       <JobSwipeHud
         job={job}
         viewTab={viewTab}
+        autoApply={Boolean(onAutoApply)}
         onToggleTab={() => setViewTab((prev) => (prev === "summary" ? "screenshot" : "summary"))}
       />
 
@@ -611,12 +613,14 @@ export function JobSwipeDeck({
                 </Button>
               )}
 
-              <Button
-                onClick={() => onAutoApply(job)}
-                className="flex items-center gap-2 text-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg"
-              >
-                <Zap className="h-4 w-4" /> Run Agent (↑)
-              </Button>
+              {onAutoApply && (
+                <Button
+                  onClick={() => onAutoApply(job)}
+                  className="flex items-center gap-2 text-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg"
+                >
+                  <Zap className="h-4 w-4" /> Run Agent (↑)
+                </Button>
+              )}
             </div>
           </div>
         </motion.div>

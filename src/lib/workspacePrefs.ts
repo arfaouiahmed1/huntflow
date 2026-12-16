@@ -12,6 +12,9 @@
  *    `document.documentElement` datasets consumed by globals.css rules.
  */
 
+import { useMemo, useSyncExternalStore } from "react";
+import { DEFAULT_FEATURE_FLAGS, parseFeatureFlags, type FeatureFlags } from "@/lib/features";
+
 export type TrackerView = "board" | "table" | "deck";
 export type JobsView = "deck" | "matrix";
 export type TrackerSort = "newest" | "oldest" | "match" | "company" | "applied" | "followUp";
@@ -28,6 +31,8 @@ export interface WorkspacePrefs {
   compactDensity: boolean;
   /** Allow desktop (OS-level) notifications for crawl/apply events. */
   desktopNotifications: boolean;
+  /** Parked features switched on (see `src/lib/features.ts`). Everything is off by default. */
+  features: FeatureFlags;
 }
 
 export const WORKSPACE_PREFS_KEY = "huntflow_workspace_prefs";
@@ -43,6 +48,7 @@ export const DEFAULT_WORKSPACE_PREFS: WorkspacePrefs = {
   showThumbnails: true,
   compactDensity: false,
   desktopNotifications: false,
+  features: { ...DEFAULT_FEATURE_FLAGS },
 };
 
 const TRACKER_VIEWS: TrackerView[] = ["board", "table", "deck"];
@@ -55,10 +61,10 @@ function asOne<T extends string>(value: unknown, allowed: T[], fallback: T): T {
 
 /** Merge-partial parse: every field falls back independently so one bad value never wipes the rest. */
 export function parseWorkspacePrefs(raw: string | null | undefined): WorkspacePrefs {
-  if (!raw) return { ...DEFAULT_WORKSPACE_PREFS };
+  if (!raw) return { ...DEFAULT_WORKSPACE_PREFS, features: { ...DEFAULT_FEATURE_FLAGS } };
   try {
     const parsed = JSON.parse(raw) as Partial<WorkspacePrefs>;
-    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_WORKSPACE_PREFS };
+    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_WORKSPACE_PREFS, features: { ...DEFAULT_FEATURE_FLAGS } };
     return {
       trackerView: asOne(parsed.trackerView, TRACKER_VIEWS, DEFAULT_WORKSPACE_PREFS.trackerView),
       trackerSort: asOne(parsed.trackerSort, TRACKER_SORTS, DEFAULT_WORKSPACE_PREFS.trackerSort),
@@ -73,18 +79,19 @@ export function parseWorkspacePrefs(raw: string | null | undefined): WorkspacePr
         typeof parsed.desktopNotifications === "boolean"
           ? parsed.desktopNotifications
           : DEFAULT_WORKSPACE_PREFS.desktopNotifications,
+      features: parseFeatureFlags(parsed.features),
     };
   } catch {
-    return { ...DEFAULT_WORKSPACE_PREFS };
+    return { ...DEFAULT_WORKSPACE_PREFS, features: { ...DEFAULT_FEATURE_FLAGS } };
   }
 }
 
 export function getStoredWorkspacePrefs(): WorkspacePrefs {
-  if (typeof window === "undefined") return { ...DEFAULT_WORKSPACE_PREFS };
+  if (typeof window === "undefined") return { ...DEFAULT_WORKSPACE_PREFS, features: { ...DEFAULT_FEATURE_FLAGS } };
   try {
     return parseWorkspacePrefs(window.localStorage.getItem(WORKSPACE_PREFS_KEY));
   } catch {
-    return { ...DEFAULT_WORKSPACE_PREFS };
+    return { ...DEFAULT_WORKSPACE_PREFS, features: { ...DEFAULT_FEATURE_FLAGS } };
   }
 }
 
@@ -141,4 +148,23 @@ export async function sendDesktopNotification(
   } catch {
     return "unsupported";
   }
+}
+
+function subscribeToPrefs(onChange: () => void): () => void {
+  window.addEventListener(WORKSPACE_PREFS_EVENT, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(WORKSPACE_PREFS_EVENT, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+/** Live feature flags. Parked (all off) on the server and until the client has read storage. */
+export function useFeatures(): FeatureFlags {
+  const raw = useSyncExternalStore(
+    subscribeToPrefs,
+    () => window.localStorage.getItem(WORKSPACE_PREFS_KEY),
+    () => null,
+  );
+  return useMemo(() => parseWorkspacePrefs(raw).features, [raw]);
 }

@@ -26,10 +26,11 @@ import { useToast } from "@/components/ui/Toaster";
 interface JobMatrixViewProps {
   jobs: JobApplication[];
   onSave: (job: JobApplication) => void;
-  onAutoApply: (job: JobApplication) => void;
+  /** Omit both auto-apply handlers to hide every agent-run button. */
+  onAutoApply?: (job: JobApplication) => void;
   onTailor: (job: JobApplication) => void;
   onBatchSave: (jobs: JobApplication[]) => void;
-  onBatchAutoApply: (jobs: JobApplication[]) => Promise<void>;
+  onBatchAutoApply?: (jobs: JobApplication[]) => Promise<void>;
   onBatchMatch: (jobs: JobApplication[]) => Promise<void>;
 }
 
@@ -97,7 +98,7 @@ export function JobMatrixView({
     if (selectedJobs.length === 0) return;
     setBatchBusy(true);
     try {
-      await onBatchAutoApply(selectedJobs);
+      await onBatchAutoApply?.(selectedJobs);
       setSelectedIds(new Set());
     } finally {
       setBatchBusy(false);
@@ -223,19 +224,21 @@ export function JobMatrixView({
               >
                 <Sparkles className="h-3.5 w-3.5 text-purple-400" /> Re-Match
               </Button>
-              <Button
-                size="sm"
-                onClick={handleBatchApply}
-                disabled={batchBusy}
-                className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white"
-              >
-                {batchBusy ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Zap className="h-3.5 w-3.5" />
-                )}
-                Run Agents ({selectedIds.size})
-              </Button>
+              {onBatchAutoApply && (
+                <Button
+                  size="sm"
+                  onClick={handleBatchApply}
+                  disabled={batchBusy}
+                  className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white"
+                >
+                  {batchBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Zap className="h-3.5 w-3.5" />
+                  )}
+                  Run Agents ({selectedIds.size})
+                </Button>
+              )}
             </>
           )}
 
@@ -367,13 +370,15 @@ export function JobMatrixView({
                             >
                               <Bookmark className="h-3.5 w-3.5" />
                             </button>
-                            <button
-                              onClick={() => onAutoApply(job)}
-                              className="p-1 rounded text-dim hover:text-[var(--chartreuse)] cursor-pointer"
-                              title="Run Agent"
-                            >
-                              <Zap className="h-3.5 w-3.5" />
-                            </button>
+                            {onAutoApply && (
+                              <button
+                                onClick={() => onAutoApply(job)}
+                                className="p-1 rounded text-dim hover:text-[var(--chartreuse)] cursor-pointer"
+                                title="Run Agent"
+                              >
+                                <Zap className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -434,13 +439,15 @@ export function JobMatrixView({
               )}
               {/* Action Buttons */}
               <div className="pt-2 border-t border-[var(--line)] flex flex-col gap-2">
-                <Button
-                  size="sm"
-                  onClick={() => onAutoApply(inspectedJob)}
-                  className="w-full justify-center bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md"
-                >
-                  <Zap className="h-3.5 w-3.5" /> Launch 11-Node Agent Pipeline
-                </Button>
+                {onAutoApply && (
+                  <Button
+                    size="sm"
+                    onClick={() => onAutoApply(inspectedJob)}
+                    className="w-full justify-center bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md"
+                  >
+                    <Zap className="h-3.5 w-3.5" /> Launch 11-Node Agent Pipeline
+                  </Button>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     size="sm"

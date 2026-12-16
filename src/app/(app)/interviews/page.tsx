@@ -27,6 +27,7 @@ import DateTimeField from "@/components/ui/DateTimeField";
 import { useToast } from "@/components/ui/Toaster";
 import { cn } from "@/lib/utils";
 import { palette } from "@/lib/theme";
+import { useFeatures } from "@/lib/workspacePrefs";
 import VoiceStarSimulator from "@/components/interviews/VoiceStarSimulator";
 
 const TYPE_META: Record<InterviewEvent["type"], { label: string; icon: typeof Video; color: string }> = {
@@ -68,6 +69,7 @@ export default function InterviewsPage() {
   const [reviewRating, setReviewRating] = useState(4);
   const [reviewText, setReviewText] = useState("");
   const [simOpen, setSimOpen] = useState(false);
+  const { voiceStar } = useFeatures();
   const [form, setForm] = useState({
     jobId: "",
     title: "",
@@ -184,9 +186,11 @@ export default function InterviewsPage() {
           <p className="mt-1 text-sm text-dim">Every conversation scheduled, prepped, and reviewed.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" onClick={() => setSimOpen(true)} className="gap-1.5 border-[var(--violet)]/40 bg-[var(--violet)]/10 text-[var(--violet)] hover:bg-[var(--violet)]/20">
-            <Mic className="h-4 w-4" /> Live Voice STAR Practice
-          </Button>
+          {voiceStar && (
+            <Button variant="outline" onClick={() => setSimOpen(true)} className="gap-1.5 border-[var(--violet)]/40 bg-[var(--violet)]/10 text-[var(--violet)] hover:bg-[var(--violet)]/20">
+              <Mic className="h-4 w-4" /> Live Voice STAR Practice
+            </Button>
+          )}
           <Button onClick={openNew}>
             <Plus className="h-4 w-4" /> Schedule interview
           </Button>
@@ -453,7 +457,7 @@ export default function InterviewsPage() {
       </Modal>
 
       {/* Live Voice STAR Practice Modal */}
-      {simOpen && (
+      {voiceStar && simOpen && (
         <Modal open={simOpen} onClose={() => setSimOpen(false)} title="Live Voice STAR Practice Simulator" wide>
           <VoiceStarSimulator
             question={{

@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/Toaster";
 import DateField from "@/components/ui/DateField";
 import Select from "@/components/ui/Select";
 import { scoreColor, cn } from "@/lib/utils";
+import { useFeatures } from "@/lib/workspacePrefs";
 import LazyReveal from "@/components/detail/LazyReveal";
 import JobDetailHeader from "@/components/detail/JobDetailHeader";
 import JobDetailOverview from "@/components/detail/JobDetailOverview";
@@ -23,7 +24,7 @@ const MatchAnalysis = dynamic(() => import("@/components/match/MatchAnalysis"), 
 const DocumentsPanel = dynamic(() => import("@/components/documents/DocumentsPanel"), { ssr: false, loading: () => <SectionPlaceholder label="Loading documents…" /> });
 const FlashcardsPanel = dynamic(() => import("@/components/flashcards/FlashcardsPanel"), { ssr: false, loading: () => <SectionPlaceholder label="Loading STAR cards…" /> });
 const IntelligenceQuestionsPanel = dynamic(() => import("@/components/intel/InterviewQuestionsPanel"), { ssr: false, loading: () => <SectionPlaceholder label="Loading interview prep…" /> });
-const JobDetailAgentRun = dynamic(() => import("@/components/detail/JobDetailAgentRun"), { ssr: false, loading: () => <SectionPlaceholder label="Loading agent…" /> });
+const JobDetailAgentRun = dynamic(() => import("@/components/agent/JobDetailAgentRun"), { ssr: false, loading: () => <SectionPlaceholder label="Loading agent…" /> });
 
 function SectionPlaceholder({ label }: { label: string }) {
   return <div className="grid min-h-[180px] place-items-center rounded-2xl border border-dashed border-[var(--line)] text-xs text-dim">{label}</div>;
@@ -64,7 +65,11 @@ function KeyFact({ label, children, tone = "default" }: { label: string; childre
 export default function JobDetailView({ job, mode = "page", initialTab = "overview", onTabChange, onClose, onDelete, headerActions, className }: JobDetailViewProps) {
   const { deleteApplication, updateApplication } = useApp();
   const { success, error } = useToast();
-  const [tab, setTab] = useState<JobDetailTab>(initialTab);
+  const { agent: agentOn } = useFeatures();
+  const [selectedTab, setTab] = useState<JobDetailTab>(initialTab);
+  // A parked Auto-Apply tab (deep link or stale state) falls back to the overview.
+  const tab: JobDetailTab = selectedTab === "agent" && !agentOn ? "overview" : selectedTab;
+  const visibleTabs = JOB_DETAIL_TABS.filter(({ id }) => id !== "agent" || agentOn);
   const [copied, setCopied] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
@@ -97,7 +102,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
             </section>
             <LazyReveal minHeight={260}><JobDetailOverview job={job} /></LazyReveal>
             <LazyReveal minHeight={220}><JobDetailSkillsPanel skillsGap={job.skillsGap} /></LazyReveal>
-            <LazyReveal minHeight={320}><AgentOutputsDashboard job={job} /></LazyReveal>
+            {agentOn && <LazyReveal minHeight={320}><AgentOutputsDashboard job={job} /></LazyReveal>}
           </div>
         );
       case "docs":
@@ -222,7 +227,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
           })()}
         </div>
         <div className="flex gap-1 overflow-x-auto border-b border-[var(--line)] px-4 py-2 shrink-0 no-scrollbar">
-          {JOB_DETAIL_TABS.map(({ id, label, icon: Icon }) => {
+          {visibleTabs.map(({ id, label, icon: Icon }) => {
             const active = tab === id;
             return (
               <button key={id} onClick={() => handleTabSelect(id)} className={cn("relative flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer", active ? "text-[var(--chartreuse)]" : "text-dim hover:text-[var(--paper)]")}>
@@ -285,7 +290,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
           <div className="flex flex-wrap gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/60 p-2.5">
-            {JOB_DETAIL_TABS.map(({ id, label, icon: Icon }) => {
+            {visibleTabs.map(({ id, label, icon: Icon }) => {
               const active = tab === id;
               return (
                 <button key={id} type="button" aria-pressed={active} onClick={() => handleTabSelect(id)} className={cn("inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold", active ? "bg-[var(--chartreuse)]/10 text-[var(--chartreuse)] ring-1 ring-[var(--chartreuse)]/25" : "text-dim hover:bg-white/5 hover:text-[var(--paper)]")}>
@@ -315,10 +320,12 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
               </div>
             </div>
           </section>
-          <section className="rounded-2xl border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.04] p-5">
-            <div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--chartreuse)]" /><div><h2 className="font-display text-sm font-semibold text-[var(--paper)]">Supervised application</h2><p className="mt-1 text-xs leading-relaxed text-dim">The agent shows its reasoning, steps, clicks, screenshots, and outcome. Submission requires your explicit confirmation.</p></div></div>
-            <Button variant="outline" className="mt-4 w-full" onClick={() => handleTabSelect("agent")}><Bot className="h-4 w-4" /> Review application agent</Button>
-          </section>
+          {agentOn && (
+            <section className="rounded-2xl border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.04] p-5">
+              <div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--chartreuse)]" /><div><h2 className="font-display text-sm font-semibold text-[var(--paper)]">Supervised application</h2><p className="mt-1 text-xs leading-relaxed text-dim">The agent shows its reasoning, steps, clicks, screenshots, and outcome. Submission requires your explicit confirmation.</p></div></div>
+              <Button variant="outline" className="mt-4 w-full" onClick={() => handleTabSelect("agent")}><Bot className="h-4 w-4" /> Review application agent</Button>
+            </section>
+          )}
           <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-deep)]/[0.05] p-4">
             {confirmRemove ? (
               <div><p className="text-xs text-dim">Remove this role and its workspace data?</p><div className="mt-3 flex gap-2"><Button variant="danger" size="sm" onClick={handleDeleteApplication}>Yes, remove</Button><Button variant="ghost" size="sm" onClick={() => setConfirmRemove(false)}>Keep role</Button></div></div>

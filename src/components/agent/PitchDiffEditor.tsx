@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import { AlertCircle, CheckCircle2, Columns, Eye, Sparkles, Wand2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Columns, Eye, Wand2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { analyzeAts } from "@/lib/ats/analyze";
 
@@ -10,8 +10,6 @@ interface PitchDiffEditorProps {
   currentPitch: string;
   onChange: (value: string) => void;
   jobDescription?: string;
-  customInstruction?: string;
-  onCustomInstructionChange?: (instruction: string) => void;
   className?: string;
 }
 
@@ -20,8 +18,6 @@ export default function PitchDiffEditor({
   currentPitch,
   onChange,
   jobDescription = "",
-  customInstruction = "",
-  onCustomInstructionChange,
   className,
 }: PitchDiffEditorProps) {
   const [viewMode, setViewMode] = useState<"edit" | "diff">("edit");
@@ -117,23 +113,6 @@ export default function PitchDiffEditor({
             <p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--chartreuse)]">Agent Tailored</p>
             <p className="text-[var(--paper)] whitespace-pre-wrap">{currentPitch}</p>
           </div>
-        </div>
-      )}
-
-      {onCustomInstructionChange && (
-        <div className="border-t border-[var(--line)] pt-3">
-          <label className="block">
-            <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.15em] text-dim">
-              <Sparkles className="h-3 w-3 text-[var(--chartreuse)]" /> Conversational Steering (Optional)
-            </span>
-            <input
-              type="text"
-              value={customInstruction}
-              onChange={(e) => onCustomInstructionChange(e.target.value)}
-              placeholder="e.g. 'Focus on distributed systems and high-throughput AWS infrastructure'"
-              className="mt-1.5 w-full rounded-lg border border-line bg-white/[0.03] px-3 py-1.5 text-xs text-paper outline-none placeholder:text-dim/70 focus:border-chartreuse/50"
-            />
-          </label>
         </div>
       )}
     </div>

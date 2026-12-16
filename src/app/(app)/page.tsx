@@ -21,6 +21,8 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import UsagePanel from "@/components/UsagePanel";
 import StatsPanel from "@/components/StatsPanel";
 import { cn, scoreColor } from "@/lib/utils";
+import { isPathEnabled } from "@/lib/features";
+import { useFeatures } from "@/lib/workspacePrefs";
 import { displayJobCompany, displayJobTitle } from "@/lib/jobDisplay";
 
 interface AgentRun {
@@ -40,9 +42,12 @@ interface AgentPulse {
 
 export default function DashboardPage() {
   const { applications, emails } = useApp();
+  const features = useFeatures();
+  const agentOn = features.agent;
   const [agent, setAgent] = useState<AgentPulse>({ online: null, active: [], latest: null });
 
   useEffect(() => {
+    if (!agentOn) return;
     let cancelled = false;
     const poll = async () => {
       try {
@@ -68,7 +73,7 @@ export default function DashboardPage() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [agentOn]);
 
   const counts = useMemo(() => ({
     wishlist: applications.filter((job) => job.status === "wishlist").length,
@@ -145,7 +150,7 @@ export default function DashboardPage() {
           </div>
           <div className="flex gap-3">
             <Link href="/jobs" className="inline-flex items-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-[var(--ink)]"><Radar className="h-4 w-4" /> Find jobs</Link>
-            <Link href="/agent" className="inline-flex items-center gap-2 rounded-xl border border-[var(--line)] px-4 py-2.5 text-sm font-semibold text-[var(--paper)] hover:bg-white/[0.03]"><Activity className="h-4 w-4" /> Watch agent</Link>
+            {agentOn && <Link href="/agent" className="inline-flex items-center gap-2 rounded-xl border border-[var(--line)] px-4 py-2.5 text-sm font-semibold text-[var(--paper)] hover:bg-white/[0.03]"><Activity className="h-4 w-4" /> Watch agent</Link>}
           </div>
         </div>
       </section>
@@ -156,7 +161,7 @@ export default function DashboardPage() {
           <p className="mt-0.5 text-[11px] text-dim">Each stage has one purpose and one place to control it.</p>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {stages.map(({ label, value, detail, href, action, icon: Icon, color }, index) => (
+          {stages.filter(({ href }) => isPathEnabled(features, href)).map(({ label, value, detail, href, action, icon: Icon, color }, index) => (
             <Link key={label} href={href} className="group rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5 transition-colors hover:border-white/20">
               <div className="flex items-center justify-between">
                 <span className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--line)] bg-white/[0.03]"><Icon className="h-4 w-4" style={{ color }} /></span>
@@ -171,8 +176,8 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      <div className="grid min-w-0 gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <section className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
+      <div className={cn("grid min-w-0 gap-5", agentOn && "lg:grid-cols-[1.1fr_0.9fr]")}>
+        {agentOn && <section className="min-w-0 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--paper)]"><Activity className="h-4 w-4 text-[var(--chartreuse)]" /> Live operations</h2>
@@ -200,7 +205,7 @@ export default function DashboardPage() {
             ) : <p className="text-xs text-dim">No recorded agent activity yet.</p>}
           </div>
           <Link href="/agent" className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--chartreuse)]">Open logs, screenshots, and run history <ArrowRight className="h-3 w-3" /></Link>
-        </section>
+        </section>}
 
         <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--paper)]"><CircleAlert className="h-4 w-4 text-[var(--amber)]" /> Needs attention</h2>
@@ -208,7 +213,7 @@ export default function DashboardPage() {
             {attention.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[var(--line)] p-5 text-center"><CheckCircle2 className="mx-auto h-5 w-5 text-[var(--chartreuse)]" /><p className="mt-2 text-xs text-dim">No failed or paused runs need review.</p></div>
             ) : attention.map((job) => (
-              <Link key={job.id} href={job.autoApplyStatus ? "/agent" : "/tracker"} className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-black/10 p-3 hover:bg-white/[0.03]">
+              <Link key={job.id} href={agentOn && job.autoApplyStatus ? "/agent" : "/tracker"} className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-black/10 p-3 hover:bg-white/[0.03]">
                 <CircleAlert className="h-4 w-4 shrink-0 text-[var(--amber)]" />
                 <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[var(--paper)]">{displayJobTitle(job)}</p><p className="truncate text-[10px] text-dim">{displayJobCompany(job)} · {job.autoApplyStatus === "failed" ? "run failed" : job.autoApplyStatus === "manual_required" ? "manual verification" : "missing URL"}</p></div>
                 <ArrowRight className="h-3.5 w-3.5 text-dim" />

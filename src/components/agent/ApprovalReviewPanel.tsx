@@ -27,8 +27,6 @@ interface ApprovalReviewPanelProps {
   pitchActions?: ReactNode;
   textareaRows?: number;
   jobDescription?: string;
-  customInstruction?: string;
-  onCustomInstructionChange?: (instruction: string) => void;
 }
 
 export default function ApprovalReviewPanel({
@@ -50,8 +48,6 @@ export default function ApprovalReviewPanel({
   pitchActions,
   textareaRows = 3,
   jobDescription,
-  customInstruction,
-  onCustomInstructionChange,
 }: ApprovalReviewPanelProps) {
   void textareaRows;
   const decision = getApprovalDecision({
@@ -83,8 +79,6 @@ export default function ApprovalReviewPanel({
           currentPitch={reviewPitch}
           onChange={onReviewPitchChange}
           jobDescription={jobDescription}
-          customInstruction={customInstruction}
-          onCustomInstructionChange={onCustomInstructionChange}
         />
         {pitchActions && <div className="flex flex-wrap gap-1.5 pt-1">{pitchActions}</div>}
       </div>

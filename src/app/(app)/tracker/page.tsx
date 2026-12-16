@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
-import { getStoredWorkspacePrefs } from "@/lib/workspacePrefs";
+import { getStoredWorkspacePrefs, useFeatures } from "@/lib/workspacePrefs";
 import { scanGhostingRadar, GhostedApplication } from "@/lib/mail/ghostingRadar";
 import { ApplicationStatus, LinkedInJob, EmployerReview, JobApplication, SkillsGapAnalysis } from "@/types";
 import { cn } from "@/lib/utils";
@@ -77,6 +77,7 @@ export default function TrackerPage() {
   const router = useRouter();
   const openJob = useCallback((id: string) => router.push(`/jobs/${id}`), [router]);
   const { success, error } = useToast();
+  const features = useFeatures();
   // AppProvider has deterministic server defaults, so the tracker can render
   // useful pipeline content before client-side persistence reconciliation.
   const mounted = true;
@@ -510,110 +511,112 @@ export default function TrackerPage() {
       )}
 
       {/* LinkedIn Jobs */}
-      <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70">
-        <button
-          onClick={() => setLiOpen((o) => !o)}
-          className="flex w-full items-center gap-3 px-5 py-4 text-left"
-        >
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--line)] bg-white/[0.03]">
-            <Link2 className="h-4 w-4 text-linkedin" />
-          </span>
-          <div className="flex-1">
-            <p className="text-sm font-bold text-[var(--paper)]">LinkedIn Jobs</p>
-            <p className="text-[11px] text-dim">
-              {liResults ? `${liResults.length} results from the last search` : "Search offers with your LinkedIn session"}
-            </p>
-          </div>
-          <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", liOpen && "rotate-180")} />
-        </button>
-
-        {liOpen && (
-          <div className="border-t border-[var(--line)] px-5 py-4">
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
-                <Briefcase className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dim" />
-                <input
-                  value={liKeywords}
-                  onChange={(e) => setLiKeywords(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && runLinkedInSearch()}
-                  placeholder="Keywords — e.g. frontend engineer"
-                  className="w-full rounded-xl border border-[var(--line)] bg-white/[0.03] py-2.5 pl-9 pr-3 text-sm text-[var(--paper)] outline-none transition-colors placeholder:text-dim focus:border-[var(--chartreuse)]/50"
-                />
-              </div>
-              <div className="relative sm:w-56">
-                <MapPin className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dim" />
-                <input
-                  value={liLocation}
-                  onChange={(e) => setLiLocation(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && runLinkedInSearch()}
-                  placeholder="Location (optional)"
-                  className="w-full rounded-xl border border-[var(--line)] bg-white/[0.03] py-2.5 pl-9 pr-3 text-sm text-[var(--paper)] outline-none transition-colors placeholder:text-dim focus:border-[var(--chartreuse)]/50"
-                />
-              </div>
-              <button
-                onClick={runLinkedInSearch}
-                disabled={liSearching || !liKeywords.trim()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-chartreuse-bright disabled:opacity-40"
-              >
-                {liSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-                Search
-              </button>
-            </div>
-
-            {liError && (
-              <p className="mt-3 text-xs text-[var(--coral)]">
-                {liError}{" "}
-                <a href="/settings" className="underline underline-offset-2 hover:text-[var(--paper)]">
-                  Open Settings
-                </a>
+      {features.linkedin && (
+        <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70">
+          <button
+            onClick={() => setLiOpen((o) => !o)}
+            className="flex w-full items-center gap-3 px-5 py-4 text-left"
+          >
+            <span className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--line)] bg-white/[0.03]">
+              <Link2 className="h-4 w-4 text-linkedin" />
+            </span>
+            <div className="flex-1">
+              <p className="text-sm font-bold text-[var(--paper)]">LinkedIn Jobs</p>
+              <p className="text-[11px] text-dim">
+                {liResults ? `${liResults.length} results from the last search` : "Search offers with your LinkedIn session"}
               </p>
-            )}
+            </div>
+            <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", liOpen && "rotate-180")} />
+          </button>
 
-            {liResults && (
-              <div className="mt-4 space-y-2">
-                {liResults.map((job, i) => {
-                  const saved = liSavedUrls.includes(job.url);
-                  return (
-                    <div
-                      key={job.url + i}
-                      className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-white/[0.02] px-4 py-3 transition-colors hover:border-[var(--line)]/70"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-semibold text-[var(--paper)]">{job.title}</p>
-                        <p className="truncate text-xs text-dim">
-                          {job.company}
-                          {job.location ? ` · ${job.location}` : ""}
-                        </p>
-                      </div>
-                      <a
-                        href={job.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[11px] font-semibold text-[var(--chartreuse)] hover:underline"
-                      >
-                        View
-                      </a>
-                      <button
-                        onClick={() => saveJob(job)}
-                        disabled={saved}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors",
-                          saved
-                            ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
-                            : "border-[var(--line)] text-dim hover:border-[var(--chartreuse)]/40 hover:text-[var(--chartreuse)]"
-                        )}
-                      >
-                        {saved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
-                        {saved ? "Tracked" : "Track"}
-                      </button>
-                    </div>
-                  );
-                })}
+          {liOpen && (
+            <div className="border-t border-[var(--line)] px-5 py-4">
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <Briefcase className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dim" />
+                  <input
+                    value={liKeywords}
+                    onChange={(e) => setLiKeywords(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && runLinkedInSearch()}
+                    placeholder="Keywords — e.g. frontend engineer"
+                    className="w-full rounded-xl border border-[var(--line)] bg-white/[0.03] py-2.5 pl-9 pr-3 text-sm text-[var(--paper)] outline-none transition-colors placeholder:text-dim focus:border-[var(--chartreuse)]/50"
+                  />
+                </div>
+                <div className="relative sm:w-56">
+                  <MapPin className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dim" />
+                  <input
+                    value={liLocation}
+                    onChange={(e) => setLiLocation(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && runLinkedInSearch()}
+                    placeholder="Location (optional)"
+                    className="w-full rounded-xl border border-[var(--line)] bg-white/[0.03] py-2.5 pl-9 pr-3 text-sm text-[var(--paper)] outline-none transition-colors placeholder:text-dim focus:border-[var(--chartreuse)]/50"
+                  />
+                </div>
+                <button
+                  onClick={runLinkedInSearch}
+                  disabled={liSearching || !liKeywords.trim()}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-chartreuse-bright disabled:opacity-40"
+                >
+                  {liSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+                  Search
+                </button>
               </div>
-            )}
-          </div>
-        )}
-      </section>
+
+              {liError && (
+                <p className="mt-3 text-xs text-[var(--coral)]">
+                  {liError}{" "}
+                  <a href="/settings" className="underline underline-offset-2 hover:text-[var(--paper)]">
+                    Open Settings
+                  </a>
+                </p>
+              )}
+
+              {liResults && (
+                <div className="mt-4 space-y-2">
+                  {liResults.map((job, i) => {
+                    const saved = liSavedUrls.includes(job.url);
+                    return (
+                      <div
+                        key={job.url + i}
+                        className="flex items-center gap-3 rounded-xl border border-[var(--line)] bg-white/[0.02] px-4 py-3 transition-colors hover:border-[var(--line)]/70"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-[var(--paper)]">{job.title}</p>
+                          <p className="truncate text-xs text-dim">
+                            {job.company}
+                            {job.location ? ` · ${job.location}` : ""}
+                          </p>
+                        </div>
+                        <a
+                          href={job.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-semibold text-[var(--chartreuse)] hover:underline"
+                        >
+                          View
+                        </a>
+                        <button
+                          onClick={() => saveJob(job)}
+                          disabled={saved}
+                          className={cn(
+                            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors",
+                            saved
+                              ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                              : "border-[var(--line)] text-dim hover:border-[var(--chartreuse)]/40 hover:text-[var(--chartreuse)]"
+                          )}
+                        >
+                          {saved ? <BookmarkCheck className="h-3.5 w-3.5" /> : <Bookmark className="h-3.5 w-3.5" />}
+                          {saved ? "Tracked" : "Track"}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -687,17 +690,19 @@ export default function TrackerPage() {
           >
             Has URL
           </button>
-          <button
-            onClick={() => setAutoAppliedOnly((v) => !v)}
-            className={cn(
-              "rounded-lg border px-2.5 py-1.5 font-semibold transition-colors",
-              autoAppliedOnly
-                ? "border-chartreuse/40 bg-chartreuse/10 text-chartreuse"
-                : "border-line text-dim hover:text-paper"
-            )}
-          >
-            Auto-applied
-          </button>
+          {features.agent && (
+            <button
+              onClick={() => setAutoAppliedOnly((v) => !v)}
+              className={cn(
+                "rounded-lg border px-2.5 py-1.5 font-semibold transition-colors",
+                autoAppliedOnly
+                  ? "border-chartreuse/40 bg-chartreuse/10 text-chartreuse"
+                  : "border-line text-dim hover:text-paper"
+              )}
+            >
+              Auto-applied
+            </button>
+          )}
           <button
             onClick={() => setCrawledOnly((v) => !v)}
             className={cn(
@@ -911,7 +916,7 @@ export default function TrackerPage() {
                   <span className="inline-flex items-center gap-1">Position <ArrowUpDown className="h-3 w-3" /></span>
                 </th>
                 <th className="px-4 py-3 font-semibold">Fit · Verdict</th>
-                <th className="px-4 py-3 font-semibold">Salary intel</th>
+                {features.jobExtras && <th className="px-4 py-3 font-semibold">Salary intel</th>}
                 <th className="px-4 py-3 font-semibold">Evidence</th>
                 <th className="px-4 py-3 font-semibold">Location</th>
                 <th className="px-4 py-3 font-semibold">Salary</th>
@@ -982,17 +987,19 @@ export default function TrackerPage() {
                       ) : null}
                     </span>
                   </td>
-                  <td className="px-4 py-3">
-                    {job.salaryIntel?.disclosedRange ? (
-                      <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--sky)]">{job.salaryIntel.disclosedRange}</span>
-                    ) : job.salaryIntel ? (
-                      <span className="rounded-full border border-[var(--amber)]/30 bg-[var(--amber)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--amber)]">
-                        Est {job.salaryIntel.estimateLow ?? "?"}–{job.salaryIntel.estimateHigh ?? "?"}
-                      </span>
-                    ) : (
-                      <span className="text-dim">—</span>
-                    )}
-                  </td>
+                  {features.jobExtras && (
+                    <td className="px-4 py-3">
+                      {job.salaryIntel?.disclosedRange ? (
+                        <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--sky)]">{job.salaryIntel.disclosedRange}</span>
+                      ) : job.salaryIntel ? (
+                        <span className="rounded-full border border-[var(--amber)]/30 bg-[var(--amber)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--amber)]">
+                          Est {job.salaryIntel.estimateLow ?? "?"}–{job.salaryIntel.estimateHigh ?? "?"}
+                        </span>
+                      ) : (
+                        <span className="text-dim">—</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-3">
                     <span className="flex flex-wrap items-center gap-1">
                       {job.skillsGap && (
@@ -1063,7 +1070,7 @@ export default function TrackerPage() {
       ) : (
         <JobSwipeDeck
           jobs={sorted}
-          onAutoApply={(j) => triggerAutoApply(j.id, { submit: false })}
+          onAutoApply={features.agent ? (j) => triggerAutoApply(j.id, { submit: false }) : undefined}
           onTailor={(j) => openJob(j.id)}
           onRunEmployerReview={handleRunEmployerReview}
           onCrawlMore={handleCrawlWeb}

@@ -66,6 +66,7 @@ import {
   type TrackerSort,
   type WorkspacePrefs,
 } from "@/lib/workspacePrefs";
+import { FEATURES } from "@/lib/features";
 
 const ROUTABLE_WORKFLOWS = [
   { id: "match_analysis", label: "Match analysis", hint: "Fit score and evidence gaps" },
@@ -243,6 +244,13 @@ export default function SettingsPage() {
   }, []);
 
   const patchPrefs = (patch: Partial<WorkspacePrefs>) => setPrefs(saveWorkspacePrefs(patch));
+
+  // Deep link from parked-feature notices: /settings#experimental
+  useEffect(() => {
+    if (window.location.hash === "#experimental") {
+      document.getElementById("experimental")?.scrollIntoView({ block: "start" });
+    }
+  }, []);
 
   const onTestDesktopNotification = async () => {
     const result = await sendDesktopNotification(
@@ -973,6 +981,26 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        <section id="experimental" className="scroll-mt-6 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5 sm:p-6" aria-label="Experimental features">
+          <h2 className="font-display text-base font-bold text-[var(--paper)]">Experimental features</h2>
+          <p className="mt-1 max-w-xl text-xs leading-relaxed text-dim">
+            Parked by default so the workspace shows only the daily job-search tools. Turning one on restores its pages and buttons; nothing is deleted.
+          </p>
+          <div className="mt-4 grid gap-2">
+            {FEATURES.map((feature) => (
+              <div key={feature.id} className="rounded-xl border border-[var(--line)] bg-white/[0.02] px-3 py-2.5">
+                <Checkbox
+                  checked={prefs.features[feature.id]}
+                  onChange={(on) => patchPrefs({ features: { ...prefs.features, [feature.id]: on } })}
+                  label={feature.label}
+                  description={feature.description}
+                  aria-label={feature.label}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
         <section className="rounded-2xl border border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/[0.04] p-5 sm:p-6" aria-label="Learn HUNTFLOW">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -997,7 +1025,7 @@ export default function SettingsPage() {
               <ArrowRight className="h-4 w-4 shrink-0 text-[var(--chartreuse)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
             <Link
-              href="/faq"
+              href="/guide?tab=faq"
               className="group flex items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4 transition-colors hover:border-[var(--chartreuse)]/50"
             >
               <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-[var(--amber)]">

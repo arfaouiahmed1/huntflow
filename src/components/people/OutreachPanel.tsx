@@ -59,7 +59,7 @@ Best regards,
   },
 ];
 
-export default function OutreachPage() {
+export default function OutreachPanel() {
   const { contacts, emails, applications, adoptEmail, mailSettings, refreshData, profile } = useApp();
   const { success, error } = useToast();
   const [contactId, setContactId] = useState("");
@@ -154,8 +154,7 @@ export default function OutreachPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/outreach</p>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">Outreach</h1>
+          <h2 className="font-display text-xl font-bold tracking-tight text-[var(--paper)]">Outreach</h2>
           <p className="mt-1 text-sm text-dim">Write, send, and track every email that moves your pipeline.</p>
         </div>
         <div className="flex items-center gap-2">

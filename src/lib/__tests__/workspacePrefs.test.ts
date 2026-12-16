@@ -23,6 +23,7 @@ describe("workspace prefs", () => {
           showThumbnails: false,
           compactDensity: true,
           desktopNotifications: true,
+          features: { agent: true, bogus: true, linkedin: "yes" },
         })
       )
     ).toEqual({
@@ -33,6 +34,7 @@ describe("workspace prefs", () => {
       showThumbnails: false,
       compactDensity: true,
       desktopNotifications: true,
+      features: { ...DEFAULT_WORKSPACE_PREFS.features, agent: true },
     });
   });
 

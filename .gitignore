@@ -78,3 +78,6 @@ vitest*.log
 fix_*.py
 new_readme_snippet.txt
 old_readme_snippet.txt
+
+# Local agent session logs
+/.omo/

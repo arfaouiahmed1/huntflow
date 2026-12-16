@@ -1,0 +1,21 @@
+[
+  {
+    "id": "seed-1",
+    "title": "Example Labs — Junior ML Engineer",
+    "company": "Example Labs",
+    "location": "Tunis, Tunisia",
+    "status": "wishlist",
+    "jobDescription": "Fictional posting used by tests.",
+    "createdDate": "2026-01-05"
+  },
+  {
+    "id": "seed-2",
+    "title": "Sample GmbH — AI Engineer",
+    "company": "Sample GmbH",
+    "location": "Berlin, Germany",
+    "status": "applied",
+    "appliedDate": "2026-01-10",
+    "jobDescription": "Fictional posting used by tests.",
+    "createdDate": "2026-01-08"
+  }
+]

@@ -24,7 +24,6 @@ import type {
   DiscoveryQueueStatus,
   DiscoveryQueueCounts,
 } from "./crawler/contracts";
-import { seedJobs } from "./seedData";
 import { initialProfile } from "./initialData";
 // without asking Next's file tracer to follow the entire repository.
 const DATA_DIR = process.env.HUNTFLOW_DATA_DIR || "data";
@@ -2795,6 +2794,13 @@ export function resetDatabase() {
   bootstrapSeed();
 }
 
+// Optional private seed: HUNTFLOW_SEED_FILE or HUNTFLOW_DATA_DIR/seed-jobs.json (gitignored), written by scripts/import-notion.mjs.
+function loadLocalSeedJobs(): JobApplication[] {
+  const file = process.env.HUNTFLOW_SEED_FILE || path.join(DATA_DIR, "seed-jobs.json");
+  if (!fs.existsSync(file)) return [];
+  return JSON.parse(fs.readFileSync(file, "utf8")) as JobApplication[];
+}
+
 export function bootstrapSeed() {
   const database = getDb();
   if (metaRepo.get("seed_version") === "1") return;
@@ -2806,7 +2812,7 @@ export function bootstrapSeed() {
          match_score, auto_apply_status, auto_apply_logs, created_date)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'idle', '[]', ?)`
     );
-    for (const job of seedJobs) {
+    for (const job of loadLocalSeedJobs()) {
       insert.run(
         job.id, job.title, job.company, job.location ?? "", job.salary ?? null,
         job.url ?? null, job.status, job.appliedDate ?? null, job.deadline ?? null,

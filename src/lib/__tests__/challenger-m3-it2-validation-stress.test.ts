@@ -146,7 +146,7 @@ describe("Empirical Challenger 1: Zod Schemas & Validation Boundaries Stress Har
     const validVaultBase = {
       name: "Sam Tester",
       email: "ahmed@huntflow.ai",
-      phone: "+000 00 000 000",
+      phone: "+216 00 000 000",
       address: "123 Innovation Avenue",
       city: "Tunis",
       country: "Tunisia",
@@ -159,8 +159,8 @@ describe("Empirical Challenger 1: Zod Schemas & Validation Boundaries Stress Har
       preferredWorkMode: "remote" as const,
       willingnessToRelocate: "yes" as const,
       yearsOfExperience: 4,
-      linkedin: "https://linkedin.com/in/your-handle",
-      github: "https://github.com/your-handle",
+      linkedin: "https://linkedin.com/in/sam-tester",
+      github: "https://github.com/sam-tester",
       portfolio: "https://example.dev",
     };
 

@@ -148,14 +148,14 @@ describe("Milestone 3 Empirical Challenger 1 Verification Suite", () => {
         const validVaultProfile = {
           name: "Sam Tester",
           email: "ahmed@example.com",
-          phone: "+000 00 000 000",
+          phone: "+216 00 000 000",
           headline: "Lead AI Engineer",
           workPermitStatus: "authorized",
           preferredWorkMode: "remote",
           willingnessToRelocate: "yes",
           yearsOfExperience: 5,
-          linkedin: "https://linkedin.com/in/your-handle",
-          github: "https://github.com/your-handle",
+          linkedin: "https://linkedin.com/in/sam-tester",
+          github: "https://github.com/sam-tester",
         };
         expect(VaultProfileSchema.safeParse(validVaultProfile).success).toBe(true);
       });

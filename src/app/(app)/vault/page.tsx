@@ -514,7 +514,7 @@ export default function VaultPage() {
                   const handleRaw = profileForm.linkedin || "";
                   let handle = handleRaw.trim();
                   if (!handle) {
-                    const input = window.prompt("Paste your LinkedIn profile URL or handle (e.g. https://linkedin.com/in/your-handle or Sam Tester):");
+                    const input = window.prompt("Paste your LinkedIn profile URL or handle (e.g. https://linkedin.com/in/your-handle or your-handle):");
                     if (!input) return;
                     handle = input.trim();
                   }

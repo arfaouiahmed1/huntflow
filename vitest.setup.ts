@@ -13,3 +13,5 @@ for (const f of [testDb, `${testDb}-wal`, `${testDb}-shm`]) {
   }
 }
 process.env.HUNTFLOW_DB_PATH = testDb;
+// Fictional seed jobs, so tests never read the owner's private data/seed-jobs.json.
+process.env.HUNTFLOW_SEED_FILE = path.resolve("tests/fixtures/seed-jobs.json");

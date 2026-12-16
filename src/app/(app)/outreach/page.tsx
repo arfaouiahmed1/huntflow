@@ -28,26 +28,21 @@ const TEMPLATES = [
 I applied for the {role} position at {company} on {date} and wanted to follow up. I remain very interested in the opportunity and would be glad to provide any additional information.
 
 Best regards,
-Sam Tester
-+000 00 000 000 · linkedin.com/in/your-handle`,
+{me}`,
   },
   {
     name: "Cold outreach",
     subject: "AI Engineer — {company}",
     body: `Hi {name},
 
-I'm an AI engineer graduating from Example School in 2026, specializing in agentic systems and GenAI. I've been following {company}'s work and noticed you're hiring for AI-focused roles.
+I've been following {company}'s work and noticed you're hiring for roles close to mine.
 
-A few highlights:
-• Built browser-automation agents with 97.6% tool-call success across 126 runs
-• Shipped RAG pipelines, LLM evaluation harnesses, and MLOps workflows
-• Automated banking reporting at Example Bank — 95% reduction in manual effort
+[One sentence: a result of yours that matches their work, with a number and a link.]
 
 Would you be open to a quick chat this week?
 
 Best regards,
-Sam Tester
-+000 00 000 000 · linkedin.com/in/your-handle`,
+{me}`,
   },
   {
     name: "Thank you after interview",
@@ -56,16 +51,15 @@ Sam Tester
 
 Thank you for taking the time to speak with me about the {role} position at {company}. I really enjoyed learning more about the team and the challenges ahead.
 
-I'm confident my experience with agentic AI systems and production ML pipelines would let me contribute from day one. Please let me know if there's anything else I can provide.
+Please let me know if there's anything else I can provide.
 
 Best regards,
-Sam Tester
-+000 00 000 000`,
+{me}`,
   },
 ];
 
 export default function OutreachPage() {
-  const { contacts, emails, applications, addEmail, mailSettings, refreshStats } = useApp();
+  const { contacts, emails, applications, addEmail, mailSettings, refreshStats, profile } = useApp();
   const { success, error } = useToast();
   const [contactId, setContactId] = useState("");
   const [jobId, setJobId] = useState("");
@@ -86,7 +80,8 @@ export default function OutreachPage() {
     const name = contact?.name?.split(" ")[0] || "{name}";
     const date = job?.appliedDate ? new Date(job.appliedDate).toLocaleDateString() : "{date}";
     setSubject(tmpl.subject.replaceAll("{company}", company).replaceAll("{role}", role));
-    setBody(tmpl.body.replaceAll("{company}", company).replaceAll("{role}", role).replaceAll("{name}", name).replaceAll("{date}", date));
+    const me = [profile.name, [profile.phone, profile.linkedin].filter(Boolean).join(" · ")].filter(Boolean).join("\n") || "{your name}";
+    setBody(tmpl.body.replaceAll("{me}", me).replaceAll("{company}", company).replaceAll("{role}", role).replaceAll("{name}", name).replaceAll("{date}", date));
   };
 
   const send = async () => {

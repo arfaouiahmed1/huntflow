@@ -7,7 +7,7 @@ owns a local SQLite database (`data/huntflow.db`), drives a prioritized
 chain of LLM providers, and delegates scraping, auto-apply and LinkedIn
 work to a separate Scrapling agent (uv-managed, port 8001).
 
-Key files: `src/lib/db.ts` (schema + repos), `src/lib/llm/*` (router,
+Key files: `src/lib/db/` (schema + repos), `src/lib/llm/*` (router,
 providers, costs, budgets), `src/agents/*` (LangGraph state machines),
 `src/context/AppContext.tsx` (client data hub), `scrapling-agent/`.
 
@@ -39,7 +39,7 @@ flowchart LR
 
 SQLite via Node's built-in `node:sqlite` driver (`DatabaseSync`), created
 lazily with WAL journaling, foreign keys and a 5s busy timeout
-(`src/lib/db.ts:getDb`). Rich AI outputs (documents, flashcards, briefs,
+(`src/lib/db/connection.ts:getDb`). Rich AI outputs (documents, flashcards, briefs,
 skill gaps, auto-apply logs) are JSON columns on `jobs`. `settings` and
 `meta` are key/value tables holding JSON blobs (below).
 
@@ -248,7 +248,7 @@ erDiagram
   }
 ```
 
-Schema notes (`src/lib/db.ts`): `memory.expires_at` implements short-vs-long
+Schema notes (`src/lib/db/migrations.ts`): `memory.expires_at` implements short-vs-long
 memory — non-null ISO timestamps are short-term entries with a 7-30 day TTL,
 null means long-term; vectors for memories live in the child table
 `memory_embeddings` (model-labeled so local and provider spaces never mix).
@@ -506,7 +506,7 @@ clears the query string after consuming it.
 with the stored key before writing, so the UI round-trips masked values
 without ever seeing the real secret.
 
-**Reset / re-seed** (`src/lib/db.ts:bootstrapSeed`, `POST /api/data/reset`):
+**Reset / re-seed** (`src/lib/db/seed.ts:bootstrapSeed`, `POST /api/data/reset`):
 `bootstrapSeed()` runs on every `GET /api/data`; if `meta.seed_version`
 is not `"1"` and the jobs table is empty it inserts the seed register and
 marks `seed_version = 1` (a non-empty table is just marked). The reset
@@ -678,7 +678,7 @@ Feature: Multi-agent execution exposed per route (Discover→Rank→Analyze→Pr
   - **United States & Global (`US`)**: `USD ($)`.
 
 ### 10.5 Notification History Subsystem
-- Persisted SQLite notifications via `notificationsRepo` (`src/lib/db.ts`) with interactive top-bar `NotificationCenter` dropdown, unread count badges, and filter tabs.
+- Persisted SQLite notifications via `notificationsRepo` (`src/lib/db/notifications.ts`) with interactive top-bar `NotificationCenter` dropdown, unread count badges, and filter tabs.
 
 ### 10.6 Professional LaTeX Templates & Recommendation Engine
 - LaTeX template registry (`src/lib/pdf/resumeTemplates.ts`) includes 20+ specialized templates with `recommendationReason`, `recommendedFor`, and `fontFamily` metadata, paired with `getRecommendedTemplate()` for automatic regional/role matching.

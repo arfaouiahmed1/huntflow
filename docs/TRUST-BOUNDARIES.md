@@ -21,7 +21,7 @@ The current controls are appropriate for local development and demonstrations. T
 
 API keys and integration settings are currently stored locally without encryption at rest. Protect the operating-system account and data directory, do not place secrets in screenshots, and never commit `.env` or database files.
 
-> **Plaintext note:** Every provider key and integration setting lives as plaintext `TEXT` in the `settings.value` column (e.g. `llm_providers`, `mail_settings`, `cloudinary_settings`, `gmail_oauth`). `src/lib/masking.ts:maskSecret` / `redactSettings` and `src/lib/db.ts:settingsRepo` only mask on read for UI/export — they do not encrypt at rest. Treat `HUNTFLOW_DATA_DIR/huntflow.db` as a plaintext secret store and restrict OS and file permissions accordingly.
+> **Plaintext note:** Every provider key and integration setting lives as plaintext `TEXT` in the `settings.value` column (e.g. `llm_providers`, `mail_settings`, `cloudinary_settings`, `gmail_oauth`). `src/lib/masking.ts:maskSecret` / `redactSettings` and `src/lib/db/settings.ts:settingsRepo` only mask on read for UI/export — they do not encrypt at rest. Treat `HUNTFLOW_DATA_DIR/huntflow.db` as a plaintext secret store and restrict OS and file permissions accordingly.
 
 Before public deployment, move secrets to an encrypted credential store, implement rotation and revocation, and ensure secrets never enter client bundles or logs.
 

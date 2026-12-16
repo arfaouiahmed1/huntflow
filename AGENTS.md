@@ -15,7 +15,7 @@ Single-user, local-first Next.js 16 career workspace. SQLite + optional Python s
 ## Stack
 
 - **Runtime:** Node 22, Next.js 16.3 (`output: standalone`), React 19, TypeScript strict (`@/*` → `src/*`)
-- **DB:** `node:sqlite` `DatabaseSync` — file at `HUNTFLOW_DATA_DIR/huntflow.db` (default `data/huntflow.db`), WAL + FK + `busy_timeout 5000`. Schema + migrations in `src/lib/db.ts:46`.
+- **DB:** `node:sqlite` `DatabaseSync` — file at `HUNTFLOW_DATA_DIR/huntflow.db` (default `data/huntflow.db`), WAL + FK + `busy_timeout 5000`. Connection in `src/lib/db/connection.ts`, schema + migrations in `src/lib/db/migrations.ts`.
 - **Styling:** Tailwind 4 (`@tailwindcss/postcss`), no `tailwind.config.ts`. Tokens in `src/lib/theme.ts` / `src/app/globals.css` — use `cn()` from `@/lib/utils`, not hardcoded hex.
 - **Python sidecar:** `scrapling-agent/server.py` (FastAPI + Scrapling + Playwright). Managed by `uv`.
 
@@ -45,7 +45,7 @@ Sidecar setup (once): `cd scrapling-agent && uv sync && uv run scrapling install
 src/app/(app)/        Route-group pages (jobs, vault, resume, agent, tracker, outreach, etc.)
 src/app/api/          ~55 route handlers — highest risk for Next.js 16 drift; verify against bundled docs
 src/app/layout.tsx    Root layout, next/font (Manrope, STIX_Two_Text, JetBrains_Mono), AppProvider + Toaster
-src/lib/db.ts         All SQLite schema, repos (jobsRepo, contactsRepo, vaultRepo, resumeRepo…), seed, backup
+src/lib/db/          SQLite layer, one file per domain (connection, migrations, jobs, vault, resume…, seed, backup); `index.ts` re-exports the public API
 src/lib/agents/       LangGraph workflows, checkpointer, memory, tools
 src/lib/vault/        RAG pipeline: extract → chunk → BM25 + embeddings → RRF
 src/lib/pdf/templates/*.tex  LaTeX resume templates (traced via next.config outputFileTracingIncludes)
@@ -62,7 +62,7 @@ Path alias `@/*` → `src/*` (see `tsconfig.json`). `eslint.config.mjs` ignores 
 - Config: `vitest.config.ts` — `environment: node`, `include: ["src/**/*.test.ts","tests/**/*.test.ts"]`, `pool: forks`, `testTimeout/hookTimeout: 60000`.
 - `vitest.setup.ts` gives each worker an **isolated temp SQLite file** via `HUNTFLOW_DB_PATH` — never touches real `data/huntflow.db`. Don't add a global DB file in tests.
 - >600 tests across unit/API/persistence/workflow. Deterministic BM25/RAG tests — don't mock the ranking.
-- `closeDb()` in `src/lib/db.ts` exists for test isolation.
+- `closeDb()` in `src/lib/db/connection.ts` exists for test isolation.
 
 ## Env & Secrets
 
@@ -74,7 +74,7 @@ Copy `.env.docker.example` → `.env`. Required only if used: `HUNTFLOW_AGENT_TO
 - **`scripts/predev.mjs`** force-kills anything on 3000/8001 before `next dev` — `npm run dev` is destructive to those ports on purpose.
 - **Design system** (`src/components/ui/`): `"use client"` when using hooks, `cn()` for classes, semantic tokens (`bg-white/[0.03]`, `text-paper`, `chartreuse`/`coral`/`amber`, `border-line`), `forwardRef`, `lucide-react` icons, `className` merged last. See `.claude/skills/new-component/SKILL.md` + `next-version-compat/SKILL.md` (both `disable-model-invocation: true`).
 - **DB migrations** are idempotent `addColumn` checks in `migrate()` — add new columns there, not in raw `CREATE TABLE` alone, for existing installs.
-- **Backup/restore** in `src/lib/db.ts:exportAllData`/`importAllData` — single transaction across `ALL_TABLES_IN_DELETION_ORDER`.
+- **Backup/restore** in `src/lib/db/backup.ts` (`exportAllData`/`importAllData`) — single transaction across `ALL_TABLES_IN_DELETION_ORDER`.
 - **LaTeX** needs a local TeX Live install for `npm run dev` PDF compiles; Docker image bakes `texlive-*` + `lmodern`.
 - **Scrapling agent** auth: when `HUNTFLOW_AGENT_TOKEN` is set, every sidecar endpoint requires `X-Huntflow-Token` header (enforced in `server.py:require_token`).
 - **No `opencode.json`** in repo — instruction file is this `AGENTS.md` plus the auto-generated block above.

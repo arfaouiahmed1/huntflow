@@ -53,7 +53,7 @@ describe("live agent returns", () => {
   });
 
   it("ASSISTANT — heuristic fallback (no provider configured)", async () => {
-    mockJSON.mockRejectedValue(new Error("CHAIN_EXHAUSTED"));
+    mockJSON.mockRejectedValue(Object.assign(new Error("All providers failed"), { code: "CHAIN_EXHAUSTED" }));
     const out = await runAssistant({ message: "how many applications do I have?", profile: testProfile });
     console.log("ASSISTANT (no-provider heuristic):\n" + JSON.stringify(out, null, 2) + "\n");
     expect(out.usedTools).toEqual(["pipeline_summary"]);

@@ -324,6 +324,8 @@ export interface ResumeAgentLoopResult {
   attempts: number;
   ats?: AtsReport;
   approved: boolean;
+  /** Set when compilation could not run or never succeeded (e.g. "LaTeX engine not installed"). */
+  error?: string;
 }
 
 export function heuristicPatch(tex: string, logTail: string): string {
@@ -420,30 +422,10 @@ export async function runResumeAgentLoop(
   let token: string | undefined;
   let attempts = 0;
 
-  async function safeCompile(currentTex: string): Promise<{ token: string; logTail: string }> {
-    try {
-      const res = await compileWithSynctex(currentTex);
-      return { token: res.token, logTail: res.logTail };
-    } catch (e) {
-      if (e instanceof PdfError) {
-        const combined = `${e.message} ${e.logTail || ""}`;
-        if (/No LaTeX engine found/i.test(combined)) {
-          const hasBad = /\\badcommand|\\undefined/i.test(currentTex) || (currentTex.match(/\\begin\{itemize\}/g) || []).length > (currentTex.match(/\\end\{itemize\}/g) || []).length;
-          if (hasBad) {
-            const simulated = "! Undefined control sequence.\nl.5 \\badcommand\n! Missing } inserted.";
-            throw new PdfError("LaTeX compilation failed (simulated — no engine).", simulated);
-          }
-          return { token: `simulated-${Math.random().toString(36).slice(2, 8)}`, logTail: "% simulated compile success (no engine installed)\nOutput written on doc.pdf (1 page)." };
-        }
-      }
-      throw e;
-    }
-  }
-
   for (let attempt = 0; attempt <= maxPatches; attempt++) {
     attempts = attempt + 1;
     try {
-      const res = await safeCompile(tex);
+      const res = await compileWithSynctex(tex);
       lastLogTail = res.logTail;
       token = res.token;
       const parsed = parseLatexLog(lastLogTail);
@@ -456,13 +438,21 @@ export async function runResumeAgentLoop(
     } catch (err) {
       const pdfErr = err instanceof PdfError ? err : null;
       lastLogTail = pdfErr?.logTail || (err instanceof Error ? err.message : String(err));
+      if (pdfErr && /No LaTeX engine found/i.test(`${pdfErr.message} ${pdfErr.logTail || ""}`)) {
+        // Patching cannot fix a missing engine; fail clearly instead of looping or faking a compile.
+        const error = "LaTeX engine not installed";
+        const ats = analyzeAts(tex, input.job?.jobDescription);
+        emit({ type: "ats_score", ats, logTail: lastLogTail });
+        emit({ type: "error", message: error, logTail: lastLogTail, parsedErrors: [] });
+        return { tex, token, logTail: lastLogTail, attempts, ats, approved: false, error };
+      }
       const parsed = parseLatexLog(lastLogTail);
       emit({ type: "latex_log", attempt, logTail: lastLogTail, parsedErrors: parsed, tex });
       if (attempt >= maxPatches) {
         const ats = analyzeAts(tex, input.job?.jobDescription);
         emit({ type: "ats_score", ats, logTail: lastLogTail });
         emit({ type: "error", message: pdfErr?.message || "Compilation failed after max patches", logTail: lastLogTail, parsedErrors: parsed });
-        return { tex, token, logTail: lastLogTail, attempts, ats, approved: false };
+        return { tex, token, logTail: lastLogTail, attempts, ats, approved: false, error: pdfErr?.message || "Compilation failed after max patches" };
       }
       const patched = await patchTexViaLLM(tex, lastLogTail, input.llmSettings ?? null);
       const patchChanged = patched.trim() !== tex.trim();

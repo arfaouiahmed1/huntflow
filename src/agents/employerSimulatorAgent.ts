@@ -11,6 +11,9 @@ export interface EmployerSimulatorInput {
   llmSettings?: LLMSettings | null;
 }
 
+/** An EmployerReview that may be a deterministic fallback; callers must not present fallback scores as an AI estimate. */
+export type EmployerReviewResult = EmployerReview & { fallback?: true; fallbackReason?: string };
+
 function companyIntelFromResearch(research: CompanyResearch | undefined): EmployerReview["companyIntel"] {
   if (!research) return undefined;
   const fact = (label: string) => research.facts.find((item) => item.label === label)?.value;
@@ -27,46 +30,37 @@ function companyIntelFromResearch(research: CompanyResearch | undefined): Employ
   };
 }
 
+/**
+ * Deterministic review used when the AI review is unavailable. It reports only
+ * measured keyword overlap: acceptanceProbability is 0 (not estimated), the
+ * verdict is a neutral placeholder, and no praise is invented. `fallback: true`
+ * tells the UI to show these as "unavailable".
+ */
 export function employerReviewFallback(
   job: Pick<JobApplication, "title" | "company" | "location" | "jobDescription">,
   profile: UserProfile,
   research?: CompanyResearch,
-): EmployerReview {
+  reason = "AI review unavailable",
+): EmployerReviewResult {
   const terms = extractJdTerms(job.jobDescription, profile.skills);
   const matched = terms.filter((t) => t.inResume).map((t) => t.term);
   const missing = terms.filter((t) => !t.inResume).map((t) => t.term);
 
-  const atsScore = terms.length ? Math.round((matched.length / terms.length) * 100) : 75;
-  const experienceDepth = profile.experience.length >= 2 ? 85 : 65;
-  const acceptanceProbability = Math.round(atsScore * 0.5 + experienceDepth * 0.4 + 5);
-
-  let verdict: EmployerReview["verdict"] = "possible_callback";
-  if (acceptanceProbability >= 80) verdict = "interview_likely";
-  else if (acceptanceProbability < 55) verdict = "likely_reject";
-
   return {
-    acceptanceProbability: Math.min(96, Math.max(35, acceptanceProbability)),
-    atsPassScore: atsScore,
-    verdict,
-    strengths: [
-      `Strong core alignment in ${matched.slice(0, 3).join(", ") || profile.skills.slice(0, 2).join(", ")}.`,
-      `Profile targets ${profile.targetTitle}, which positions well against this ${job.title} role.`,
-      `${profile.experience.length} role(s) with ${profile.experience[0]?.duration ?? "industry"} tenure in the profile.`,
-    ],
-    riskFactors: missing.length
-      ? missing.slice(0, 3).map((m) => `Missing explicit mention of ${m} in primary experience bullets.`)
-      : ["No major ATS red flags detected in candidate profile."],
-    actionableFixes: [
-      `Feature ${missing[0] || profile.skills[0]} prominently in the resume summary paragraph.`,
-      `Quantify the impact of your top 2 work experience bullets with specific percentages/revenue metrics.`,
-      `Align your cover letter opening hook to directly reference ${job.company}'s core product focus.`,
-    ],
+    acceptanceProbability: 0,
+    atsPassScore: terms.length ? Math.round((matched.length / terms.length) * 100) : 0,
+    verdict: "possible_callback",
+    fallback: true,
+    fallbackReason: reason,
+    strengths: matched.length ? [`Posting terms found in your profile: ${matched.slice(0, 5).join(", ")}.`] : [],
+    riskFactors: missing.slice(0, 3).map((m) => `Posting term not found in your profile: ${m}.`),
+    actionableFixes: missing.slice(0, 3).map((m) => `If you have real experience with ${m}, state it explicitly in the resume.`),
     companyIntel: companyIntelFromResearch(research),
     reviewedAt: new Date().toISOString(),
   };
 }
 
-export async function runEmployerSimulator(input: EmployerSimulatorInput): Promise<EmployerReview> {
+export async function runEmployerSimulator(input: EmployerSimulatorInput): Promise<EmployerReviewResult> {
   const { job, profile, documents, llmSettings } = input;
   let research = job.multiAgentOutputs?.companyResearch;
   if (!research) {
@@ -115,22 +109,26 @@ Respond as JSON:
 - "riskFactors": string[] — 3 red flags or gaps that decrease callback odds.
 - "actionableFixes": string[] — 3 specific edits to candidate documents. Do not claim a numeric boost.`;
 
+  let res: EmployerReview;
   try {
-    const res = await generateJSON<EmployerReview>(llmSettings, system, user, "employer-simulator");
-    const VERDICTS: EmployerReview["verdict"][] = ["interview_likely", "possible_callback", "likely_reject"];
-    const cleanArr = (v: unknown, max = 5): string[] =>
-      Array.isArray(v) ? v.slice(0, max).map((s) => String(s).slice(0, 400)).filter(Boolean) : [];
-    return {
-      acceptanceProbability: Math.min(98, Math.max(20, Number.isFinite(res.acceptanceProbability) ? res.acceptanceProbability : 70)),
-      atsPassScore: Math.min(100, Math.max(20, Number.isFinite(res.atsPassScore) ? res.atsPassScore : 75)),
-      verdict: VERDICTS.includes(res.verdict) ? res.verdict : "possible_callback",
-      strengths: cleanArr(res.strengths).length ? cleanArr(res.strengths) : ["Strong skill overlap with core tech stack."],
-      riskFactors: cleanArr(res.riskFactors).length ? cleanArr(res.riskFactors) : ["Resume could use more quantified achievement metrics."],
-      actionableFixes: cleanArr(res.actionableFixes).length ? cleanArr(res.actionableFixes) : ["Tailor cover letter hook specifically to this company."],
-      companyIntel: companyIntelFromResearch(research),
-      reviewedAt: new Date().toISOString(),
-    };
-  } catch {
-    return employerReviewFallback(job, profile, research);
+    res = await generateJSON<EmployerReview>(llmSettings, system, user, "employer-simulator");
+  } catch (err) {
+    return employerReviewFallback(job, profile, research, err instanceof Error ? err.message : String(err));
   }
+  const VERDICTS: EmployerReview["verdict"][] = ["interview_likely", "possible_callback", "likely_reject"];
+  if (!Number.isFinite(res?.acceptanceProbability) || !Number.isFinite(res?.atsPassScore) || !VERDICTS.includes(res.verdict)) {
+    return employerReviewFallback(job, profile, research, "AI review returned incomplete scores");
+  }
+  const cleanArr = (v: unknown, max = 5): string[] =>
+    Array.isArray(v) ? v.slice(0, max).map((s) => String(s).slice(0, 400)).filter(Boolean) : [];
+  return {
+    acceptanceProbability: Math.min(98, Math.max(20, res.acceptanceProbability)),
+    atsPassScore: Math.min(100, Math.max(20, res.atsPassScore)),
+    verdict: res.verdict,
+    strengths: cleanArr(res.strengths),
+    riskFactors: cleanArr(res.riskFactors),
+    actionableFixes: cleanArr(res.actionableFixes),
+    companyIntel: companyIntelFromResearch(research),
+    reviewedAt: new Date().toISOString(),
+  };
 }

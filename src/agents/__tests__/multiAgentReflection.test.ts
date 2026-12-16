@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { evaluateAdaptiveRouting } from "@/lib/agents/routing";
-import { evaluateAtsCritic } from "@/lib/agents/criticLoop";
+import { agentRunHistoryRepo } from "@/lib/db";
 import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
 import { sanitizeJobDescription as sanitizeViaValidation } from "@/lib/validation";
 import type { ResumeTemplateMeta } from "@/lib/pdf/resumeTemplatesMeta";
@@ -146,25 +146,10 @@ type ResumeTailorInput = {
   userSkills?: string[];
 };
 
-type AtsAuditInput = {
-  resumeText: string;
-  jobDescription: string;
-  atsType: string;
-};
-
 type IntelInput = {
   company: string;
   jobDescription: string;
   jobUrl?: string;
-};
-type ResumeContinuation = {
-  threadId: string;
-  status?: string;
-  atsScore?: number;
-  tailoredPitch?: string;
-  logs?: Array<{ message: string; type: string; timestamp: string }>;
-  sharedContext?: string;
-  profile?: unknown;
 };
 
 // ---------------------------------------------------------------------------
@@ -312,233 +297,60 @@ describe("evaluateAdaptiveRouting — explicit salary detection and LLM skip", (
 });
 
 // ---------------------------------------------------------------------------
-// Test 2 — evaluateAtsCritic structured feedback and reflection gate
+// ATS audit runs once per graph run (no re-tailoring loop)
 // ---------------------------------------------------------------------------
-describe("evaluateAtsCritic — structured feedback and reflection gate", () => {
-  it("generates structured feedback when score <75 and currentPass < maxPasses", () => {
-    const eval1 = evaluateAtsCritic(60, 55, 0, ["GraphQL", "AWS", "Tailwind"], 2);
-    expect(eval1.shouldReflect).toBe(true);
-    expect(eval1.nextPass).toBe(1);
-    expect(eval1.score).toBe(60);
-    expect(eval1.feedback).not.toBeNull();
-    expect(String(eval1.feedback)).toContain("60%");
-    expect(String(eval1.feedback)).toContain("below target 75%");
-    expect(String(eval1.feedback)).toContain("GraphQL");
-    expect(eval1.missingKeywords).toEqual(["GraphQL", "AWS", "Tailwind"]);
-    expect(eval1.feedback).toMatch(/Prioritize incorporating verified candidate skills matching/);
-    expect(eval1.feedback).toMatch(/Improve keyword density/);
-  });
-
-  it("stops reflecting when currentPass >= maxPasses", () => {
-    const atMax = evaluateAtsCritic(60, 50, 2, ["React"], 2);
-    expect(atMax.shouldReflect).toBe(false);
-    expect(atMax.nextPass).toBe(2);
-    expect(atMax.feedback).toBeNull();
-    expect(atMax.missingKeywords).toEqual(["React"]);
-    expect(atMax.score).toBe(60);
-
-    const overMax = evaluateAtsCritic(40, 30, 3, ["AWS"], 2);
-    expect(overMax.shouldReflect).toBe(false);
-    expect(overMax.nextPass).toBe(3);
-    expect(overMax.feedback).toBeNull();
-
-    const customMax = evaluateAtsCritic(60, 50, 1, ["Docker"], 1);
-    expect(customMax.shouldReflect).toBe(false);
-    expect(customMax.nextPass).toBe(1);
-    expect(customMax.feedback).toBeNull();
-  });
-
-  it("stops reflecting when score >=75 regardless of pass count", () => {
-    const highScorePass0 = evaluateAtsCritic(85, 80, 0, ["GraphQL"], 2);
-    expect(highScorePass0.shouldReflect).toBe(false);
-    expect(highScorePass0.nextPass).toBe(0);
-    expect(highScorePass0.feedback).toBeNull();
-    expect(highScorePass0.score).toBe(85);
-
-    const boundary75 = evaluateAtsCritic(75, 70, 0, ["AWS"], 2);
-    expect(boundary75.shouldReflect).toBe(false);
-    expect(boundary75.feedback).toBeNull();
-    expect(boundary75.nextPass).toBe(0);
-
-    const highScorePass1 = evaluateAtsCritic(90, 85, 1, [], 2);
-    expect(highScorePass1.shouldReflect).toBe(false);
-    expect(highScorePass1.feedback).toBeNull();
-  });
-
-  it("handles edge cases: empty missingSkills, score 74 with pass 1, and normalization", () => {
-    const emptySkills = evaluateAtsCritic(60, 50, 0, [], 2);
-    expect(emptySkills.shouldReflect).toBe(true);
-    expect(emptySkills.missingKeywords).toEqual([]);
-    expect(String(emptySkills.feedback)).toContain("general keywords");
-
-    const justBelow = evaluateAtsCritic(74, 60, 1, ["Tailwind CSS"], 2);
-    expect(justBelow.shouldReflect).toBe(true);
-    expect(justBelow.nextPass).toBe(2);
-    expect(justBelow.score).toBe(74);
-
-    const exact74AtMax = evaluateAtsCritic(74, 60, 2, ["Tailwind"], 2);
-    expect(exact74AtMax.shouldReflect).toBe(false);
-
-    const defaultMaxPasses = evaluateAtsCritic(60, 50, 0, ["React"]);
-    expect(defaultMaxPasses.shouldReflect).toBe(true);
-    expect(defaultMaxPasses.nextPass).toBe(1);
-  });
-
-  it("preserves score and missingKeywords in evaluation result for observability", () => {
-    const evalResult = evaluateAtsCritic(68, 55, 0, ["GraphQL", "Docker", "AWS"], 2);
-    expect(evalResult.score).toBe(68);
-    expect(evalResult.missingKeywords).toEqual(["GraphQL", "Docker", "AWS"]);
-    expect(evalResult.shouldReflect).toBe(true);
-    expect(evalResult.feedback).not.toBeNull();
-
-    const capped = evaluateAtsCritic(80, 75, 0, ["K8s"], 2);
-    expect(capped.score).toBe(80);
-    expect(capped.missingKeywords).toEqual(["K8s"]);
-    expect(capped.shouldReflect).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Test 3 — Multi-agent graph self-correction reflection loop
-// ---------------------------------------------------------------------------
-describe("Multi-agent graph self-correction reflection loop", () => {
+describe("Multi-agent graph ATS audit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("retries resumeCVTailor when ATS audit fails and succeeds on second pass (60 -> 85)", async () => {
-    let atsCalls = 0;
-    const resumeTailorMock = vi.mocked(executeResumeCVTailorTool);
+  it("does not re-tailor when the ATS score is low (runs the tailor and audit once)", async () => {
+    const tailorMock = vi.mocked(executeResumeCVTailorTool);
     const atsMock = vi.mocked(executeAtsAuditTool);
+    atsMock.mockResolvedValue({
+      success: true,
+      overallScore: 40,
+      keywordMatchRate: 30,
+      matchedKeywords: [],
+      missingKeywords: ["GraphQL"],
+      llmUsed: false,
+      searchPerformed: false,
+      densityHint: 30,
+      searchSnippet: null,
+      parserNotes: [],
+      reasoning: "low",
+      meta: { llmUsed: false, searchPerformed: false, source: "fallback", densityHint: 30 },
+    } as unknown as never);
+    const res = await runMultiAgentApp({
+      job: { ...baseJob, id: `job-low-${Date.now()}` },
+      profile: baseProfile,
+      targetRegion: "US",
+      threadId: `test_low_${Date.now()}`,
+      submit: false,
+    });
+    expect(tailorMock.mock.calls.length).toBe(1);
+    expect(atsMock.mock.calls.length).toBe(1);
+    expect(res.atsScore).toBe(40);
+  });
 
-    // Capture original implementation to restore later
-    const originalTailorImpl = resumeTailorMock.getMockImplementation();
-
-    resumeTailorMock.mockImplementation((async (input: ResumeTailorInput) => {
-      const isSecondPass = String(input.jobDescription).includes("[CRITIC FEEDBACK");
-      if (isSecondPass) {
-        const result: MockTailorResult = {
-          success: true,
-          matchingSkills: ["React", "TypeScript", "GraphQL", "AWS"],
-          missingSkills: [],
-          recommendedTemplate: "classic-ats",
-          templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-          llmUsed: false,
-          llmReasoning: null,
-          vaultHitsCount: 1,
-          cultureKeywords: [],
-          fallbackUsed: false,
-        };
-        return result as unknown as MockTailorResult;
-      }
-      const first: MockTailorResult = {
-        success: true,
-        matchingSkills: ["React", "TypeScript"],
-        missingSkills: ["GraphQL", "AWS"],
-        recommendedTemplate: "classic-ats",
-        templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-        llmUsed: false,
-        llmReasoning: null,
-        vaultHitsCount: 0,
-        cultureKeywords: [],
-        fallbackUsed: true,
-      };
-      return first as unknown as MockTailorResult;
-    }) as unknown as typeof executeResumeCVTailorTool);
-
-    atsMock.mockImplementation((async (input: AtsAuditInput) => {
-      void input;
-      atsCalls += 1;
-      if (atsCalls === 1) {
-        const first: MockAtsResult = {
-          success: true,
-          overallScore: 60,
-          keywordMatchRate: 55,
-          matchedKeywords: ["React", "TypeScript"],
-          missingKeywords: ["GraphQL", "AWS"],
-          llmUsed: false,
-          searchPerformed: false,
-          densityHint: 55,
-          searchSnippet: null,
-          parserNotes: [],
-          reasoning: "ATS score 60% is below target 75%",
-          meta: { llmUsed: false, searchPerformed: false, source: "fallback", densityHint: 55 },
-        };
-        return first as unknown as MockAtsResult;
-      }
-      const second: MockAtsResult = {
-        success: true,
-        overallScore: 85,
-        keywordMatchRate: 80,
-        matchedKeywords: ["React", "TypeScript", "GraphQL", "AWS"],
-        missingKeywords: [],
-        llmUsed: false,
-        searchPerformed: false,
-        densityHint: 85,
-        searchSnippet: null,
-        parserNotes: [],
-        reasoning: "ATS score 85% after reflection",
-        meta: { llmUsed: false, searchPerformed: false, source: "fallback", densityHint: 85 },
-      };
-      return second as unknown as MockAtsResult;
-    }) as unknown as typeof executeAtsAuditTool);
-
-    const threadId = `test_reflection_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-    const result = await runMultiAgentApp({
-      job: { ...baseJob, id: `job-reflection-${Date.now()}` },
+  it("reports an audit failure (success:false) instead of a score", async () => {
+    vi.mocked(executeAtsAuditTool).mockResolvedValue({
+      success: false,
+      error: "Resume text is empty — cannot run ATS audit.",
+      overallScore: 0,
+      keywordMatchRate: 0,
+    } as unknown as never);
+    const threadId = `test_audit_fail_${Date.now()}`;
+    const res = await runMultiAgentApp({
+      job: { ...baseJob, id: `job-auditfail-${Date.now()}` },
       profile: baseProfile,
       targetRegion: "US",
       threadId,
       submit: false,
     });
-
-    if (originalTailorImpl) resumeTailorMock.mockImplementation(originalTailorImpl);
-
-    const tailorCallCount = resumeTailorMock.mock.calls.length;
-    const atsCallCount = atsMock.mock.calls.length;
-
-    expect(tailorCallCount).toBeGreaterThanOrEqual(2);
-    expect(atsCallCount).toBeGreaterThanOrEqual(2);
-    expect(result.atsScore).toBe(85);
-    expect(result.threadId).toBe(threadId);
-    const logText = result.logs.map((l) => l.message).join("\n");
-    const hasReflectionLog =
-      logText.includes("Incorporating critic feedback") ||
-      logText.includes("reflection") ||
-      logText.includes("critic") ||
-      tailorCallCount >= 2;
-    expect(hasReflectionLog).toBe(true);
-
-    // Cleanup: reset mocks to default for next tests
-    const resetAts: MockAtsResult = {
-      success: true,
-      overallScore: 82,
-      keywordMatchRate: 80,
-      matchedKeywords: ["React"],
-      missingKeywords: [],
-      llmUsed: false,
-      searchPerformed: false,
-      densityHint: 80,
-      searchSnippet: null,
-      parserNotes: [],
-      reasoning: "reset",
-      meta: { llmUsed: false, searchPerformed: false, source: "fallback", densityHint: 80 },
-    };
-    atsMock.mockResolvedValue(resetAts as unknown as never);
-    const resetTailor: MockTailorResult = {
-      success: true,
-      matchingSkills: ["React", "TypeScript"],
-      missingSkills: ["GraphQL", "AWS"],
-      recommendedTemplate: "classic-ats",
-      templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-      llmUsed: false,
-      llmReasoning: null,
-      vaultHitsCount: 0,
-      cultureKeywords: [],
-      fallbackUsed: true,
-    };
-    resumeTailorMock.mockResolvedValue(resetTailor as unknown as never);
+    const text = (res.logs ?? []).map((l) => l.message).join("\n");
+    expect(text).toContain("ATS audit did not run");
+    expect(text).not.toContain("ATS Audit Score");
   });
 
   it("does not reflect when atsScore already >=75 (single pass)", async () => {
@@ -578,108 +390,26 @@ describe("Multi-agent graph self-correction reflection loop", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Test 4 — Conversational HITL steering with customInstruction
-// ---------------------------------------------------------------------------
-describe("Conversational HITL steering with customInstruction", () => {
+describe("Multi-agent graph resume", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("run to HITL pause then resumeMultiAgentApp with customInstruction steers tailoring", async () => {
-    const tailorMock = vi.mocked(executeResumeCVTailorTool);
-    let secondCallJD = "";
-    tailorMock.mockImplementation((async (input: ResumeTailorInput) => {
-      if (
-        String(input.jobDescription).includes("cloud-native") ||
-        String(input.jobDescription).includes("Focus on cloud-native")
-      ) {
-        secondCallJD = String(input.jobDescription);
-        const withCloud: MockTailorResult = {
-          success: true,
-          matchingSkills: ["React", "TypeScript", "AWS"],
-          missingSkills: [],
-          recommendedTemplate: "classic-ats",
-          templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-          llmUsed: true,
-          llmReasoning: "Incorporated cloud-native AWS architecture per custom instruction",
-          vaultHitsCount: 1,
-          cultureKeywords: ["cloud-native"],
-          fallbackUsed: false,
-        };
-        return withCloud as unknown as MockTailorResult;
-      }
-      const normal: MockTailorResult = {
-        success: true,
-        matchingSkills: ["React", "TypeScript"],
-        missingSkills: ["AWS"],
-        recommendedTemplate: "classic-ats",
-        templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-        llmUsed: false,
-        llmReasoning: null,
-        vaultHitsCount: 0,
-        cultureKeywords: [],
-        fallbackUsed: true,
-      };
-      return normal as unknown as MockTailorResult;
-    }) as unknown as typeof executeResumeCVTailorTool);
-
-    const threadId = `test_hitl_steer_${Date.now()}`;
-
-    const initial = await runMultiAgentApp({
-      job: { ...baseJob, id: `job-steer-${Date.now()}` },
+  it("records a run-history row on resume as well as on the initial run", async () => {
+    const threadId = `test_resume_hist_${Date.now()}`;
+    await runMultiAgentApp({
+      job: { ...baseJob, id: `job-resume-hist-${Date.now()}` },
       profile: baseProfile,
       targetRegion: "US",
       threadId,
       submit: false,
     });
-
-    expect(initial.status).toBe("manual_required");
-    expect(initial.threadId).toBe(threadId);
-    expect(tailorMock.mock.calls.length).toBeGreaterThanOrEqual(1);
-
-    tailorMock.mockClear();
-
-    const resumed = (await resumeMultiAgentApp(threadId, {
-      approved: true,
-      submit: false,
-      customInstruction: "Focus on cloud-native AWS architecture",
-    } as unknown as { approved: boolean; submit?: boolean; editedPitch?: string; customInstruction?: string })) as unknown as ResumeContinuation;
-
-    const pitch: string = String(resumed.tailoredPitch ?? "");
-    const logs = Array.isArray(resumed.logs) ? resumed.logs : [];
-    const logText = logs.map((l) => String(l.message)).join("\n");
-    const combined = `${pitch}\n${logText}\n${secondCallJD}`.toLowerCase();
-
-    const reflectsSteering =
-      combined.includes("cloud-native") ||
-      combined.includes("cloud native") ||
-      combined.includes("aws architecture") ||
-      combined.includes("focus on cloud-native") ||
-      logText.includes("customInstruction") ||
-      logText.includes("cloud-native") ||
-      pitch.toLowerCase().includes("cloud-native");
-
-    expect(reflectsSteering).toBe(true);
-    expect(resumed.threadId).toBe(threadId);
-    expect(resumed.status).toBeDefined();
-
-    const cleanTailor: MockTailorResult = {
-      success: true,
-      matchingSkills: ["React", "TypeScript"],
-      missingSkills: ["GraphQL"],
-      recommendedTemplate: "classic-ats",
-      templateMeta: { id: "classic-ats", name: "Classic", description: "classic", kinds: ["resume"] } as unknown as ResumeTemplateMeta,
-      llmUsed: false,
-      llmReasoning: null,
-      vaultHitsCount: 0,
-      cultureKeywords: [],
-      fallbackUsed: true,
-    };
-    tailorMock.mockResolvedValue(cleanTailor as unknown as never);
+    expect(agentRunHistoryRepo.listByThread(threadId).length).toBe(1);
+    await resumeMultiAgentApp(threadId, { approved: true, submit: false });
+    expect(agentRunHistoryRepo.listByThread(threadId).length).toBe(2);
   });
 
-  it("createMultiAgentAppGraph compiles with reflection and HITL nodes after steering changes", () => {
+  it("createMultiAgentAppGraph compiles with HITL nodes", () => {
     const app = createMultiAgentAppGraph();
     expect(app).toBeDefined();
     expect(typeof (app as unknown as { invoke: unknown }).invoke).toBe("function");

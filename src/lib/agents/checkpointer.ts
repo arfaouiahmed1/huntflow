@@ -79,81 +79,6 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
   }
 
   /**
-   * Create a summarized checkpoint that compresses prior state.
-   * Puts a new checkpoint whose channel_values.summary holds the provided summary.
-   * Keeps resume/interrupt contract intact by chaining via parent_checkpoint_id.
-   */
-  async summarizeCheckpoint(
-    threadIdOrConfig: string | { configurable?: { thread_id?: string; checkpoint_ns?: string; checkpoint_id?: string } },
-    summary: string | Record<string, unknown>,
-    checkpointNs = ""
-  ): Promise<Record<string, unknown>> {
-    let thread_id: string | undefined;
-    let checkpoint_ns = checkpointNs;
-    let parent_checkpoint_id: string | null | undefined;
-
-    if (typeof threadIdOrConfig === "string") {
-      thread_id = threadIdOrConfig;
-    } else {
-      thread_id = threadIdOrConfig.configurable?.thread_id;
-      checkpoint_ns = threadIdOrConfig.configurable?.checkpoint_ns ?? checkpointNs;
-      parent_checkpoint_id = threadIdOrConfig.configurable?.checkpoint_id;
-    }
-
-    if (!thread_id) throw new Error("Missing thread_id in summarizeCheckpoint");
-
-    let latest: CheckpointTuple | undefined;
-    if (!parent_checkpoint_id) {
-      latest = await this.getTuple({ configurable: { thread_id, checkpoint_ns } });
-      parent_checkpoint_id = latest?.checkpoint.id ?? null;
-    } else {
-      latest = await this.getTuple({ configurable: { thread_id, checkpoint_ns, checkpoint_id: parent_checkpoint_id } });
-    }
-
-    const summaryText = typeof summary === "string" ? summary : JSON.stringify(summary);
-    const checkpointId = `summary_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-
-    const baseChannelValues =
-      (latest?.checkpoint as unknown as { channel_values?: Record<string, unknown> } | undefined)?.channel_values ?? {};
-
-    const compactValues: Record<string, unknown> = {
-      summary: summaryText,
-      _summarized_from: parent_checkpoint_id ?? null,
-      _summarized_at: new Date().toISOString(),
-    };
-
-    const mergedValues: Record<string, unknown> = { ...baseChannelValues, ...compactValues };
-    for (const [k, v] of Object.entries(mergedValues)) {
-      if (typeof v === "string" && v.length > 4000) {
-        mergedValues[k] = v.slice(0, 2000) + "\n...[truncated]...\n" + v.slice(-1500);
-      }
-    }
-
-    const checkpoint = {
-      v: (latest?.checkpoint as unknown as { v?: number } | undefined)?.v ?? 1,
-      id: checkpointId,
-      ts: new Date().toISOString(),
-      channel_values: mergedValues,
-      channel_versions: (latest?.checkpoint as unknown as { channel_versions?: Record<string, unknown> } | undefined)?.channel_versions ?? {},
-      versions_seen: (latest?.checkpoint as unknown as { versions_seen?: Record<string, unknown> } | undefined)?.versions_seen ?? {},
-      pending_sends: [],
-    } as unknown as Checkpoint;
-
-    const metadata = {
-      source: "summarize",
-      step: ((latest?.metadata as unknown as { step?: number } | undefined)?.step ?? 0) + 1,
-      parents: parent_checkpoint_id ? { "": parent_checkpoint_id } : {},
-      summary: summaryText,
-    } as unknown as CheckpointMetadata;
-
-    return this.put(
-      { configurable: { thread_id, checkpoint_ns, checkpoint_id: parent_checkpoint_id ?? undefined } },
-      checkpoint,
-      metadata
-    );
-  }
-
-  /**
    * Alias for resuming a thread — mirrors the LangGraph `getTuple` continuation path.
    * Accepts either a threadId string (with optional ns) or a full config object.
    */
@@ -267,18 +192,28 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
   }
 
   async *list(
-    config: { configurable?: { thread_id?: string; checkpoint_ns?: string } }
+    config: { configurable?: { thread_id?: string; checkpoint_ns?: string } },
+    options?: {
+      limit?: number;
+      before?: { configurable?: { checkpoint_id?: string } };
+      filter?: Record<string, unknown>;
+    }
   ): AsyncGenerator<CheckpointTuple> {
     const thread_id = config.configurable?.thread_id;
     const checkpoint_ns = config.configurable?.checkpoint_ns ?? "";
     if (!thread_id) return;
 
+    const limit = options?.limit;
+    if (limit !== undefined && limit <= 0) return;
+    const beforeId = options?.before?.configurable?.checkpoint_id;
+    const filterEntries = Object.entries(options?.filter ?? {});
+
     const db = getDb();
     const rows = db
       .prepare(
-        `SELECT * FROM agent_checkpoints 
-         WHERE thread_id = ? AND checkpoint_ns = ? 
-         ORDER BY created_at DESC`
+        `SELECT * FROM agent_checkpoints
+         WHERE thread_id = ? AND checkpoint_ns = ?
+         ORDER BY created_at DESC, checkpoint_id DESC`
       )
       .all(thread_id, checkpoint_ns) as {
       thread_id: string;
@@ -290,7 +225,13 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
       metadata: Buffer | string | null;
     }[];
 
+    let yielded = 0;
+    let pastBefore = beforeId === undefined;
     for (const row of rows) {
+      if (!pastBefore) {
+        if (row.checkpoint_id === beforeId) pastBefore = true;
+        continue;
+      }
       const checkpointStr =
         typeof row.checkpoint === "string"
           ? row.checkpoint
@@ -304,6 +245,11 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
               : Buffer.from(row.metadata).toString("utf-8")
           ) as CheckpointMetadata)
         : undefined;
+
+      if (filterEntries.length) {
+        const meta = (metadata ?? {}) as Record<string, unknown>;
+        if (!filterEntries.every(([k, v]) => JSON.stringify(meta[k]) === JSON.stringify(v))) continue;
+      }
 
       const writesRows = db
         .prepare(
@@ -350,6 +296,8 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
           : undefined,
         pendingWrites: pendingWrites.length > 0 ? pendingWrites : undefined,
       };
+      yielded += 1;
+      if (limit !== undefined && yielded >= limit) return;
     }
   }
 
@@ -410,7 +358,8 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
 
     for (let i = 0; i < writes.length; i++) {
       const [channel, value] = writes[i];
-      const valStr = JSON.stringify(value);
+      // JSON.stringify(undefined) is undefined, which cannot be bound; persist it as JSON null.
+      const valStr = JSON.stringify(value === undefined ? null : value);
       stmt.run(thread_id, checkpoint_ns, checkpoint_id, taskId, i, channel, typeof value, valStr);
     }
   }

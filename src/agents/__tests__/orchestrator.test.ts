@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { runAssistant } from "@/agents/orchestrator";
+import { runAssistant, runAssistantStream } from "@/agents/orchestrator";
 import { generateJSON, generateText } from "@/lib/llm/client";
 import { jobsRepo, memoryRepo } from "@/lib/db";
 import { testProfile, makeJob } from "./fixtures";
@@ -158,7 +158,7 @@ describe("runAssistant — heuristic fallback (no LLM provider)", () => {
   beforeEach(() => {
     mockGenerateJSON.mockReset();
     mockGenerateText.mockReset();
-    mockGenerateJSON.mockRejectedValue(new Error("CHAIN_EXHAUSTED"));
+    mockGenerateJSON.mockRejectedValue(Object.assign(new Error("All providers failed"), { code: "CHAIN_EXHAUSTED" }));
   });
 
   it("routes pipeline questions through the heuristic path", async () => {
@@ -191,5 +191,28 @@ describe("runAssistant — heuristic fallback (no LLM provider)", () => {
     const res = await runAssistant({ message: "what is the meaning of life", profile });
     expect(res.usedTools).toEqual([]);
     expect(res.reply).toContain("No AI provider is configured");
+  });
+});
+
+describe("runAssistant — provider failures and stream-mode steps", () => {
+  beforeEach(() => {
+    mockGenerateJSON.mockReset();
+    mockGenerateText.mockReset();
+  });
+
+  it("surfaces the real error when a configured provider fails (not 'no provider')", async () => {
+    mockGenerateJSON.mockRejectedValue(new Error("HTTP 401 invalid key"));
+    const res = await runAssistant({ message: "what is the meaning of life", profile });
+    expect(res.reply).toContain("HTTP 401 invalid key");
+    expect(res.reply).not.toContain("No AI provider is configured");
+  });
+
+  it("accumulates tool steps across routing updates in stream mode", async () => {
+    mockGenerateJSON
+      .mockResolvedValueOnce(tool("pipeline_summary"))
+      .mockResolvedValueOnce(tool("search_jobs", { query: "x" }))
+      .mockResolvedValueOnce(answer("done"));
+    const res = await runAssistantStream({ message: "multi", profile }, () => {});
+    expect(res.usedTools).toEqual(["pipeline_summary", "search_jobs"]);
   });
 });

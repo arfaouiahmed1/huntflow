@@ -44,6 +44,7 @@ export async function executeApply(input: ApplyExecutionInput): Promise<ApplyExe
   const agentBase = input.agentUrl || AGENT_BASE_URL;
 
   const controller = new AbortController();
+  let responded = false;
   const timer = setTimeout(() => controller.abort(), 90_000);
   try {
     if (!input.url) throw new Error("No application URL on file — cannot navigate.");
@@ -56,6 +57,7 @@ export async function executeApply(input: ApplyExecutionInput): Promise<ApplyExe
     });
 
     if (!res.ok) throw new Error(`Agent responded HTTP ${res.status}`);
+    responded = true;
 
     const data = (await res.json()) as { status?: unknown; fields?: unknown; logs?: unknown };
     const status = cleanEnum(data.status, APPLY_AGENT_STATUSES, "manual_required");
@@ -70,6 +72,24 @@ export async function executeApply(input: ApplyExecutionInput): Promise<ApplyExe
     return { status, fields, logs };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    if (controller.signal.aborted || responded) {
+      // The request reached the sidecar but no usable result came back: the form may already be filled or submitted.
+      logs.push({
+        timestamp: ts(),
+        message: controller.signal.aborted
+          ? "Request to the browser agent timed out after 90s."
+          : `Browser agent replied but the result was unreadable (${msg}).`,
+        type: "warning",
+      });
+      logs.push({
+        timestamp: ts(),
+        message: input.submit
+          ? "Outcome unknown: the application may already have been submitted. Check the employer portal or your email before retrying."
+          : "Outcome unknown: the form may be partially filled. Check before retrying.",
+        type: "error",
+      });
+      return { status: "manual_required", fields: [], logs };
+    }
     logs.push({ timestamp: ts(), message: `⚠ Scrapling agent unreachable (${msg}) — cannot reach the form`, type: "warning" });
     logs.push({ timestamp: ts(), message: `🌐 Attempted navigation to ${input.url || ""} careers page`, type: "info" });
 

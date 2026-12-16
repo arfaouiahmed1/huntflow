@@ -328,6 +328,8 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
     for (let attempt = 0; attempt < PER_PROVIDER_ATTEMPTS; attempt++) {
       try {
         const text = await callProvider(cfg.kind, settings, sys, user, json, maxOutput ?? budget.maxOutput);
+        // A prose reply in JSON mode is a provider failure: throws PARSE_ERROR before success is recorded.
+        if (json) extractJson(text);
         recordSuccess(provider.id);
         const promptTokens = countTokensOf([
           { role: "system", content: sys },
@@ -373,6 +375,11 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
           recordFailure(provider.id);
           break;
         }
+        if (code && /^HTTP_4\d\d$/.test(code)) {
+          // other client errors (400, 404, …) are deterministic — retrying the same request cannot help
+          recordFailure(provider.id);
+          break;
+        }
         // unknown errors — retry once, then hop
         if (attempt < PER_PROVIDER_ATTEMPTS - 1) {
           await sleep(700);
@@ -401,7 +408,7 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
   throw lastError instanceof Error ? lastError : new LLMError("All providers failed", undefined, "CHAIN_EXHAUSTED");
 }
 
-/** JSON-mode with a final parse attempt over provider text. */
+/** JSON-mode: callLLM already hops providers on unparseable replies, so this parse cannot fail on a returned result. */
 export async function callLLMJSON<T>(req: LLMRouterRequest, chain: LLMProvider[]): Promise<T> {
   const result = await callLLM({ ...req, json: true }, chain);
   return extractJson(result.text) as T;

@@ -67,7 +67,7 @@ describe("POST /api/assistant — response contract", () => {
   });
 
   it("works end-to-end through the heuristic fallback with no provider", async () => {
-    mockGenerateJSON.mockRejectedValue(new Error("CHAIN_EXHAUSTED"));
+    mockGenerateJSON.mockRejectedValue(Object.assign(new Error("All providers failed"), { code: "CHAIN_EXHAUSTED" }));
     const res = await POST(post("what is my pipeline status?", fullProfile));
     expect(res.status).toBe(200);
     const data = await res.json();

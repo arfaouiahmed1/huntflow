@@ -40,6 +40,15 @@ export type AssistantStreamEvent =
 
 const MAX_ITERATIONS = 3;
 
+/** No provider is configured at all (as opposed to a configured provider that failed). */
+function isNoProviderError(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === "CHAIN_EXHAUSTED";
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
 const AssistantState = Annotation.Root({
   message: Annotation<string>,
   profile: Annotation<UserProfile>,
@@ -86,8 +95,11 @@ PREVIOUS TOOL RESULTS (if any):\n${state.toolResult.slice(0, 1200) || "—"}`;
     );
     rawAction = res?.action;
     decision = cleanAssistantDecision(res);
-  } catch {
-    /* no provider — fall through to heuristic routing below */
+  } catch (err) {
+    if (!isNoProviderError(err)) {
+      return { iteration: iter, pendingTool: "", finalAnswer: `The AI provider failed: ${errorMessage(err)}` };
+    }
+    /* no provider configured — fall through to heuristic routing below */
   }
 
   if (!decision && (rawAction === "tool" || rawAction === "answer")) {
@@ -323,7 +335,7 @@ async function executeTool(state: typeof AssistantState.State) {
         jobDescription: jd,
       });
       return {
-        toolResult: `SALARY ESTIMATE — ${res.role} @ ${res.company}\nRange: ${res.estimatedRange} (confidence: ${res.confidence})`,
+        toolResult: `SALARY ESTIMATE — ${res.role} @ ${res.company}\n${res.estimatedRange === null ? "Range: unknown (no disclosed range and no model or search estimate available)" : `Range: ${res.estimatedRange} (confidence: ${res.confidence})`}`,
       };
     }
     default:
@@ -363,11 +375,12 @@ TOOL RESULTS:\n${state.toolResult.slice(0, 3000) || "—"}
 PREVIOUS CONVERSATION:\n${state.history.slice(-6).map((m) => `${m.role}: ${m.content.slice(0, 300)}`).join("\n")}`;
 
   /* When a live token sink is present, prefer true token-by-token streaming so
-   * the client watches the reply form in real time. Any streaming failure falls
-   * back to the exact non-streaming path, so this is never a correctness risk. */
+   * the client watches the reply form in real time. A failure before any token
+   * was emitted falls back to the non-streaming path; after tokens were emitted
+   * a fallback would duplicate the reply, so the error is surfaced instead. */
   if (onToken) {
+    let full = "";
     try {
-      let full = "";
       for await (const delta of generateTextStream(undefined, system, user)) {
         if (!delta) continue;
         full += delta;
@@ -375,19 +388,29 @@ PREVIOUS CONVERSATION:\n${state.history.slice(-6).map((m) => `${m.role}: ${m.con
       }
       if (full.trim()) return { finalAnswer: full.trim(), llmUsed: true };
       // empty streamed reply → fall through to the deterministic path
-    } catch {
-      /* stream unavailable — fall back below */
+    } catch (err) {
+      if (full) {
+        const notice = `\n\n[Reply interrupted: ${errorMessage(err)}]`;
+        onToken(notice);
+        return { finalAnswer: `${full}${notice}`, llmUsed: true };
+      }
+      /* stream unavailable before any output — fall back below */
     }
   }
 
   try {
     const res = await generateText(undefined, system, user);
     return { finalAnswer: res.text.trim(), llmUsed: true };
-  } catch {
-    if (state.toolResult) {
-      return { finalAnswer: `Here's what I found:\n\n${state.toolResult.slice(0, 2000)}` };
+  } catch (err) {
+    const found = state.toolResult ? `\n\nHere's what I found:\n\n${state.toolResult.slice(0, 2000)}` : "";
+    if (isNoProviderError(err)) {
+      return {
+        finalAnswer: state.toolResult
+          ? `Here's what I found:\n\n${state.toolResult.slice(0, 2000)}`
+          : "I don't have a provider configured, so this answer needs one — add an API key in Settings → AI Engine and ask again.",
+      };
     }
-    return { finalAnswer: "I don't have a provider configured, so this answer needs one — add an API key in Settings → AI Engine and ask again." };
+    return { finalAnswer: `The AI provider failed: ${errorMessage(err)}${found}` };
   }
 }
 
@@ -511,16 +534,14 @@ export async function runAssistantStream(
           onEvent({ kind: "reasoning", note: "composing answer" });
           results.finalAnswer = pstate.finalAnswer;
         }
-        if (Array.isArray(pstate.steps)) results.steps = pstate.steps as AssistantStep[];
+        if (Array.isArray(pstate.steps)) results.steps = [...results.steps, ...(pstate.steps as AssistantStep[])];
         if (typeof pstate.llmUsed === "boolean") results.llmUsed = pstate.llmUsed;
       } else if (node === "executeTool") {
-        const steps = Array.isArray(pstate.steps) ? (pstate.steps as AssistantStep[]) : (results.steps ?? []);
-        const lastTool = [...steps].reverse().find((s) => s.kind === "tool");
+        const lastTool = [...results.steps].reverse().find((s) => s.kind === "tool");
         if (lastTool) {
           onEvent({ kind: "tool_call", label: lastTool.label, detail: lastTool.detail });
         }
       } else if (node === "compose") {
-        if (Array.isArray(pstate.steps)) results.steps = pstate.steps as AssistantStep[];
         if (typeof pstate.finalAnswer === "string" && (pstate.finalAnswer || "").trim()) {
           results.finalAnswer = pstate.finalAnswer;
         }

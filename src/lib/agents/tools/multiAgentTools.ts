@@ -487,7 +487,7 @@ export async function executeRegionalNormsTool(
     searchSnippet = await scrapeRegionalNormsSearch(code);
     searchPerformed = true;
   } catch {
-    searchPerformed = true;
+    searchPerformed = false;
   }
 
   try {
@@ -1481,7 +1481,6 @@ export async function executeSalaryIntelTool(
   settings?: LLMSettings | null
 ) {
   const region = (input.region || "US").toUpperCase();
-  const loc = (input.location || "").toLowerCase();
   const jd = input.jobDescription || "";
 
   let searchSnippet: string | null = null;
@@ -1490,7 +1489,7 @@ export async function executeSalaryIntelTool(
     searchSnippet = await scrapeSalaryGlassdoorSearch(input.jobTitle, input.company, input.location || "", region, jd);
     searchPerformed = true;
   } catch {
-    searchPerformed = true;
+    searchPerformed = false;
   }
 
   try {
@@ -1631,199 +1630,17 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
     };
   }
 
-  const senior = /senior|lead|principal|staff|head|sr\.?/i.test(input.jobTitle) ? 1.3 : 1.0;
-  const isAI = /ai|ml|llm|machine|data/i.test(jd);
-
-  if (region === "TN" || loc.includes("tunis") || loc.includes("tunisia")) {
-    let lowYear = Math.round((28000 * senior * (isAI ? 1.2 : 1)) / 1000) * 1000;
-    let highYear = Math.round((45000 * senior * (isAI ? 1.25 : 1)) / 1000) * 1000;
-    [lowYear, highYear] = ensureLowHigh(lowYear, highYear);
-    const lowMonth = Math.round(lowYear / 12);
-    const highMonth = Math.round(highYear / 12);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `${lowYear.toLocaleString()} - ${highYear.toLocaleString()} TND/year (~${lowMonth.toLocaleString()} - ${highMonth.toLocaleString()} DT/month)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (["DE", "FR", "ES", "NL"].includes(region) || loc.includes("germany") || loc.includes("france") || loc.includes("berlin") || loc.includes("paris") || loc.includes("europe")) {
-    const base = isAI ? 75000 : 65000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `${low.toLocaleString()}€ - ${high.toLocaleString()}€ EUR (market estimate)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (region === "UK" || loc.includes("london") || loc.includes("united kingdom") || loc.includes("uk")) {
-    const base = isAI ? 65000 : 55000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `£${low.toLocaleString()} - £${high.toLocaleString()} GBP (market estimate)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (region === "CH" || loc.includes("switzerland") || loc.includes("zurich") || loc.includes("geneva")) {
-    const base = isAI ? 140000 : 120000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.3) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `${low.toLocaleString()} - ${high.toLocaleString()} CHF (market estimate)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (region === "JP" || loc.includes("japan") || loc.includes("tokyo")) {
-    const base = isAI ? 8500000 : 7000000;
-    let low = Math.round((base * senior) / 100000) * 100000;
-    let high = Math.round((base * senior * 1.35) / 100000) * 100000;
-    [low, high] = ensureLowHigh(low, high);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `¥${low.toLocaleString()} - ¥${high.toLocaleString()} JPY (market estimate)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (["AE", "UAE", "GCC", "SA"].includes(region) || loc.includes("dubai") || loc.includes("abu dhabi") || loc.includes("uae") || loc.includes("riyadh") || loc.includes("gcc")) {
-    const base = isAI ? 220000 : 180000;
-    const sym = region === "SA" ? "SAR" : "AED";
-    let low = Math.round((base * senior) / 5000) * 5000;
-    let high = Math.round((base * senior * 1.35) / 5000) * 5000;
-    [low, high] = ensureLowHigh(low, high);
-    return {
-      success: true,
-      role: input.jobTitle,
-      company: input.company,
-      estimatedRange: `${low.toLocaleString()} - ${high.toLocaleString()} ${sym} (tax-free market estimate)`,
-      confidence: "medium",
-      llmUsed: false,
-      searchPerformed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
-    };
-  }
-
-  if (region === "CA" || loc.includes("canada") || loc.includes("toronto") || loc.includes("vancouver")) {
-    const base = isAI ? 145000 : 120000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `CA$${low.toLocaleString()} - CA$${high.toLocaleString()} CAD (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "AU" || loc.includes("australia") || loc.includes("sydney") || loc.includes("melbourne")) {
-    const base = isAI ? 160000 : 135000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `A$${low.toLocaleString()} - A$${high.toLocaleString()} AUD (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "SG" || loc.includes("singapore")) {
-    const base = isAI ? 140000 : 115000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `S$${low.toLocaleString()} - S$${high.toLocaleString()} SGD (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "IN" || loc.includes("india") || loc.includes("bangalore") || loc.includes("hyderabad")) {
-    const base = isAI ? 3500000 : 2800000;
-    let low = Math.round((base * senior) / 100000) * 100000;
-    let high = Math.round((base * senior * 1.4) / 100000) * 100000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `₹${low.toLocaleString()} - ₹${high.toLocaleString()} INR/year (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "BR" || loc.includes("brazil") || loc.includes("são paulo") || loc.includes("sao paulo")) {
-    const base = isAI ? 220000 : 180000;
-    let low = Math.round((base * senior) / 1000) * 1000;
-    let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `R$${low.toLocaleString()} - R$${high.toLocaleString()} BRL/year (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "MX" || loc.includes("mexico")) {
-    const base = isAI ? 900000 : 700000;
-    let low = Math.round((base * senior) / 10000) * 10000;
-    let high = Math.round((base * senior * 1.4) / 10000) * 10000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `$${low.toLocaleString()} - $${high.toLocaleString()} MXN/year (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (["NG", "KE", "ZA"].includes(region) || loc.includes("nigeria") || loc.includes("kenya") || loc.includes("south africa")) {
-    const currencies: Record<string, string> = { NG: "NGN", KE: "KES", ZA: "ZAR" };
-    const cur = currencies[region] || "ZAR";
-    const base = isAI ? 850000 : 650000;
-    let low = Math.round((base * senior) / 10000) * 10000;
-    let high = Math.round((base * senior * 1.35) / 10000) * 10000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `${low.toLocaleString()} - ${high.toLocaleString()} ${cur}/year (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  if (region === "EG" || loc.includes("egypt") || loc.includes("cairo")) {
-    const base = isAI ? 600000 : 450000;
-    let low = Math.round((base * senior) / 10000) * 10000;
-    let high = Math.round((base * senior * 1.35) / 10000) * 10000;
-    [low, high] = ensureLowHigh(low, high);
-    return { success: true, role: input.jobTitle, company: input.company, estimatedRange: `E£${low.toLocaleString()} - E£${high.toLocaleString()} EGP/year (market estimate)`, confidence: "medium", llmUsed: false, searchPerformed, searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null, meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" } };
-  }
-
-  const base = isAI ? 165000 : 135000;
-  let low = Math.round((base * senior) / 1000) * 1000;
-  let high = Math.round((base * senior * 1.35) / 1000) * 1000;
-  [low, high] = ensureLowHigh(low, high);
+  // No disclosed range and no usable model/search estimate: report "unknown" rather than a canned regional range.
   return {
     success: true,
     role: input.jobTitle,
     company: input.company,
-    estimatedRange: `$${low.toLocaleString()} - $${high.toLocaleString()} USD (market estimate)`,
-    confidence: "medium",
+    estimatedRange: null as string | null,
+    confidence: "unknown" as const,
     llmUsed: false,
     searchPerformed,
     searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-    meta: { llmUsed: false, searchPerformed, source: searchPerformed ? "search+fallback" : "fallback" },
+    meta: { llmUsed: false, searchPerformed, source: "unknown" },
   };
 }
 
@@ -2087,7 +1904,7 @@ export async function executeAtsAuditTool(
     searchSnippet = await scrapeAtsAuditSearch(input.atsType || "generic", input.jobDescription.slice(0, 800));
     searchPerformed = true;
   } catch {
-    searchPerformed = true;
+    searchPerformed = false;
   }
 
   let llmUsed = false;

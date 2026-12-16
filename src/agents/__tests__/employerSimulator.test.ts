@@ -1,6 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { generateJSON } from "@/lib/llm/client";
 import { runEmployerSimulator, employerReviewFallback } from "../employerSimulatorAgent";
 import { UserProfile, JobApplication } from "@/types";
+
+vi.mock("@/lib/llm/client", () => ({ generateJSON: vi.fn() }));
+vi.mock("@/lib/agents/tools/multiAgentTools", () => ({
+  executeCompanyIntelTool: vi.fn().mockRejectedValue(new Error("no network")),
+}));
+const mockGenerateJSON = vi.mocked(generateJSON);
 
 const mockProfile: UserProfile = {
   name: "Jane Dev",
@@ -40,24 +47,47 @@ const mockJob: JobApplication = {
 };
 
 describe("Employer Simulator Agent", () => {
-  it("computes deterministic fallback review metrics when offline", () => {
-    const review = employerReviewFallback(mockJob, mockProfile);
-    expect(review.acceptanceProbability).toBeGreaterThan(50);
-    expect(review.atsPassScore).toBeGreaterThan(50);
-    expect(review.verdict).toBeDefined();
-    expect(review.strengths.length).toBeGreaterThan(0);
-    expect(review.actionableFixes.length).toBeGreaterThan(0);
+  beforeEach(() => {
+    mockGenerateJSON.mockReset();
   });
 
-  it("runs the full employer simulation reviewer engine", async () => {
-    const review = await runEmployerSimulator({
-      job: mockJob,
-      profile: mockProfile,
-    });
+  it("marks the fallback explicitly and invents no probability or praise", () => {
+    const review = employerReviewFallback(mockJob, mockProfile);
+    expect(review.fallback).toBe(true);
+    expect(review.acceptanceProbability).toBe(0);
+    expect(review.strengths.every((s) => s.startsWith("Posting terms found"))).toBe(true);
+    expect(review.atsPassScore).toBeGreaterThan(0);
+  });
 
-    expect(review.acceptanceProbability).toBeGreaterThanOrEqual(20);
-    expect(review.atsPassScore).toBeGreaterThanOrEqual(20);
-    expect(["interview_likely", "possible_callback", "likely_reject"]).toContain(review.verdict);
-    expect(review.reviewedAt).toBeDefined();
+  it("reports ATS 0 rather than an invented 75 when the posting has no measurable terms", () => {
+    const review = employerReviewFallback({ ...mockJob, jobDescription: "" }, mockProfile);
+    expect(review.atsPassScore).toBe(0);
+    expect(review.strengths).toEqual([]);
+  });
+
+  it("returns the model review unchanged in shape when the model answers", async () => {
+    mockGenerateJSON.mockResolvedValue({
+      acceptanceProbability: 82, atsPassScore: 90, verdict: "interview_likely",
+      strengths: ["a"], riskFactors: ["b"], actionableFixes: ["c"],
+    });
+    const review = await runEmployerSimulator({ job: mockJob, profile: mockProfile });
+    expect(review.fallback).toBeUndefined();
+    expect(review.acceptanceProbability).toBe(82);
+    expect(review.verdict).toBe("interview_likely");
+  });
+
+  it("falls back with the failure reason when the model call throws", async () => {
+    mockGenerateJSON.mockRejectedValue(new Error("provider down"));
+    const review = await runEmployerSimulator({ job: mockJob, profile: mockProfile });
+    expect(review.fallback).toBe(true);
+    expect(review.fallbackReason).toBe("provider down");
+    expect(review.acceptanceProbability).toBe(0);
+  });
+
+  it("does not substitute 70/75 when the model omits the scores", async () => {
+    mockGenerateJSON.mockResolvedValue({ verdict: "interview_likely", strengths: ["x"] });
+    const review = await runEmployerSimulator({ job: mockJob, profile: mockProfile });
+    expect(review.fallback).toBe(true);
+    expect(review.acceptanceProbability).toBe(0);
   });
 });

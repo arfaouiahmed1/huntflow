@@ -19,7 +19,6 @@ import { rememberUnique } from "@/lib/agents/memory";
 import { buildSharedContext } from "@/lib/agents/context";
 import { sanitizeJobDescription } from "@/lib/validation";
 import { evaluateAdaptiveRouting } from "@/lib/agents/routing";
-import { evaluateAtsCritic } from "@/lib/agents/criticLoop";
 
 export interface MultiAgentInput {
   job: Partial<JobApplication> & { id: string; title: string; company: string; jobDescription: string; url?: string; location?: string };
@@ -80,8 +79,6 @@ export const MultiAgentState = Annotation.Root({
     default: () => "manual_required",
   }),
   fields: Annotation<string[]>({ reducer: (_a, b) => b ?? [], default: () => [] }),
-  reflectionPass: Annotation<number>({ reducer: (_a, b) => b ?? _a, default: () => 0 }),
-  criticFeedback: Annotation<string | null>({ reducer: (_a, b) => b, default: () => null }),
   // Telemetry & Checkpoints
   logs: Annotation<AutoApplyLog[]>({
     reducer: (a, b) => [...(a ?? []), ...(b ?? [])],
@@ -248,20 +245,10 @@ async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "📄 Agent #5 (ResumeCVTailor) tailoring resume — JD + vault + culture + region template...", type: "info" });
-  if (state.criticFeedback) {
-    logs.push({
-      timestamp: ts(),
-      message: `🔄 Incorporating critic feedback into tailoring (pass ${state.reflectionPass + 1})...`,
-      type: "info",
-    });
-  }
-  const effectiveJobDescription = state.criticFeedback
-    ? `${state.job.jobDescription}\n\n[CRITIC FEEDBACK pass ${state.reflectionPass}]: ${state.criticFeedback}`
-    : state.job.jobDescription;
   const res = (await executeResumeCVTailorTool({
     jobTitle: state.job.title,
     company: state.job.company,
-    jobDescription: effectiveJobDescription,
+    jobDescription: state.job.jobDescription,
     region: state.targetRegion,
     userSkills: freshProfile.skills || [],
   })) as Awaited<ReturnType<typeof executeResumeCVTailorTool>> & {
@@ -430,6 +417,14 @@ async function salaryIntelNode(state: typeof MultiAgentState.State) {
     region: state.targetRegion,
     jobDescription: state.job.jobDescription,
   });
+  if (res.estimatedRange === null) {
+    logs.push({
+      timestamp: ts(),
+      message: `Salary unknown: no disclosed range and no model or search estimate for ${state.job.title} in ${state.targetRegion}; no figure is shown rather than a guess.`,
+      type: "warning",
+    });
+    return { profile: freshProfile, salaryEstimate: "", logs };
+  }
   logs.push({
     timestamp: ts(),
     message: `Reasoning: anchored the range at ${res.estimatedRange} from ${state.targetRegion} market data for ${state.job.title}${(state.job as { location?: string }).location ? ` in ${(state.job as { location?: string }).location}` : ""} — seniority signals in the JD shift the band more than company prestige.`,
@@ -483,6 +478,18 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
     jobDescription: state.job.jobDescription,
     atsType: state.atsType,
   });
+  if (res.success === false) {
+    // The audit could not run (e.g. empty resume): report that honestly instead of a score.
+    logs.push({ timestamp: ts(), message: `⚠ ATS audit did not run: ${res.error}`, type: "error" });
+    logs.push({ timestamp: ts(), message: "⏸ Human review requested — no ATS score is available for this run.", type: "warning" });
+    return {
+      profile: freshProfile,
+      atsScore: 0,
+      complianceWarnings: [`ATS audit unavailable: ${res.error}`],
+      autoApplyStatus: "manual_required" as const,
+      logs,
+    };
+  }
   const compliance = auditRegionalCompliance(sampleResume, state.targetRegion);
   logs.push({ timestamp: ts(), message: `✅ ATS Audit Score: ${res.overallScore}% (Keyword match: ${res.keywordMatchRate}%)`, type: "success" });
   logs.push({
@@ -490,23 +497,6 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
     message: `Reasoning: score ${res.overallScore}% is driven mostly by keyword match (${res.keywordMatchRate}%) against a ${state.atsType} parser${compliance.warnings.length ? `; ${compliance.warnings.length} regional compliance warning(s) lower trust in the layout, not the content.` : " with no regional compliance warnings."}`,
     type: "reasoning",
   });
-  const critic = evaluateAtsCritic(res.overallScore, res.keywordMatchRate, state.reflectionPass ?? 0, state.missingSkills ?? []);
-  if (critic.shouldReflect) {
-    logs.push({
-      timestamp: ts(),
-      message: `🔄 Self-Correction Reflection Loop triggered (pass ${critic.nextPass}/${2}) — ATS score ${res.overallScore}% below 75 threshold. Re-tailoring with critic feedback.`,
-      type: "warning",
-    });
-    return {
-      profile: freshProfile,
-      atsScore: res.overallScore,
-      complianceWarnings: compliance.warnings,
-      autoApplyStatus: "manual_required" as const,
-      reflectionPass: critic.nextPass,
-      criticFeedback: critic.feedback,
-      logs,
-    };
-  }
   logs.push({ timestamp: ts(), message: "⏸ Human review requested — pausing graph for user approval...", type: "warning" });
   logs.push({
     timestamp: ts(),
@@ -518,8 +508,6 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
     atsScore: res.overallScore,
     complianceWarnings: compliance.warnings,
     autoApplyStatus: "manual_required" as const,
-    reflectionPass: state.reflectionPass ?? 0,
-    criticFeedback: null,
     logs,
   };
 }
@@ -637,24 +625,38 @@ export function createMultiAgentAppGraph(checkpointer?: SqliteCheckpointSaver) {
 
     // Fan-in: one waiting edge requires all tailored assets before auditing.
     .addEdge(["letterTailor", "interviewPrep", "outreachEmail"], "atsAudit")
-    // Conditional reflection routing (replaces legacy linear .addEdge("atsAudit", "autoApplyExecution"))
-    // .addEdge("atsAudit", "autoApplyExecution")
-    .addConditionalEdges(
-      "atsAudit",
-      (state: typeof MultiAgentState.State) => {
-        if ((state.reflectionPass ?? 0) > 0 && state.criticFeedback && (state.atsScore ?? 0) < 75 && (state.reflectionPass ?? 0) <= 2) {
-          return "resumeCVTailor";
-        }
-        return "autoApplyExecution";
-      },
-      {
-        resumeCVTailor: "resumeCVTailor",
-        autoApplyExecution: "autoApplyExecution",
-      }
-    )
+    .addEdge("atsAudit", "autoApplyExecution")
     .addEdge("autoApplyExecution", "orchestratorGate")
     .addEdge("orchestratorGate", END);
   return workflow.compile({ checkpointer });
+}
+
+function recordRun(args: {
+  threadId: string;
+  jobId: string;
+  agentName: string;
+  region: string;
+  reasoning: string;
+  state: Partial<typeof MultiAgentState.State>;
+}) {
+  const { state } = args;
+  agentRunHistoryRepo.log({
+    threadId: args.threadId,
+    jobId: args.jobId,
+    agentName: args.agentName,
+    status: state.autoApplyStatus || "manual_required",
+    region: args.region,
+    atsScore: state.atsScore,
+    reasoning: args.reasoning,
+    findings: JSON.stringify({
+      matchingSkills: state.matchingSkills,
+      missingSkills: state.missingSkills,
+      salaryEstimate: state.salaryEstimate,
+      outreachSubject: state.outreachSubject,
+      companyResearch: state.companyResearch,
+    }),
+    logs: JSON.stringify(state.logs),
+  });
 }
 
 export async function runMultiAgentApp(input: MultiAgentInput) {
@@ -672,23 +674,13 @@ export async function runMultiAgentApp(input: MultiAgentInput) {
     },
     { configurable: { thread_id: threadId }, recursionLimit: 100 }
   );
-  // Store in SQLite database run history
-  agentRunHistoryRepo.log({
+  recordRun({
     threadId,
     jobId: input.job.id,
     agentName: "MasterMultiAgentOrchestrator",
-    status: finalState.autoApplyStatus || "manual_required",
     region: input.targetRegion || "US",
-    atsScore: finalState.atsScore,
     reasoning: `Target Region: ${input.targetRegion || "US"}. Template chosen: ${finalState.recommendedTemplate}. Match Score: ${finalState.atsScore}%.`,
-    findings: JSON.stringify({
-      matchingSkills: finalState.matchingSkills,
-      missingSkills: finalState.missingSkills,
-      salaryEstimate: finalState.salaryEstimate,
-      outreachSubject: finalState.outreachSubject,
-      companyResearch: finalState.companyResearch,
-    }),
-    logs: JSON.stringify(finalState.logs),
+    state: finalState,
   });
 
   return {
@@ -752,6 +744,15 @@ export async function streamMultiAgentApp(
     }
   }
 
+  recordRun({
+    threadId,
+    jobId: input.job.id,
+    agentName: "MasterMultiAgentOrchestrator",
+    region: input.targetRegion || "US",
+    reasoning: `Streamed run. Target Region: ${input.targetRegion || "US"}. Template chosen: ${finalState.recommendedTemplate}. Match Score: ${finalState.atsScore}%.`,
+    state: { ...finalState, logs: accumulatedLogs },
+  });
+
   onEvent({
     kind: "complete",
     data: {
@@ -775,7 +776,7 @@ export async function streamMultiAgentApp(
  */
 export async function resumeMultiAgentApp(
   threadId: string,
-  resumeData: { approved?: boolean; submit?: boolean; editedPitch?: string; customInstruction?: string }
+  resumeData: { approved?: boolean; submit?: boolean; editedPitch?: string }
 ) {
   const fallbackProfile = (() => {
     try {
@@ -801,30 +802,19 @@ export async function resumeMultiAgentApp(
   }
   const checkpointer = new SqliteCheckpointSaver();
   const app = createMultiAgentAppGraph(checkpointer);
-  const customInstruction =
-    typeof resumeData.customInstruction === "string" && resumeData.customInstruction.trim().length > 0
-      ? resumeData.customInstruction.trim().slice(0, 2000)
-      : null;
-  const extraLogs: AutoApplyLog[] = [];
-  if (customInstruction) {
-    extraLogs.push({
-      timestamp: ts(),
-      message: `🔄 Custom instruction received: ${customInstruction.slice(0, 120)} — attached as critic feedback.`,
-      type: "info",
-    });
-    try {
-      const stateUpdate: Record<string, unknown> = { criticFeedback: customInstruction };
-      // LangGraph updateState is available on compiled graph with checkpointer
-      const maybeUpdateState = (app as unknown as { updateState?: (config: unknown, state: unknown) => Promise<void> }).updateState;
-      if (typeof maybeUpdateState === "function") {
-        await maybeUpdateState.call(app, { configurable: { thread_id: threadId } }, stateUpdate);
-      }
-    } catch {}
-  }
   const finalState = await app.invoke(new Command({ resume: resumeData }), { configurable: { thread_id: threadId }, recursionLimit: 100 });
   const tailoredPitch = resumeData.editedPitch || finalState.tailoredPitch;
   const mergedSharedContext = (finalState.sharedContext as string) || rebuiltContext;
-  const mergedLogs: AutoApplyLog[] = [...extraLogs, ...((finalState.logs as AutoApplyLog[]) ?? [])];
+  const mergedLogs: AutoApplyLog[] = (finalState.logs as AutoApplyLog[]) ?? [];
+  const region = (finalState.targetRegion as string) || "US";
+  recordRun({
+    threadId,
+    jobId: finalState.job?.id,
+    agentName: "MasterMultiAgentOrchestrator",
+    region,
+    reasoning: `Resumed after human review (approved: ${resumeData.approved === true}, submit: ${resumeData.submit === true}). Target Region: ${region}. Match Score: ${finalState.atsScore}%.`,
+    state: finalState,
+  });
   return {
     threadId,
     status: finalState.autoApplyStatus,
@@ -912,23 +902,13 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
     { configurable: { thread_id: threadId }, recursionLimit: 100 }
   );
 
-  // Store in SQLite database run history
-  agentRunHistoryRepo.log({
+  recordRun({
     threadId,
     jobId: input.job.id,
     agentName: `PartialPipeline_UpTo_${input.stopAfter}`,
-    status: finalState.autoApplyStatus || "skipped",
     region: input.targetRegion || "US",
-    atsScore: finalState.atsScore,
     reasoning: `Partial pipeline execution up to ${input.stopAfter}. Match Score: ${finalState.atsScore}%.`,
-    findings: JSON.stringify({
-      matchingSkills: finalState.matchingSkills,
-      missingSkills: finalState.missingSkills,
-      salaryEstimate: finalState.salaryEstimate,
-      outreachSubject: finalState.outreachSubject,
-      companyResearch: finalState.companyResearch,
-    }),
-    logs: JSON.stringify(finalState.logs),
+    state: finalState,
   });
 
   return {

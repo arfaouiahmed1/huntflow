@@ -41,6 +41,14 @@ export async function POST(req: Request) {
       documents: job.documents,
     });
 
+    // A fallback has no real estimate; never store or display it as a review.
+    if (review.fallback) {
+      return NextResponse.json(
+        { error: `Employer review unavailable: ${review.fallbackReason ?? "no AI provider answered"}` },
+        { status: 503 }
+      );
+    }
+
     const updatedJob = {
       ...job,
       employerReview: review,

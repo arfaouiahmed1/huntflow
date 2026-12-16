@@ -1,4 +1,4 @@
-import { getProvider, LLMSettings, ProviderKind, llmSettingsFrom } from "./providers";
+import { LLM_PROVIDERS, LLMProvider, LLMProviderConfig, LLMSettings, ProviderKind, llmSettingsFrom } from "./providers";
 import { LLMError } from "./client";
 import { resolveChain } from "./router";
 
@@ -16,15 +16,21 @@ import { resolveChain } from "./router";
  *   HTTP error) is thrown synchronously BEFORE the first yield, and a caller
  *   that is prepared to fall back to `generateText` will stay byte-for-byte
  *   correct whenever streaming is unavailable.
- * - Runtime mid-read transport errors surface once the reader is exhausted; the
- *   caller treats them like any generation failure and falls back.
+ * - Mid-stream transport errors are thrown as LLMError. The caller must only
+ *   fall back to a non-streaming call when nothing has been yielded yet.
+ * - The timeout is an idle timeout (no bytes for IDLE_TIMEOUT), re-armed on every
+ *   chunk, so a long reply is not cut while data keeps flowing.
  */
 
-const REQUEST_TIMEOUT = 60_000;
+const IDLE_TIMEOUT = 60_000;
 const MAX_OUTPUT = 3000;
 
-function timeoutSignal() {
-  return AbortSignal.timeout(REQUEST_TIMEOUT);
+/** Resolve a chain entry's provider config exactly as the router does (providerId || id); no silent fallback. */
+function providerConfig(p: LLMProvider): LLMProviderConfig {
+  const id = p.providerId || p.id;
+  const cfg = LLM_PROVIDERS.find((c) => c.id === id);
+  if (!cfg) throw new LLMError(`Unknown provider "${id}"`, id, "UNKNOWN_PROVIDER");
+  return cfg;
 }
 
 /** The first provider in the chain that can serve a plain (non-JSON) completion. */
@@ -32,15 +38,16 @@ function firstUsableProvider(settings: LLMSettings | null | undefined) {
   const chain = resolveChain(settings);
   for (const p of chain) {
     if (!p.enabled) continue;
-    const cfg = getProvider(p.id);
+    const cfg = providerConfig(p);
     if (cfg.needsKey && !p.apiKey) continue;
-    return p;
+    return { provider: p, cfg };
   }
   return null;
 }
 
 function requestUrl(kind: ProviderKind, settings: LLMSettings): string {
-  const provider = getProvider(settings.providerId);
+  const provider = LLM_PROVIDERS.find((c) => c.id === settings.providerId);
+  if (!provider) throw new LLMError(`Unknown provider "${settings.providerId}"`, settings.providerId, "UNKNOWN_PROVIDER");
   const baseURL = (settings.baseURL || provider.baseURL || "").replace(/\/$/, "");
   if (!baseURL) throw new LLMError("Custom provider requires a Base URL", provider.id, "NO_BASE_URL");
   if (kind === "gemini") {
@@ -94,7 +101,7 @@ function requestBody(kind: ProviderKind, settings: LLMSettings, system: string, 
 }
 
 /** Extract the text delta from one parsed SSE frame for the given provider kind. */
-function extractDelta(kind: ProviderKind, frame: unknown): string {
+export function extractDelta(kind: ProviderKind, frame: unknown): string {
   if (typeof frame !== "object" || frame === null) return "";
   const obj = frame as Record<string, unknown>;
   if (kind === "openai") {
@@ -102,8 +109,13 @@ function extractDelta(kind: ProviderKind, frame: unknown): string {
     return first?.delta?.content ?? "";
   }
   if (kind === "anthropic") {
-    const el = Array.isArray(obj.content) ? (obj.content[0] as { type?: string; text?: string } | undefined) : undefined;
-    return el?.type === "text_delta" ? (el.text ?? "") : "";
+    if (obj.type === "error") {
+      const message = (obj.error as { message?: string } | undefined)?.message ?? "stream error";
+      throw new LLMError(`Anthropic stream error: ${message}`, "anthropic", "STREAM_ERROR");
+    }
+    if (obj.type !== "content_block_delta") return "";
+    const delta = obj.delta as { type?: string; text?: string } | undefined;
+    return delta?.type === "text_delta" ? (delta.text ?? "") : "";
   }
   // gemini
   const first = Array.isArray(obj.candidates)
@@ -122,46 +134,82 @@ export async function* generateTextStream(
   system: string,
   user: string
 ): AsyncGenerator<string> {
-  const provider = firstUsableProvider(settings);
-  if (!provider) {
+  const usable = firstUsableProvider(settings);
+  if (!usable) {
     throw new LLMError("No eligible streaming provider in chain", undefined, "CHAIN_EXHAUSTED");
   }
-  const cfg = getProvider(provider.id);
+  const { provider, cfg } = usable;
   const providerSettings = llmSettingsFrom(provider);
 
-  let res: Response;
+  const controller = new AbortController();
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  const armIdle = () => {
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => controller.abort(), IDLE_TIMEOUT);
+  };
+  const timedOut = () =>
+    new LLMError(`No data from ${provider.id} for ${IDLE_TIMEOUT / 1000}s`, provider.id, "TIMEOUT");
+
   try {
-    res = await fetch(requestUrl(cfg.kind, providerSettings), {
-      method: "POST",
-      headers: requestHeaders(cfg.kind, provider.id, providerSettings),
-      signal: timeoutSignal(),
-      body: JSON.stringify(requestBody(cfg.kind, providerSettings, system, user)),
-    });
-  } catch (err) {
-    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new LLMError(`Timed out after ${REQUEST_TIMEOUT / 1000}s`, provider.id, "TIMEOUT");
+    armIdle();
+    let res: Response;
+    try {
+      res = await fetch(requestUrl(cfg.kind, providerSettings), {
+        method: "POST",
+        headers: requestHeaders(cfg.kind, provider.id, providerSettings),
+        signal: controller.signal,
+        body: JSON.stringify(requestBody(cfg.kind, providerSettings, system, user)),
+      });
+    } catch (err) {
+      if (controller.signal.aborted) throw timedOut();
+      if (err instanceof LLMError) throw err;
+      throw new LLMError(`Network error reaching ${provider.id} — ${(err as Error).message}`, provider.id, "NETWORK");
     }
-    throw new LLMError(`Network error reaching ${provider.id} — ${(err as Error).message}`, provider.id, "NETWORK");
-  }
 
-  if (!res.ok || !res.body) {
-    throw new LLMError(`Streaming request to ${provider.id} failed (HTTP ${res.status}).`, provider.id, `HTTP_${res.status}`);
-  }
+    if (!res.ok || !res.body) {
+      throw new LLMError(`Streaming request to ${provider.id} failed (HTTP ${res.status}).`, provider.id, `HTTP_${res.status}`);
+    }
 
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  const kind = cfg.kind;
-  let buffer = "";
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    const kind = cfg.kind;
+    let buffer = "";
 
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    // SSE frames are line-delimited `data: <json>`; process complete lines so a
-    // multi-frame payload is never cut mid-JSON.
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
+    while (true) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await reader.read();
+      } catch (err) {
+        if (controller.signal.aborted) throw timedOut();
+        throw new LLMError(`Stream from ${provider.id} broke — ${(err as Error).message}`, provider.id, "NETWORK");
+      }
+      armIdle();
+      const { value, done } = chunk;
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      // SSE frames are line-delimited `data: <json>`; process complete lines so a
+      // multi-frame payload is never cut mid-JSON.
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        let frame: unknown;
+        try {
+          frame = JSON.parse(payload);
+        } catch {
+          continue; // folded/partial frame — ignore
+        }
+        const delta = extractDelta(kind, frame);
+        if (delta) yield delta;
+      }
+    }
+
+    // Flush any trailing frame left in the buffer after the final `read()`.
+    buffer += decoder.decode();
+    for (const line of buffer.split("\n")) {
       const trimmed = line.trim();
       if (!trimmed.startsWith("data:")) continue;
       const payload = trimmed.slice(5).trim();
@@ -170,26 +218,12 @@ export async function* generateTextStream(
       try {
         frame = JSON.parse(payload);
       } catch {
-        continue; // folded/partial frame — ignore
+        continue; // non-JSON trailer
       }
       const delta = extractDelta(kind, frame);
       if (delta) yield delta;
     }
-  }
-
-  // Flush any trailing frame left in the buffer after the final `read()`.
-  buffer += decoder.decode();
-  for (const line of buffer.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith("data:")) {
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const delta = extractDelta(kind, JSON.parse(payload));
-        if (delta) yield delta;
-      } catch {
-        /* non-JSON trailer — ignore */
-      }
-    }
+  } finally {
+    clearTimeout(idleTimer);
   }
 }

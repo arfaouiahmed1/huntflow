@@ -193,32 +193,28 @@ describe("MultiAgentAppGraph Engine", () => {
     expect(resumed.status).toBeDefined();
   });
 
-  it("formats salary estimates in correct regional currency", async () => {
+  it("returns an explicit unknown salary instead of a canned regional range", async () => {
     const { executeSalaryIntelTool } = await import("@/lib/agents/tools/multiAgentTools");
-
-    const tnRes = await executeSalaryIntelTool({
+    const res = await executeSalaryIntelTool({
       jobTitle: "Senior AI Engineer",
       company: "Instadeep",
       location: "Tunis, Tunisia",
       region: "TN",
     });
-    expect(tnRes.estimatedRange).toContain("TND");
+    expect(res.estimatedRange).toBeNull();
+    expect(res.confidence).toBe("unknown");
+  });
 
-    const deRes = await executeSalaryIntelTool({
+  it("keeps a salary range that the posting itself discloses", async () => {
+    const { executeSalaryIntelTool } = await import("@/lib/agents/tools/multiAgentTools");
+    const res = await executeSalaryIntelTool({
       jobTitle: "Lead Frontend Engineer",
       company: "Zalando",
-      location: "Berlin, Germany",
       region: "DE",
+      jobDescription: "Compensation: 70,000 EUR - 90,000 EUR per year.",
     });
-    expect(deRes.estimatedRange).toContain("EUR");
-
-    const ukRes = await executeSalaryIntelTool({
-      jobTitle: "Staff Software Engineer",
-      company: "Monzo",
-      location: "London, UK",
-      region: "UK",
-    });
-    expect(ukRes.estimatedRange).toContain("GBP");
+    expect(res.estimatedRange).toContain("EUR");
+    expect(res.confidence).toBe("high");
   });
 
   it("provides localized template recommendations with clear rationale", async () => {

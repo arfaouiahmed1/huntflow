@@ -35,6 +35,7 @@ import { ApplicationStatus, LinkedInJob, EmployerReview, JobApplication, SkillsG
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toaster";
 import JobCard from "@/components/JobCard";
+import DuePanel from "@/components/DuePanel";
 import AddJobModal from "@/components/AddJobModal";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { JobSwipeDeck } from "@/components/crawler/JobSwipeDeck";
@@ -425,6 +426,7 @@ export default function TrackerPage() {
       )}
       {mounted && (
       <>
+      <DuePanel />
       {/* Coaching panel */}
       <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4">
         <button

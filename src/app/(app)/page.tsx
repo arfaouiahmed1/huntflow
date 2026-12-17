@@ -20,6 +20,7 @@ import { useApp } from "@/context/AppContext";
 import StatusBadge from "@/components/ui/StatusBadge";
 import UsagePanel from "@/components/UsagePanel";
 import StatsPanel from "@/components/StatsPanel";
+import DuePanel from "@/components/DuePanel";
 import { cn, scoreColor } from "@/lib/utils";
 import { isPathEnabled } from "@/lib/features";
 import { useFeatures } from "@/lib/workspacePrefs";
@@ -154,6 +155,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </section>
+
+      <DuePanel />
 
       <section>
         <div className="mb-3">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAppearance } from "@/context/AppearanceContext";
+import { useApp } from "@/context/AppContext";
+import { selectDueItems } from "@/lib/dueItems";
 import { isPathEnabled } from "@/lib/features";
 import { useFeatures } from "@/lib/workspacePrefs";
 import NotificationCenter from "./NotificationCenter";
@@ -114,6 +116,11 @@ export default function Sidebar() {
   const features = useFeatures();
   const visibleNav = nav.filter(({ href }) => isPathEnabled(features, href));
   const { appearance, toggleSidebar } = useAppearance();
+  const { applications, reminders } = useApp();
+  const dueCount = useMemo(
+    () => selectDueItems(applications, reminders).length,
+    [applications, reminders]
+  );
   const sidebarCollapsed = appearance.sidebarCollapsed;
 
   return (
@@ -164,8 +171,10 @@ export default function Sidebar() {
         <nav className="flex flex-1 flex-col gap-1.5 px-3 overflow-y-auto">
           {visibleNav.map(({ href, label, icon: Icon }) => {
             const active = pathname === href;
+            const badge = href === "/tracker" && dueCount > 0 ? dueCount : 0;
+            const linkLabel = badge > 0 ? `${label} (${badge} due)` : label;
             return (
-              <Link key={href} href={href} aria-label={label} title={label}>
+              <Link key={href} href={href} aria-label={linkLabel} title={linkLabel}>
                 <motion.div
                   whileHover={sidebarCollapsed ? undefined : { x: 3 }}
                   transition={{ type: "spring", stiffness: 400, damping: 26 }}
@@ -186,6 +195,19 @@ export default function Sidebar() {
                   )}
                   <Icon className={cn("h-4 w-4 shrink-0 transition-colors", active ? "text-chartreuse" : "text-dim group-hover:text-paper")} />
                   <span className={sidebarCollapsed ? "sr-only" : "truncate"}>{label}</span>
+                  {badge > 0 && (
+                    <span
+                      data-testid="sidebar-due-badge"
+                      className={cn(
+                        "font-mono font-bold leading-none",
+                        sidebarCollapsed
+                          ? "absolute right-1.5 top-1 rounded-full bg-[var(--amber)] px-1 py-0.5 text-[9px] text-ink"
+                          : "relative ml-auto rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-1.5 py-0.5 text-[10px] text-[var(--amber)]"
+                      )}
+                    >
+                      {sidebarCollapsed ? (badge > 9 ? "9+" : badge) : badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
                 </motion.div>
               </Link>
             );
@@ -241,20 +263,27 @@ export default function Sidebar() {
             <nav className="flex max-w-[calc(100vw-12rem)] items-center gap-0.5 overflow-x-auto">
               {visibleNav.map(({ href, label, icon: Icon }) => {
                 const active = pathname === href;
+                const badge = href === "/tracker" && dueCount > 0 ? dueCount : 0;
+                const linkLabel = badge > 0 ? `${label} (${badge} due)` : label;
                 return (
                   <Link
                     key={href}
                     href={href}
-                    aria-label={label}
-                    title={label}
+                    aria-label={linkLabel}
+                    title={linkLabel}
                     className={cn(
-                      "grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors",
+                      "relative grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors",
                       active
                         ? "bg-chartreuse/15 text-chartreuse"
                         : "text-dim hover:bg-white/[0.05] hover:text-paper"
                     )}
                   >
                     <Icon className="h-4 w-4" />
+                    {badge > 0 && (
+                      <span className="absolute right-0.5 top-0.5 rounded-full bg-[var(--amber)] px-1 font-mono text-[8px] font-bold leading-tight text-ink">
+                        {badge > 9 ? "9+" : badge}
+                      </span>
+                    )}
                   </Link>
                 );
               })}

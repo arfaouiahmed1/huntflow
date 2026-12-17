@@ -1,10 +1,12 @@
 'use client';
 
-import React, { createContext, useContext, useMemo, ReactNode } from 'react';
-import type { MailSettings, CloudinarySettings } from '../types';
+import React, { createContext, useCallback, useContext, useMemo, ReactNode } from 'react';
+import type { Company, MailSettings, CloudinarySettings } from '../types';
 import type { AppContextType } from './contextTypes';
+import { useSyncedState } from './syncedState';
 import { useToastError, useStats, usePersistence } from './usePersistence';
 import { useProfileAndSettings } from './useProfileAndSettings';
+import { useCompanies } from './useCompanies';
 import { useContactsAndEmails } from './useContactsAndEmails';
 import { useInterviewsAndReminders } from './useInterviewsAndReminders';
 import { useApplications } from './useApplications';
@@ -25,10 +27,21 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const persistence = usePersistence(refreshStats, showToastError);
 
   const settings = useProfileAndSettings(persistence);
+  const [companies, setCompanies, companiesRef] = useSyncedState<Company[]>([]);
+  const adoptCompany = useCallback(
+    (company: Company) => {
+      setCompanies((prev) => {
+        const exists = prev.some((c) => c.id === company.id);
+        const next = exists ? prev.map((c) => (c.id === company.id ? company : c)) : [...prev, company];
+        return next.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+      });
+    },
+    [setCompanies]
+  );
   const {
-    contacts, setContacts, emails, setEmails, emailsRef,
+    contacts, setContacts, contactsRef, emails, setEmails, emailsRef,
     addContact, updateContact, deleteContact, addEmail, adoptEmail, updateEmail, deleteEmail,
-  } = useContactsAndEmails(persistence, refreshStats);
+  } = useContactsAndEmails(persistence, refreshStats, adoptCompany);
   const {
     interviews, setInterviews, interviewsRef, reminders, setReminders, remindersRef,
     addInterview, updateInterview, deleteInterview, addReminder, toggleReminder, deleteReminder,
@@ -46,6 +59,17 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setEmails,
     setInterviews,
     setReminders,
+    adoptCompany,
+  });
+  const { addCompany, updateCompany, deleteCompany, mergeCompanies } = useCompanies({
+    ...persistence,
+    companiesRef,
+    setCompanies,
+    adoptCompany,
+    applicationsRef,
+    setApplications,
+    contactsRef,
+    setContacts,
   });
 
   const { dataReady, refreshData } = useDataSync({
@@ -64,6 +88,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setAgentModelRoutes: settings.setAgentModelRoutes,
     setMailSettings: settings.setMailSettings,
     setCloudinarySettings: settings.setCloudinarySettings,
+    setCompanies,
     setContacts,
     setEmails,
     setInterviews,
@@ -106,9 +131,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const value = useMemo<AppContextType>(
     () => ({
       applications, profile, insights, loadingInsights, llmSettings, setLLMSettings, providers, updateProviders,
-      agentModelRoutes, updateAgentModelRoutes, dataReady, contacts, emails, interviews, reminders, stats,
+      agentModelRoutes, updateAgentModelRoutes, dataReady, companies, contacts, emails, interviews, reminders, stats,
       refreshStats, refreshData,
       addApplication, updateApplication, deleteApplication, updateProfile,
+      addCompany, updateCompany, deleteCompany, mergeCompanies,
       addContact, updateContact, deleteContact,
       addEmail, adoptEmail, adoptApplications, updateEmail, deleteEmail,
       addInterview, updateInterview, deleteInterview,
@@ -121,9 +147,10 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }),
     [
       applications, profile, insights, loadingInsights, llmSettings, providers, agentModelRoutes, dataReady,
-      contacts, emails, interviews, reminders, stats, mailSettings, cloudinarySettings,
+      companies, contacts, emails, interviews, reminders, stats, mailSettings, cloudinarySettings,
       setLLMSettings, updateProviders, updateAgentModelRoutes, refreshStats, refreshData,
       addApplication, updateApplication, deleteApplication, updateProfile,
+      addCompany, updateCompany, deleteCompany, mergeCompanies,
       addContact, updateContact, deleteContact,
       addEmail, adoptEmail, adoptApplications, updateEmail, deleteEmail,
       addInterview, updateInterview, deleteInterview,

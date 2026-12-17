@@ -1,7 +1,8 @@
-import type { Contact, EmailMessage, InterviewEvent, JobApplication, NotificationItem, Reminder, ResumeDoc, ResumeVariant } from "@/types";
+import type { Company, Contact, EmailMessage, InterviewEvent, JobApplication, NotificationItem, Reminder, ResumeDoc, ResumeVariant } from "@/types";
 import type { SourceDefinition, SourceSyncState, CrawlerRunSummary, SavedSearchRecord, EnrichmentSourceRecord, EnrichmentItemRecord, JobSourceEdge, DiscoveryQueueItem } from "../crawler/contracts";
 import { getDb } from "./connection";
 import { migrate } from "./migrations";
+import { companiesRepo } from "./companies";
 import { jobsRepo } from "./jobs";
 import { crawlerSourcesRepo, crawlerSourceStateRepo, crawlerRunsRepo, jobSourceEdgesRepo } from "./crawler";
 import { discoveryQueueRepo, savedSearchesRepo, enrichmentSourcesRepo, enrichmentItemsRepo } from "./discovery";
@@ -45,6 +46,7 @@ export function resetDatabase() {
 // Backup / restore
 // ---------------------------------------------------------------------------
 export interface BackupData {
+  companies?: Company[];
   jobs: JobApplication[];
   contacts: Contact[];
   emails: EmailMessage[];
@@ -73,6 +75,7 @@ export interface BackupData {
 
 export function exportAllData(): BackupData {
   return {
+    companies: companiesRepo.list(),
     jobs: jobsRepo.list(),
     contacts: contactsRepo.list(),
     emails: emailsRepo.list(),
@@ -111,6 +114,7 @@ export function importAllData(data: BackupData): { counts: Record<string, number
       db.exec(`DELETE FROM ${table};`);
     }
 
+    for (const company of data.companies ?? []) companiesRepo.upsert(company);
     for (const job of data.jobs ?? []) jobsRepo.upsert(job);
     for (const contact of data.contacts ?? []) contactsRepo.upsert(contact);
     for (const email of data.emails ?? []) emailsRepo.upsert(email);
@@ -199,6 +203,7 @@ export function importAllData(data: BackupData): { counts: Record<string, number
 
   return {
     counts: {
+      companies: data.companies?.length ?? 0,
       jobs: data.jobs?.length ?? 0,
       contacts: data.contacts?.length ?? 0,
       emails: data.emails?.length ?? 0,

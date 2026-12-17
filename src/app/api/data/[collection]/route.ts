@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  companiesRepo,
   jobsRepo,
   contactsRepo,
   emailsRepo,
@@ -13,6 +14,7 @@ import { toErrorMessage, readBody } from "@/lib/errors";
 import { invalidateLLMRouterCache } from "@/lib/llm/router";
 
 const REPOS: Record<string, { upsert: (entity: unknown) => unknown; list: () => unknown[] }> = {
+  companies: companiesRepo as never,
   jobs: jobsRepo as never,
   contacts: contactsRepo as never,
   emails: emailsRepo as never,
@@ -160,8 +162,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ col
   if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   try {
     const entity = await readBody(req);
-    repo.upsert(entity);
-    return NextResponse.json({ ok: true });
+    const saved = repo.upsert(entity);
+    if (collection === "jobs" || collection === "contacts") {
+      const companyId = (saved as { companyId?: string } | null)?.companyId;
+      const company = companyId ? companiesRepo.get(companyId) : null;
+      return NextResponse.json({ ok: true, item: saved, ...(company ? { company } : {}) });
+    }
+    return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
   }

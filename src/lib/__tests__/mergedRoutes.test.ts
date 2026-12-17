@@ -16,6 +16,7 @@ describe("merged page redirects", () => {
 
   it("opens the requested tab and falls back to the first", () => {
     expect(parsePeopleTab("outreach")).toBe("outreach");
+    expect(parsePeopleTab("companies")).toBe("companies");
     expect(parsePeopleTab(["outreach"])).toBe("contacts");
     expect(parsePeopleTab(undefined)).toBe("contacts");
     expect(parseHelpTab("faq")).toBe("faq");

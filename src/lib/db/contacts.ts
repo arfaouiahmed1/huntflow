@@ -1,4 +1,5 @@
 import type { Contact, EmailMessage } from "@/types";
+import { companiesRepo } from "./companies";
 import { getDb } from "./connection";
 import { rowToContact, rowToEmail } from "./rows";
 
@@ -12,13 +13,17 @@ export const contactsRepo = {
     return row ? rowToContact(row as Record<string, unknown>) : null;
   },
   upsert(contact: Contact) {
+    const companyId =
+      contact.companyId || (contact.company?.trim() ? companiesRepo.findOrCreateByName(contact.company)?.id : undefined);
+    const resolvedContact = companyId && companyId !== contact.companyId ? { ...contact, companyId } : contact;
     getDb()
       .prepare(
-        `INSERT INTO contacts (id, name, role, company, email, phone, linkedin, source,
+        `INSERT INTO contacts (id, name, role, company, company_id, email, phone, linkedin, source,
            relationship, notes, priority, last_contacted, company_ids, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, role=excluded.role, company=excluded.company,
+           company_id=excluded.company_id,
            email=excluded.email, phone=excluded.phone, linkedin=excluded.linkedin,
            source=excluded.source, relationship=excluded.relationship,
            notes=excluded.notes, priority=excluded.priority,
@@ -26,12 +31,13 @@ export const contactsRepo = {
            updated_at=excluded.updated_at`
       )
       .run(
-        contact.id, contact.name, contact.role, contact.company, contact.email,
-        contact.phone, contact.linkedin, contact.source, contact.relationship,
-        contact.notes, contact.priority, contact.lastContacted ?? null,
-        JSON.stringify(contact.companyIds ?? []), contact.createdAt, contact.updatedAt
+        resolvedContact.id, resolvedContact.name, resolvedContact.role, resolvedContact.company,
+        resolvedContact.companyId ?? null, resolvedContact.email,
+        resolvedContact.phone, resolvedContact.linkedin, resolvedContact.source, resolvedContact.relationship,
+        resolvedContact.notes, resolvedContact.priority, resolvedContact.lastContacted ?? null,
+        JSON.stringify(resolvedContact.companyIds ?? []), resolvedContact.createdAt, resolvedContact.updatedAt
       );
-    return contact;
+    return resolvedContact;
   },
   remove(id: string) {
     getDb().prepare("DELETE FROM contacts WHERE id = ?").run(id);

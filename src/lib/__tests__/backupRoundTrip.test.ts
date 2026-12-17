@@ -2,7 +2,9 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { NextRequest } from "next/server";
 import {
   getDb,
+  companiesRepo,
   jobsRepo,
+  contactsRepo,
   settingsRepo,
   exportAllData,
   importAllData,
@@ -45,12 +47,21 @@ function dump(): Record<string, unknown[]> {
 function seedEveryTable() {
   const db = getDb();
   const run = (sql: string, ...args: unknown[]) => db.prepare(sql).run(...(args as never[]));
+  const rtCompany = companiesRepo.upsert({
+    id: "co-rt-1",
+    name: "Acme Corp",
+    normalizedName: "acme",
+    website: "https://acme.example",
+    location: "Paris, France",
+    notes: "Strong eng team",
+    createdAt: "2026-02-01T00:00:00Z",
+  });
   jobsRepo.upsert({
     id: "rt-job", title: "Backend Engineer", company: "Acme", location: "Remote", status: "applied",
     jobDescription: "d", autoApplyStatus: "idle", autoApplyLogs: [], createdDate: "2026-02-01",
     visaSignal: "explicit", techTags: ["TypeScript", "Go"], matchScore: 77,
   });
-  run(`INSERT INTO contacts (id, name, created_at, updated_at) VALUES ('c1', 'Ada', '2026-02-01', '2026-02-02')`);
+  run(`INSERT INTO contacts (id, name, company, company_id, created_at, updated_at) VALUES ('c1', 'Ada', 'Acme', ?, '2026-02-01', '2026-02-02')`, rtCompany.id);
   run(`INSERT INTO emails (id, contact_id, job_id, sent_at, subject) VALUES ('e1', 'c1', 'rt-job', '2026-02-03T10:00:00Z', 'Hi')`);
   run(`INSERT INTO interviews (id, job_id, scheduled_at, created_at, prep) VALUES ('i1', 'rt-job', '2026-03-01T09:00:00Z', '2026-02-01', '["a"]')`);
   run(`INSERT INTO reminders (id, ref_id, due_at, created_at) VALUES ('r1', 'rt-job', '2026-03-02', '2026-02-01')`);
@@ -119,6 +130,18 @@ describe("backup round trip", () => {
     const job = jobsRepo.get("rt-job");
     expect(job?.visaSignal).toBe("explicit");
     expect(job?.techTags).toEqual(["TypeScript", "Go"]);
+    expect(job?.companyId).toBe("co-rt-1");
+
+    const company = companiesRepo.get("co-rt-1");
+    expect(company).toMatchObject({
+      id: "co-rt-1",
+      name: "Acme Corp",
+      normalizedName: "acme",
+      website: "https://acme.example",
+      location: "Paris, France",
+      notes: "Strong eng team",
+    });
+    expect(contactsRepo.get("c1")?.companyId).toBe("co-rt-1");
   });
 });
 

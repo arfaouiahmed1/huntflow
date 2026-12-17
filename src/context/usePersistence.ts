@@ -94,8 +94,10 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
       entity: T,
       rollback: () => void,
       actionLabel: string,
-      entityLabel?: string
+      entityLabel?: string,
+      onSuccess?: (payload: Record<string, unknown>) => void
     ): Promise<boolean> => {
+      let responsePayload: Record<string, unknown> | null = null;
       const { ok, err, latest, rollbackAll } = await enqueueWrite(`${collection}:${entity.id}`, rollback, async () => {
         const res = await fetch(`/api/data/${collection}`, {
           method: 'POST',
@@ -103,6 +105,39 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
           body: JSON.stringify(entity),
         });
         if (!res.ok) throw new Error(await extractErrorMessage(res));
+        try {
+          const parsed = await res.json();
+          if (parsed && typeof parsed === 'object') responsePayload = parsed as Record<string, unknown>;
+        } catch {
+          /* non-json or empty body */
+        }
+      });
+      if (!ok) {
+        if (latest) rollbackAll();
+        const label = entityLabel ? ` "${entityLabel}"` : '';
+        showToastError(
+          `Failed to ${actionLabel}${label}: ${toErrorMessage(err)}.${latest ? ' Changes rolled back.' : ' A newer edit replaced it.'}`
+        );
+      } else if (latest && responsePayload && onSuccess) {
+        onSuccess(responsePayload);
+      }
+      if (latest) void refreshStats();
+      return ok;
+    },
+    [enqueueWrite, refreshStats, showToastError]
+  );
+
+  const runMutationWithRollback = useCallback(
+    async <T = Record<string, unknown>>(
+      key: string,
+      task: () => Promise<T>,
+      rollback: () => void,
+      actionLabel: string,
+      entityLabel?: string
+    ): Promise<{ ok: boolean; data?: T }> => {
+      let result: T | undefined;
+      const { ok, err, latest, rollbackAll } = await enqueueWrite(key, rollback, async () => {
+        result = await task();
       });
       if (!ok) {
         if (latest) rollbackAll();
@@ -112,7 +147,7 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
         );
       }
       if (latest) void refreshStats();
-      return ok;
+      return ok ? { ok: true, data: result } : { ok: false };
     },
     [enqueueWrite, refreshStats, showToastError]
   );
@@ -166,7 +201,7 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
     [enqueueWrite, showToastError]
   );
 
-  return { persistEntityWithRollback, deleteEntityWithRollback, persistSettingsWithRollback };
+  return { persistEntityWithRollback, deleteEntityWithRollback, persistSettingsWithRollback, runMutationWithRollback };
 }
 
 export type Persistence = ReturnType<typeof usePersistence>;

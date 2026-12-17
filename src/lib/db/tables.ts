@@ -23,6 +23,7 @@ export const ALL_TABLES_IN_DELETION_ORDER = [
   "vault_chunks",
   "vault_docs",
   "jobs",
+  "companies",
   "agent_state",
   "usage_log",
   "notifications",

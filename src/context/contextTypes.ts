@@ -11,6 +11,7 @@ import type {
   AutoApplyLog,
   LinkedInJob,
   LinkedInProfileData,
+  Company,
   Contact,
   EmailMessage,
   InterviewEvent,
@@ -86,6 +87,7 @@ export interface AppContextType {
   agentModelRoutes: AgentModelRoute[];
   updateAgentModelRoutes: (routes: AgentModelRoute[]) => void;
   dataReady: boolean;
+  companies: Company[];
   contacts: Contact[];
   emails: EmailMessage[];
   interviews: InterviewEvent[];
@@ -97,6 +99,10 @@ export interface AppContextType {
   updateApplication: (id: string, partial: Partial<JobApplication>) => void;
   deleteApplication: (id: string) => void;
   updateProfile: (newProfile: UserProfile) => void;
+  addCompany: (company: Omit<Company, 'id' | 'normalizedName' | 'createdAt'> & { normalizedName?: string }) => Company;
+  updateCompany: (id: string, partial: Partial<Company>) => void;
+  deleteCompany: (id: string) => void;
+  mergeCompanies: (sourceId: string, targetId: string) => Promise<boolean>;
   addContact: (contact: Omit<Contact, 'id' | 'createdAt' | 'updatedAt'>) => Contact;
   updateContact: (id: string, partial: Partial<Contact>) => void;
   deleteContact: (id: string) => void;

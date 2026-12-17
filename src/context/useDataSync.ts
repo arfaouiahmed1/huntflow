@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import type {
+  Company,
   JobApplication,
   UserProfile,
   GlobalInsights,
@@ -74,6 +75,7 @@ interface DataSyncDeps {
   setAgentModelRoutes: SetSynced<AgentModelRoute[]>;
   setMailSettings: SetSynced<MailSettings>;
   setCloudinarySettings: (s: CloudinarySettings) => void;
+  setCompanies: SetSynced<Company[]>;
   setContacts: SetSynced<Contact[]>;
   setEmails: SetSynced<EmailMessage[]>;
   setInterviews: SetSynced<InterviewEvent[]>;
@@ -85,12 +87,13 @@ export function useDataSync(d: DataSyncDeps) {
   const {
     showToastError, setStats, applications, profile, insights, llmSettings, agentModelRoutes,
     setApplications, setProfile, setInsights, setLLMSettings, setProviders, setAgentModelRoutes,
-    setMailSettings, setCloudinarySettings, setContacts, setEmails, setInterviews, setReminders,
+    setMailSettings, setCloudinarySettings, setCompanies, setContacts, setEmails, setInterviews, setReminders,
   } = d;
   const [dataReady, setDataReady] = useState(false);
 
   const applyDataPayload = useCallback(
     (data: {
+      companies?: Company[];
       jobs?: JobApplication[];
       contacts?: Contact[];
       emails?: EmailMessage[];
@@ -102,6 +105,7 @@ export function useDataSync(d: DataSyncDeps) {
         setApplications(data.jobs);
         try { localStorage.setItem('job_finder_apps', JSON.stringify(data.jobs)); } catch { /* quota — SQLite remains source of truth */ }
       }
+      setCompanies(data.companies ?? []);
       setContacts(data.contacts ?? []);
       setEmails(data.emails ?? []);
       setInterviews(data.interviews ?? []);
@@ -144,7 +148,7 @@ export function useDataSync(d: DataSyncDeps) {
         }
       }
     },
-    [setAgentModelRoutes, setApplications, setCloudinarySettings, setContacts, setEmails, setInsights, setInterviews, setLLMSettings, setMailSettings, setProfile, setProviders, setReminders]
+    [setAgentModelRoutes, setApplications, setCloudinarySettings, setCompanies, setContacts, setEmails, setInsights, setInterviews, setLLMSettings, setMailSettings, setProfile, setProviders, setReminders]
   );
 
   const refreshData = useCallback(async () => {

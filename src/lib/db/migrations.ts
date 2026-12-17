@@ -1,12 +1,24 @@
+import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { normalizeCompanyName } from "../companyNormalize";
 import { assertAllowedSqlTable } from "./tables";
 
 export function migrate(database: DatabaseSync) {
   database.exec(`
+    CREATE TABLE IF NOT EXISTS companies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      website TEXT NOT NULL DEFAULT '',
+      location TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     CREATE TABLE IF NOT EXISTS jobs (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
       company TEXT NOT NULL,
+      company_id TEXT,
       location TEXT NOT NULL DEFAULT '',
       postal_code TEXT,
       salary TEXT,
@@ -60,6 +72,7 @@ export function migrate(database: DatabaseSync) {
       name TEXT NOT NULL,
       role TEXT NOT NULL DEFAULT '',
       company TEXT NOT NULL DEFAULT '',
+      company_id TEXT,
       email TEXT NOT NULL DEFAULT '',
       phone TEXT NOT NULL DEFAULT '',
       linkedin TEXT NOT NULL DEFAULT '',
@@ -422,10 +435,63 @@ export function migrate(database: DatabaseSync) {
   addColumn("jobs", "sources_count", "sources_count INTEGER");
   addColumn("jobs", "ranking_breakdown", "ranking_breakdown TEXT");
   addColumn("jobs", "origin", "origin TEXT NOT NULL DEFAULT 'manual'");
+  addColumn("jobs", "company_id", "company_id TEXT");
+  addColumn("contacts", "company_id", "company_id TEXT");
   database.exec("CREATE INDEX IF NOT EXISTS idx_memory_expires_at ON memory(expires_at);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_memory_embeddings_memory_id ON memory_embeddings(memory_id);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_canonical_key ON jobs(canonical_key);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_work_mode ON jobs(work_mode);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_seniority ON jobs(seniority);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_origin ON jobs(origin);");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_company_id ON jobs(company_id);");
+  database.exec("CREATE INDEX IF NOT EXISTS idx_contacts_company_id ON contacts(company_id);");
+  backfillCompanies(database);
+}
+
+function backfillCompanies(database: DatabaseSync) {
+  const unlinkedJobs = database
+    .prepare("SELECT id, company FROM jobs WHERE company_id IS NULL AND TRIM(company) != '' ORDER BY created_date ASC, rowid ASC")
+    .all() as Array<{ id: string; company: string }>;
+  const unlinkedContacts = database
+    .prepare("SELECT id, company FROM contacts WHERE company_id IS NULL AND TRIM(company) != '' ORDER BY created_at ASC, rowid ASC")
+    .all() as Array<{ id: string; company: string }>;
+
+  if (unlinkedJobs.length === 0 && unlinkedContacts.length === 0) return;
+
+  const byNormalized = new Map<string, string>();
+  const existing = database
+    .prepare("SELECT id, normalized_name FROM companies")
+    .all() as Array<{ id: string; normalized_name: string }>;
+  for (const row of existing) {
+    byNormalized.set(String(row.normalized_name), String(row.id));
+  }
+
+  const insertCompany = database.prepare(
+    `INSERT INTO companies (id, name, normalized_name, website, location, notes, created_at)
+     VALUES (?, ?, ?, '', '', '', ?)`
+  );
+  const linkJob = database.prepare("UPDATE jobs SET company_id = ? WHERE id = ?");
+  const linkContact = database.prepare("UPDATE contacts SET company_id = ? WHERE id = ?");
+
+  const ensureCompany = (rawName: string): string | null => {
+    const trimmed = rawName.trim();
+    const normalized = normalizeCompanyName(trimmed);
+    if (!normalized) return null;
+    let id = byNormalized.get(normalized);
+    if (!id) {
+      id = "co-" + crypto.randomUUID();
+      insertCompany.run(id, trimmed, normalized, new Date().toISOString());
+      byNormalized.set(normalized, id);
+    }
+    return id;
+  };
+
+  for (const row of unlinkedJobs) {
+    const companyId = ensureCompany(String(row.company));
+    if (companyId) linkJob.run(companyId, String(row.id));
+  }
+  for (const row of unlinkedContacts) {
+    const companyId = ensureCompany(String(row.company));
+    if (companyId) linkContact.run(companyId, String(row.id));
+  }
 }

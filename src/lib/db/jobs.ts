@@ -1,4 +1,5 @@
 import type { JobApplication } from "@/types";
+import { companiesRepo } from "./companies";
 import { getDb } from "./connection";
 import { JOB_COLUMNS, rowToJob, jobToRow } from "./rows";
 
@@ -12,14 +13,17 @@ export const jobsRepo = {
     return row ? rowToJob(row as Record<string, unknown>) : null;
   },
   upsert(job: JobApplication) {
+    const companyId =
+      job.companyId || (job.company?.trim() ? companiesRepo.findOrCreateByName(job.company)?.id : undefined);
+    const resolvedJob = companyId && companyId !== job.companyId ? { ...job, companyId } : job;
     const cols = JOB_COLUMNS;
-    const row = jobToRow(job);
+    const row = jobToRow(resolvedJob);
     const keys = [...cols, "updated_at"];
     const placeholders = keys.map(() => "?").join(", ");
     const stmt = getDb().prepare(
       `INSERT INTO jobs (${keys.join(", ")}) VALUES (${placeholders})
        ON CONFLICT(id) DO UPDATE SET
-         title=excluded.title, company=excluded.company, location=excluded.location,
+         title=excluded.title, company=excluded.company, company_id=excluded.company_id, location=excluded.location,
          salary=excluded.salary, url=excluded.url, status=excluded.status,
          applied_date=excluded.applied_date, deadline=excluded.deadline,
          follow_up_due=excluded.follow_up_due, priority=excluded.priority,
@@ -56,7 +60,7 @@ export const jobsRepo = {
          updated_at=excluded.updated_at`
     );
     stmt.run(...(keys.map((k) => (row[k] === undefined ? null : row[k])) as never[]));
-    return job;
+    return resolvedJob;
   },
   remove(id: string) {
     const db = getDb();

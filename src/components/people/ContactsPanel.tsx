@@ -155,7 +155,11 @@ export default function ContactsPanel() {
       return;
     }
     if (editing) {
-      updateContact(editing.id, { ...form });
+      const companyChanged = form.company.trim() !== editing.company.trim();
+      updateContact(editing.id, {
+        ...form,
+        ...(companyChanged ? { companyId: undefined } : {}),
+      });
       success(`Updated ${form.name}.`);
     } else {
       const companyIds = companyNames.get(form.company.toLowerCase().replace(/[^a-z]/g, "")) ?? [];

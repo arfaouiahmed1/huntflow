@@ -2,6 +2,7 @@ export { getDb, closeDb } from "./connection";
 export { browserSessionsRepo } from "./browserSessions";
 export type { BrowserSessionConfig } from "./browserSessions";
 export { migrate } from "./migrations";
+export { companiesRepo, normalizeCompanyName } from "./companies";
 export { jobsRepo } from "./jobs";
 export { crawlerSourcesRepo, crawlerSourceStateRepo, crawlerRunsRepo, crawlerJobsStagingRepo, jobSourceEdgesRepo } from "./crawler";
 export { DISCOVERY_QUEUE_STATUSES, discoveryQueueRepo, savedSearchesRepo, enrichmentSourcesRepo, enrichmentItemsRepo } from "./discovery";

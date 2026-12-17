@@ -178,6 +178,7 @@ export interface JobApplication {
   id: string;
   title: string;
   company: string;
+  companyId?: string;
   location: string;
   salary?: string;
   url?: string;
@@ -250,11 +251,22 @@ export interface CloudinarySettings {
   concurrency?: number;
 }
 
+export interface Company {
+  id: string;
+  name: string;
+  normalizedName: string;
+  website?: string;
+  location?: string;
+  notes?: string;
+  createdAt: string;
+}
+
 export interface Contact {
   id: string;
   name: string;
   role: string;
   company: string;
+  companyId?: string;
   email: string;
   phone: string;
   linkedin: string;

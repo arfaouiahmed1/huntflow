@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  companiesRepo,
   jobsRepo,
   contactsRepo,
   emailsRepo,
@@ -18,6 +19,7 @@ const REPOS: Record<
     remove: (id: string) => void;
   }
 > = {
+  companies: companiesRepo as never,
   jobs: jobsRepo as never,
   contacts: contactsRepo as never,
   emails: emailsRepo as never,
@@ -61,8 +63,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ coll
   try {
     const entity = (await readBody(req)) as Record<string, unknown>;
     entity.id = id;
-    repo.upsert(entity);
-    return NextResponse.json({ ok: true, item: entity });
+    const saved = repo.upsert(entity);
+    return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
   }
@@ -80,8 +82,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ co
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
     const patch = (await readBody(req)) as Record<string, unknown>;
     const merged = { ...existing, ...patch, id };
-    repo.upsert(merged);
-    return NextResponse.json({ ok: true, item: merged });
+    const saved = repo.upsert(merged);
+    return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
   }

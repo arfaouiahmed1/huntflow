@@ -1,11 +1,12 @@
 import { useCallback } from 'react';
-import type { Contact, EmailMessage } from '../types';
+import type { Company, Contact, EmailMessage } from '../types';
 import { restoreEntityAtOriginalIndex, useSyncedState } from './syncedState';
 import type { Persistence } from './usePersistence';
 
 export function useContactsAndEmails(
   { persistEntityWithRollback, deleteEntityWithRollback }: Pick<Persistence, 'persistEntityWithRollback' | 'deleteEntityWithRollback'>,
-  refreshStats: () => Promise<void>
+  refreshStats: () => Promise<void>,
+  adoptCompany?: (company: Company) => void
 ) {
   const [contacts, setContacts, contactsRef] = useSyncedState<Contact[]>([]);
   const [emails, setEmails, emailsRef] = useSyncedState<EmailMessage[]>([]);
@@ -23,11 +24,20 @@ export function useContactsAndEmails(
         contact,
         () => setContacts((prev) => prev.filter((c) => c.id !== contact.id)),
         'add contact',
-        contact.name || 'Contact'
+        contact.name || 'Contact',
+        (payload) => {
+          const saved = payload.item as Contact | undefined;
+          if (saved?.companyId) {
+            setContacts((curr) => curr.map((c) => (c.id === contact.id ? { ...c, companyId: saved.companyId } : c)));
+          }
+          if (payload.company && adoptCompany) {
+            adoptCompany(payload.company as Company);
+          }
+        }
       );
       return contact;
     },
-    [persistEntityWithRollback, setContacts]
+    [adoptCompany, persistEntityWithRollback, setContacts]
   );
 
   const updateContact = useCallback(
@@ -42,10 +52,19 @@ export function useContactsAndEmails(
         updated,
         () => setContacts((curr) => curr.map((c) => (c.id === id ? previous : c))),
         'update contact',
-        previous.name || 'Contact'
+        previous.name || 'Contact',
+        (payload) => {
+          const saved = payload.item as Contact | undefined;
+          if (saved?.companyId && saved.companyId !== updated.companyId) {
+            setContacts((curr) => curr.map((c) => (c.id === id ? { ...c, companyId: saved.companyId } : c)));
+          }
+          if (payload.company && adoptCompany) {
+            adoptCompany(payload.company as Company);
+          }
+        }
       );
     },
-    [contactsRef, persistEntityWithRollback, setContacts]
+    [adoptCompany, contactsRef, persistEntityWithRollback, setContacts]
   );
 
   const deleteContact = useCallback(
@@ -132,7 +151,7 @@ export function useContactsAndEmails(
   );
 
   return {
-    contacts, setContacts,
+    contacts, setContacts, contactsRef,
     emails, setEmails, emailsRef,
     addContact, updateContact, deleteContact,
     addEmail, adoptEmail, updateEmail, deleteEmail,

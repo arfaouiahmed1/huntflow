@@ -1,11 +1,11 @@
-import type { Contact, EmailMessage, InterviewEvent, JobApplication, Reminder } from "@/types";
+import type { Company, Contact, EmailMessage, InterviewEvent, JobApplication, Reminder } from "@/types";
 
 // ---------------------------------------------------------------------------
 // Row <-> entity mapping
 // ---------------------------------------------------------------------------
 
 export const JOB_COLUMNS = [
-  "id", "title", "company", "location", "salary", "url", "status",
+  "id", "title", "company", "company_id", "location", "salary", "url", "status",
   "applied_date", "deadline", "follow_up_due", "priority", "job_description",
   "notes", "match_score", "skills_gap", "documents", "star_flashcards",
   "interview_questions", "job_brief", "salary_intel", "auto_apply_status",
@@ -33,6 +33,7 @@ export function rowToJob(row: Record<string, unknown>): JobApplication {
     id: String(row.id),
     title: String(row.title),
     company: String(row.company),
+    companyId: (row.company_id as string) || undefined,
     location: String(row.location ?? ""),
     salary: (row.salary as string) || undefined,
     url: (row.url as string) || undefined,
@@ -88,6 +89,7 @@ export function jobToRow(job: JobApplication): Record<string, unknown> {
     id: job.id,
     title: job.title,
     company: job.company,
+    company_id: job.companyId ?? null,
     location: job.location ?? "",
     salary: job.salary ?? null,
     url: job.url ?? null,
@@ -139,12 +141,25 @@ export function jobToRow(job: JobApplication): Record<string, unknown> {
   };
 }
 
+export function rowToCompany(row: Record<string, unknown>): Company {
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    normalizedName: String(row.normalized_name),
+    website: String(row.website ?? ""),
+    location: String(row.location ?? ""),
+    notes: String(row.notes ?? ""),
+    createdAt: String(row.created_at),
+  };
+}
+
 export function rowToContact(row: Record<string, unknown>): Contact {
   return {
     id: String(row.id),
     name: String(row.name),
     role: String(row.role ?? ""),
     company: String(row.company ?? ""),
+    companyId: (row.company_id as string) || undefined,
     email: String(row.email ?? ""),
     phone: String(row.phone ?? ""),
     linkedin: String(row.linkedin ?? ""),

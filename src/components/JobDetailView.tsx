@@ -20,6 +20,7 @@ import JobDetailHeader from "@/components/detail/JobDetailHeader";
 import JobDetailOverview from "@/components/detail/JobDetailOverview";
 import JobDetailSkillsPanel from "@/components/detail/JobDetailSkillsPanel";
 import JobRemindersPanel from "@/components/detail/JobRemindersPanel";
+import JobCompanyContactsPanel from "@/components/detail/JobCompanyContactsPanel";
 import AgentOutputsDashboard from "@/components/agent/AgentOutputsDashboard";
 const MatchAnalysis = dynamic(() => import("@/components/match/MatchAnalysis"), { ssr: false, loading: () => <SectionPlaceholder label="Loading match analysis…" /> });
 const DocumentsPanel = dynamic(() => import("@/components/documents/DocumentsPanel"), { ssr: false, loading: () => <SectionPlaceholder label="Loading documents…" /> });
@@ -152,6 +153,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
             <textarea rows={2} placeholder="Notes…" value={notesDraft ?? job.notes ?? ""} onChange={(e) => setNotesDraft(e.target.value)} onBlur={() => { if (notesDraft !== null && notesDraft !== (job.notes ?? "")) updateApplication(job.id, { notes: notesDraft }); }} className="flex-1 resize-none rounded-lg border border-line bg-white/[0.03] px-2.5 py-1.5 text-xs text-paper outline-none placeholder:text-dim/70 focus:border-chartreuse/50" />
           </div>
           <JobRemindersPanel jobId={job.id} compact />
+          <JobCompanyContactsPanel job={job} compact />
           <div className="flex items-start gap-2 rounded-xl border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.04] px-3 py-2.5">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--chartreuse)]" />
             <div><p className="text-xs font-semibold text-[var(--paper)]">Supervised application agent</p><p className="mt-0.5 text-[10px] leading-relaxed text-dim">You review the field plan and evidence before any submission.</p></div>
@@ -323,6 +325,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
             </div>
           </section>
           <JobRemindersPanel jobId={job.id} />
+          <JobCompanyContactsPanel job={job} />
           {agentOn && (
             <section className="rounded-2xl border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.04] p-5">
               <div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--chartreuse)]" /><div><h2 className="font-display text-sm font-semibold text-[var(--paper)]">Supervised application</h2><p className="mt-1 text-xs leading-relaxed text-dim">The agent shows its reasoning, steps, clicks, screenshots, and outcome. Submission requires your explicit confirmation.</p></div></div>

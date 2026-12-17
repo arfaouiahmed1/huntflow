@@ -1,5 +1,5 @@
 import { useCallback, type MutableRefObject } from 'react';
-import type { JobApplication, EmailMessage, InterviewEvent, Reminder } from '../types';
+import type { Company, JobApplication, EmailMessage, InterviewEvent, Reminder } from '../types';
 import { initialJobs } from '../lib/initialData';
 import { toErrorMessage } from '../lib/errors';
 import { todayDateOnly } from '@/lib/dateOnly';
@@ -15,6 +15,7 @@ interface ApplicationsDeps extends Pick<Persistence, 'persistEntityWithRollback'
   setEmails: SetSynced<EmailMessage[]>;
   setInterviews: SetSynced<InterviewEvent[]>;
   setReminders: SetSynced<Reminder[]>;
+  adoptCompany?: (company: Company) => void;
 }
 
 export function useApplications({
@@ -28,6 +29,7 @@ export function useApplications({
   setEmails,
   setInterviews,
   setReminders,
+  adoptCompany,
 }: ApplicationsDeps) {
   const [applications, setApplications, applicationsRef] = useSyncedState<JobApplication[]>(initialJobs);
 
@@ -77,11 +79,20 @@ export function useApplications({
         newApp,
         () => setApplications((prev) => prev.filter((app) => app.id !== newApp.id)),
         'add application',
-        newApp.title || 'Untitled'
+        newApp.title || 'Untitled',
+        (payload) => {
+          const saved = payload.item as JobApplication | undefined;
+          if (saved?.companyId) {
+            setApplications((curr) => curr.map((app) => (app.id === newApp.id ? { ...app, companyId: saved.companyId } : app)));
+          }
+          if (payload.company && adoptCompany) {
+            adoptCompany(payload.company as Company);
+          }
+        }
       );
       return newApp;
     },
-    [persistEntityWithRollback, setApplications]
+    [adoptCompany, persistEntityWithRollback, setApplications]
   );
 
   const adoptApplications = useCallback(
@@ -110,12 +121,21 @@ export function useApplications({
           updated,
           () => setApplications((curr) => curr.map((app) => (app.id === id ? previous : app))),
           'update application',
-          previous.title || 'Job'
+          previous.title || 'Job',
+          (payload) => {
+            const saved = payload.item as JobApplication | undefined;
+            if (saved?.companyId && saved.companyId !== updated.companyId) {
+              setApplications((curr) => curr.map((app) => (app.id === id ? { ...app, companyId: saved.companyId } : app)));
+            }
+            if (payload.company && adoptCompany) {
+              adoptCompany(payload.company as Company);
+            }
+          }
         );
         if (ok && justApplied) void syncInboxAfterApply();
       })();
     },
-    [applicationsRef, persistEntityWithRollback, setApplications, syncInboxAfterApply]
+    [adoptCompany, applicationsRef, persistEntityWithRollback, setApplications, syncInboxAfterApply]
   );
 
   const deleteApplication = useCallback(

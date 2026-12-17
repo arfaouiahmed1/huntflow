@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { toErrorMessage } from "@/lib/errors";
 import {
+  companiesRepo,
   jobsRepo,
   contactsRepo,
   emailsRepo,
@@ -15,6 +16,7 @@ export async function GET() {
   try {
     bootstrapSeed();
     return NextResponse.json({
+      companies: companiesRepo.list(),
       jobs: jobsRepo.list(),
       contacts: contactsRepo.list(),
       emails: emailsRepo.list(),

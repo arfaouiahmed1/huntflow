@@ -56,6 +56,9 @@ function findContactAndJob(to: string) {
     const jobId = contact.companyIds[0];
     job = jobsRepo.get(jobId);
   }
+  if (!job && contact?.companyId) {
+    job = jobsRepo.list().find((j) => j.companyId === contact.companyId) ?? null;
+  }
   if (!job && contact) {
     const byCompany = jobsRepo
       .list()

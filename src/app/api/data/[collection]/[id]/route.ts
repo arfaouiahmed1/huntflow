@@ -8,11 +8,18 @@ import {
   remindersRepo,
   settingsRepo,
 } from "@/lib/db";
-import { toErrorMessage, readBody } from "@/lib/errors";
+import { AppError, toErrorMessage, readBody } from "@/lib/errors";
 import { redactSettings } from "@/lib/masking";
+import {
+  type EntityCollection,
+  formatValidationIssues,
+  isEntityCollection,
+  validateEntity,
+  validateEntityPatch,
+} from "@/lib/validation/entities";
 
 const REPOS: Record<
-  string,
+  EntityCollection,
   {
     get: (id: string) => unknown | null;
     upsert: (entity: unknown) => unknown;
@@ -27,6 +34,10 @@ const REPOS: Record<
   reminders: remindersRepo as never,
 };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ collection: string; id: string }> }) {
   const { collection, id } = await params;
   if (collection === "settings") {
@@ -35,8 +46,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ col
     const redacted = redactSettings({ [id]: val })[id];
     return NextResponse.json({ key: id, value: redacted });
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   try {
     const item = repo.get(id);
     if (!item) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -55,15 +66,33 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ coll
       settingsRepo.set(id, value);
       return NextResponse.json({ ok: true });
     } catch (e) {
+      if (e instanceof AppError) {
+        return NextResponse.json({ error: e.message }, { status: e.status });
+      }
       return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
     }
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
+  let raw: unknown;
   try {
-    const entity = (await readBody(req)) as Record<string, unknown>;
-    entity.id = id;
-    const saved = repo.upsert(entity);
+    raw = await readBody(req);
+  } catch (e) {
+    if (e instanceof AppError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    return NextResponse.json({ error: toErrorMessage(e) }, { status: 400 });
+  }
+  const candidate = isPlainObject(raw) ? { ...raw, id } : raw;
+  const parsed = validateEntity(collection, candidate);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: `Invalid ${collection}`, issues: formatValidationIssues(parsed.error) },
+      { status: 400 }
+    );
+  }
+  try {
+    const saved = repo.upsert(parsed.data);
     return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
@@ -75,14 +104,36 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ co
   if (collection === "settings") {
     return PUT(req, { params });
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
+  let raw: unknown;
+  try {
+    raw = await readBody(req);
+  } catch (e) {
+    if (e instanceof AppError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    return NextResponse.json({ error: toErrorMessage(e) }, { status: 400 });
+  }
+  const parsedPatch = validateEntityPatch(collection, raw);
+  if (!parsedPatch.success) {
+    return NextResponse.json(
+      { error: `Invalid ${collection}`, issues: formatValidationIssues(parsedPatch.error) },
+      { status: 400 }
+    );
+  }
   try {
     const existing = repo.get(id) as Record<string, unknown> | null;
     if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-    const patch = (await readBody(req)) as Record<string, unknown>;
-    const merged = { ...existing, ...patch, id };
-    const saved = repo.upsert(merged);
+    const merged = { ...existing, ...parsedPatch.data, id };
+    const parsedFull = validateEntity(collection, merged);
+    if (!parsedFull.success) {
+      return NextResponse.json(
+        { error: `Invalid ${collection}`, issues: formatValidationIssues(parsedFull.error) },
+        { status: 400 }
+      );
+    }
+    const saved = repo.upsert(parsedFull.data);
     return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
@@ -99,8 +150,8 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
     }
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   try {
     repo.remove(id);
     return NextResponse.json({ ok: true });

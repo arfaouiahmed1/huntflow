@@ -1,18 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { companiesRepo } from "@/lib/db";
-import { toErrorMessage, readBody } from "@/lib/errors";
+import { AppError, toErrorMessage, readBody } from "@/lib/errors";
+import { CompanyMergeSchema, formatValidationIssues } from "@/lib/validation/entities";
 
 export async function POST(req: NextRequest) {
+  let raw: unknown;
   try {
-    const body = (await readBody(req)) as { sourceId?: unknown; targetId?: unknown };
-    const sourceId = typeof body?.sourceId === "string" ? body.sourceId.trim() : "";
-    const targetId = typeof body?.targetId === "string" ? body.targetId.trim() : "";
-    if (!sourceId || !targetId) {
-      return NextResponse.json({ error: "sourceId and targetId are required." }, { status: 400 });
+    raw = await readBody(req);
+  } catch (e) {
+    if (e instanceof AppError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
     }
-    if (sourceId === targetId) {
-      return NextResponse.json({ error: "Cannot merge a company into itself." }, { status: 400 });
-    }
+    return NextResponse.json({ error: toErrorMessage(e) }, { status: 400 });
+  }
+
+  const parsed = CompanyMergeSchema.safeParse(raw);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid companies", issues: formatValidationIssues(parsed.error) },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const { sourceId, targetId } = parsed.data;
     if (!companiesRepo.get(sourceId) || !companiesRepo.get(targetId)) {
       return NextResponse.json({ error: "Company not found." }, { status: 404 });
     }

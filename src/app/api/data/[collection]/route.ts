@@ -10,10 +10,16 @@ import {
 } from "@/lib/db";
 import { LLMProvider } from "@/lib/llm/providers";
 import { isMasked, redactSettings } from "@/lib/masking";
-import { toErrorMessage, readBody } from "@/lib/errors";
+import { AppError, toErrorMessage, readBody } from "@/lib/errors";
 import { invalidateLLMRouterCache } from "@/lib/llm/router";
+import {
+  type EntityCollection,
+  formatValidationIssues,
+  isEntityCollection,
+  validateEntity,
+} from "@/lib/validation/entities";
 
-const REPOS: Record<string, { upsert: (entity: unknown) => unknown; list: () => unknown[] }> = {
+const REPOS: Record<EntityCollection, { upsert: (entity: unknown) => unknown; list: () => unknown[] }> = {
   companies: companiesRepo as never,
   jobs: jobsRepo as never,
   contacts: contactsRepo as never,
@@ -21,6 +27,10 @@ const REPOS: Record<string, { upsert: (entity: unknown) => unknown; list: () => 
   interviews: interviewsRepo as never,
   reminders: remindersRepo as never,
 };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function restoreProviderKeys(incoming: string): string {
   let stored: LLMProvider[] = [];
@@ -123,8 +133,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ coll
       return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
     }
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   try {
     const items = repo.list();
     return NextResponse.json({ [collection]: items });
@@ -137,8 +147,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ col
   const { collection } = await params;
   if (collection === "settings") {
     try {
-      const kv = (await readBody(req)) as Record<string, string>;
-      for (const [key, value] of Object.entries(kv)) {
+      const raw = await readBody(req);
+      if (!isPlainObject(raw)) {
+        return NextResponse.json(
+          { error: "Invalid settings", issues: [{ path: "", message: "Expected a JSON object" }] },
+          { status: 400 }
+        );
+      }
+      for (const [key, value] of Object.entries(raw)) {
         if (key === "llm_providers") {
           settingsRepo.set(key, restoreProviderKeys(String(value)));
           invalidateLLMRouterCache();
@@ -155,14 +171,32 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ col
       }
       return NextResponse.json({ ok: true });
     } catch (e) {
+      if (e instanceof AppError) {
+        return NextResponse.json({ error: e.message }, { status: e.status });
+      }
       return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
     }
   }
+  if (!isEntityCollection(collection)) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
   const repo = REPOS[collection];
-  if (!repo) return NextResponse.json({ error: "Unknown collection" }, { status: 404 });
+  let raw: unknown;
   try {
-    const entity = await readBody(req);
-    const saved = repo.upsert(entity);
+    raw = await readBody(req);
+  } catch (e) {
+    if (e instanceof AppError) {
+      return NextResponse.json({ error: e.message }, { status: e.status });
+    }
+    return NextResponse.json({ error: toErrorMessage(e) }, { status: 400 });
+  }
+  const parsed = validateEntity(collection, raw);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: `Invalid ${collection}`, issues: formatValidationIssues(parsed.error) },
+      { status: 400 }
+    );
+  }
+  try {
+    const saved = repo.upsert(parsed.data);
     if (collection === "jobs" || collection === "contacts") {
       const companyId = (saved as { companyId?: string } | null)?.companyId;
       const company = companyId ? companiesRepo.get(companyId) : null;

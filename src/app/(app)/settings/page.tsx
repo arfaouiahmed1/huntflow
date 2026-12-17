@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { CloudinarySettingsSchema } from "@/lib/validation";
 import { isMasked } from "@/lib/masking";
 import { toErrorMessage } from "@/lib/errors";
+import { todayDateOnly } from "@/lib/dateOnly";
 import type { LinkedInLoginResult } from "@/context/AppContext";
 import {
   CRAWL_LIMIT_OPTIONS,
@@ -97,7 +98,7 @@ const SETTINGS_TABS = [
   { id: "agents", label: "Agents", description: "Models and workflow routing" },
   { id: "crawler", label: "Crawler", description: "Concurrency and visual feeds" },
   { id: "connections", label: "Connections", description: "LinkedIn, Gmail, and mail" },
-  { id: "data", label: "Data", description: "Backup and reset controls" },
+  { id: "data", label: "Data", description: "Backup, CSV, and reset controls" },
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
@@ -151,12 +152,12 @@ const TAB_GUIDES: Record<SettingsTab, TabGuideData> = {
     cta: { label: "Open Evidence Vault", href: "/vault" },
   },
   data: {
-    heading: "Backup & reset",
+    heading: "Backup, CSV & reset",
     points: [
-      { label: "What it controls", body: "Full JSON export, restore from a backup, and a complete database reset." },
-      { label: "When to use", body: "Before switching machines or after heavy cleanup, and only when you intend to wipe everything." },
+      { label: "What it controls", body: "Full JSON backup/restore, spreadsheet CSV import/export for applications and contacts, and a complete database reset." },
+      { label: "When to use", body: "Before switching machines, migrating from Notion or LinkedIn CSV exports, or when you intend to wipe everything." },
     ],
-    next: "Export a backup first, then restore to bring it back, or reset to begin clean.",
+    next: "Export a backup or CSV first, import CSVs to add or update rows, or reset to begin clean.",
   },
 };
 
@@ -225,6 +226,17 @@ export default function SettingsPage() {
   const [backupBusy, setBackupBusy] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [csvExportBusy, setCsvExportBusy] = useState<"jobs" | "contacts" | null>(null);
+  const [csvImportBusy, setCsvImportBusy] = useState(false);
+  const [csvCollection, setCsvCollection] = useState<"jobs" | "contacts">("jobs");
+  const [csvImportResult, setCsvImportResult] = useState<{
+    collection: "jobs" | "contacts";
+    created: number;
+    updated: number;
+    skipped: { row: number; reason: string }[];
+    ignoredColumns: string[];
+  } | null>(null);
+  const csvFileRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>("workspace");
   const [prefs, setPrefs] = useState<WorkspacePrefs>(() => getStoredWorkspacePrefs());
   const chain = providers;
@@ -650,6 +662,76 @@ export default function SettingsPage() {
       error(e instanceof Error ? e.message : "Restore failed.");
     } finally {
       setRestoreBusy(false);
+    }
+  };
+
+  const exportCsv = async (collection: "jobs" | "contacts") => {
+    setCsvExportBusy(collection);
+    try {
+      const res = await fetch(`/api/data/csv?collection=${collection}`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `CSV export failed (HTTP ${res.status})`);
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get("content-disposition") ?? "";
+      const filenameMatch = /filename="([^"]+)"/i.exec(disposition);
+      const filename = filenameMatch?.[1] || `huntflow-${collection}-${todayDateOnly()}.csv`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      success(collection === "jobs" ? "Applications CSV downloaded." : "Contacts CSV downloaded.");
+    } catch (e) {
+      error(toErrorMessage(e));
+    } finally {
+      setCsvExportBusy(null);
+    }
+  };
+
+  const onImportCsvFile = async (file: File) => {
+    setCsvImportBusy(true);
+    const collection = csvCollection;
+    const label = collection === "jobs" ? "applications" : "contacts";
+    try {
+      const text = await file.text();
+      const res = await fetch(`/api/data/csv?collection=${collection}`, {
+        method: "POST",
+        headers: { "Content-Type": "text/csv; charset=utf-8" },
+        body: text,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        created?: number;
+        updated?: number;
+        skipped?: { row: number; reason: string }[];
+        ignoredColumns?: string[];
+      };
+      if (!res.ok) throw new Error(data.error || `CSV import failed (HTTP ${res.status})`);
+      const created = data.created ?? 0;
+      const updated = data.updated ?? 0;
+      const skipped = data.skipped ?? [];
+      const ignoredColumns = data.ignoredColumns ?? [];
+      setCsvImportResult({ collection, created, updated, skipped, ignoredColumns });
+      try {
+        await refreshData();
+      } catch (err) {
+        warn(toErrorMessage(err));
+      }
+      const summary = `Imported ${label}: ${created} created, ${updated} updated${skipped.length ? `, ${skipped.length} skipped` : ""}.`;
+      if (skipped.length > 0) {
+        warn(summary);
+      } else {
+        success(summary);
+      }
+    } catch (e) {
+      error(toErrorMessage(e));
+    } finally {
+      setCsvImportBusy(false);
     }
   };
 
@@ -1759,6 +1841,116 @@ export default function SettingsPage() {
             }}
           />
         </div>
+      </section>
+
+      {/* CSV import & export */}
+      <section className="rounded-2xl border border-[var(--line)]/70 bg-white/[0.02] p-5 sm:p-6">
+        <SectionHeading
+          icon={Table}
+          accent="text-[var(--chartreuse)]"
+          title="CSV Import & Export"
+          helper="Export applications or contacts as UTF-8 CSV for Excel, Sheets, or Notion. Import CSV updates matching IDs (only present columns) and creates new records for rows without an existing ID; common Notion and LinkedIn headers map automatically."
+          helperLabel="CSV import and export"
+        />
+        <p className="mb-4 mt-1 text-xs leading-relaxed text-dim">
+          Export your applications or contacts to CSV, or import a CSV (including Notion and LinkedIn exports, up to
+          2 MB). Rows with an existing ID update only the included columns; invalid rows are skipped and listed below.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => exportCsv("jobs")}
+            disabled={csvExportBusy !== null}
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-4 py-2 text-xs font-bold text-[var(--chartreuse)] transition-all active:scale-[0.97] hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
+          >
+            {csvExportBusy === "jobs" ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            Export applications CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => exportCsv("contacts")}
+            disabled={csvExportBusy !== null}
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-4 py-2 text-xs font-bold text-[var(--chartreuse)] transition-all active:scale-[0.97] hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
+          >
+            {csvExportBusy === "contacts" ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+            Export contacts CSV
+          </button>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--line)]/50 pt-4">
+          <Select<"jobs" | "contacts">
+            value={csvCollection}
+            onChange={setCsvCollection}
+            ariaLabel="CSV import collection"
+            className="w-44"
+            options={[
+              { value: "jobs", label: "Applications" },
+              { value: "contacts", label: "Contacts" },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => csvFileRef.current?.click()}
+            disabled={csvImportBusy}
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-white/[0.03] px-4 py-2 text-xs font-bold text-[var(--paper)] transition-all active:scale-[0.97] hover:bg-white/[0.06] disabled:opacity-50"
+          >
+            {csvImportBusy ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+            {csvImportBusy ? "Importing…" : "Import CSV"}
+          </button>
+          <input
+            ref={csvFileRef}
+            type="file"
+            accept=".csv,text/csv"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onImportCsvFile(f);
+              e.target.value = "";
+            }}
+          />
+        </div>
+
+        {csvImportResult && (
+          <div className="mt-4 rounded-xl border border-[var(--line)]/70 bg-white/[0.02] p-4 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-[var(--paper)]">
+                Last CSV import ({csvImportResult.collection === "jobs" ? "applications" : "contacts"}):{" "}
+                <span className="text-[var(--chartreuse)]">{csvImportResult.created} created</span>
+                {" · "}
+                <span>{csvImportResult.updated} updated</span>
+                {csvImportResult.skipped.length > 0 && (
+                  <>
+                    {" · "}
+                    <span className="text-[var(--amber)]">{csvImportResult.skipped.length} skipped</span>
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setCsvImportResult(null)}
+                className="text-[11px] text-dim transition-colors hover:text-[var(--paper)]"
+              >
+                Dismiss
+              </button>
+            </div>
+
+            {csvImportResult.ignoredColumns.length > 0 && (
+              <p className="mt-2 text-[11px] text-dim">
+                Ignored columns: {csvImportResult.ignoredColumns.join(", ")}
+              </p>
+            )}
+
+            {csvImportResult.skipped.length > 0 && (
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto border-t border-[var(--line)]/50 pt-2 text-[11px] text-[var(--amber)]">
+                {csvImportResult.skipped.map((item, idx) => (
+                  <li key={`${item.row}-${idx}`}>
+                    Row {item.row}: {item.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Danger zone */}

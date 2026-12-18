@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { GET } from "@/app/api/data/route";
 import { GET as GET_COLLECTION, POST as POST_COLLECTION } from "@/app/api/data/[collection]/route";
 import {
@@ -7,11 +7,15 @@ import {
   PATCH as PATCH_ENTITY,
   DELETE as DELETE_COLLECTION,
 } from "@/app/api/data/[collection]/[id]/route";
+import { GET as GET_EXPORT } from "@/app/api/data/export/route";
+import { POST as POST_IMPORT } from "@/app/api/data/import/route";
 import { POST as POST_RESET } from "@/app/api/data/reset/route";
 import { GET as GET_STATS } from "@/app/api/data/stats/route";
 import { NextRequest } from "next/server";
-import { jobsRepo, contactsRepo, settingsRepo, emailsRepo, resumeRepo } from "@/lib/db";
-import { isMasked, MASK_PREFIX } from "@/lib/masking";
+import { jobsRepo, contactsRepo, settingsRepo, emailsRepo, resumeRepo, exportAllData } from "@/lib/db";
+import { isMasked, MASK_PREFIX, PRESERVED_ON_RESET_SETTING_KEYS } from "@/lib/masking";
+import { invalidateLLMRouterCache, loadAgentRoutesFromDb, loadChainFromDb } from "@/lib/llm/router";
+import { initialProfile } from "@/lib/initialData";
 
 function post(url: string, body: unknown) {
   return new NextRequest(url, {
@@ -114,6 +118,224 @@ describe("GET /api/data — settings redaction", () => {
     expect(res.status).toBe(200);
     const stored = JSON.parse(settingsRepo.get("llm_providers") as string);
     expect(stored[0].apiKey).toBe(realKey);
+  });
+
+  it("masks google_client_secret across /api/data, /api/data/settings, /api/data/settings/[id], and /api/data/export while keeping google_client_id visible", async () => {
+    const clientId = "123456.apps.googleusercontent.com";
+    const clientSecret = "GOCSPX-real-secret-4321";
+    settingsRepo.set("google_client_id", clientId);
+    settingsRepo.set("google_client_secret", clientSecret);
+
+    const dataRes = await (await GET()).json();
+    expect(dataRes.settings.google_client_id).toBe(clientId);
+    expect(dataRes.settings.google_client_secret).toBe(`${MASK_PREFIX}4321`);
+
+    const settingsRes = await (
+      await GET_COLLECTION(new NextRequest("http://localhost/api/data/settings"), {
+        params: Promise.resolve({ collection: "settings" }),
+      })
+    ).json();
+    expect(settingsRes.settings.google_client_id).toBe(clientId);
+    expect(settingsRes.settings.google_client_secret).toBe(`${MASK_PREFIX}4321`);
+
+    const singleRes = await (
+      await GET_ENTITY(new NextRequest("http://localhost/api/data/settings/google_client_secret"), {
+        params: Promise.resolve({ collection: "settings", id: "google_client_secret" }),
+      })
+    ).json();
+    expect(singleRes.value).toBe(`${MASK_PREFIX}4321`);
+
+    const exportRes = await (await GET_EXPORT(new NextRequest("http://localhost/api/data/export"))).json();
+    expect(exportRes.data.settings.google_client_id).toBe(clientId);
+    expect(exportRes.data.settings.google_client_secret).toBe(`${MASK_PREFIX}4321`);
+  });
+
+  it("POST, PUT, and PATCH share redaction restoration, router cache invalidation, and sidecar sync", async () => {
+    settingsRepo.wipe();
+    invalidateLLMRouterCache();
+
+    const realTokens = JSON.stringify({
+      email: "user@gmail.com",
+      accessToken: "ya29.REAL_ACCESS",
+      refreshToken: "1//REAL_REFRESH",
+      expiry: 9999999999999,
+      scope: "https://mail.google.com/",
+    });
+    const stubTokens = JSON.stringify({ connected: true, email: "user@gmail.com", expiry: 9999999999999 });
+    settingsRepo.set("google_client_secret", "GOCSPX-keep-me-5678");
+    settingsRepo.set("gmail_oauth", realTokens);
+    settingsRepo.set("connector_key:adzuna", JSON.stringify({ appKey: "adzuna-secret-9999" }));
+    settingsRepo.set(
+      "llm_providers",
+      JSON.stringify([{ id: "openai", providerId: "openai", label: "OpenAI", model: "gpt-4o", apiKey: "sk-orig-1111", enabled: true }])
+    );
+    settingsRepo.set("llm_agent_routes", JSON.stringify([{ agent: "pitch", providerSlotId: "openai", model: "gpt-4o" }]));
+    settingsRepo.set(
+      "cloudinary_settings",
+      JSON.stringify({ cloudName: "demo", apiKey: "ck-real-2222", apiSecret: "cs-real-3333", concurrency: 2 })
+    );
+
+    // Warm router caches before mutating through PUT/PATCH.
+    expect(loadChainFromDb()?.[0].apiKey).toBe("sk-orig-1111");
+    expect(loadAgentRoutesFromDb()[0].model).toBe("gpt-4o");
+
+    // POST preserves google_client_secret, gmail_oauth, and connector_key:*.
+    const postRes = await POST_COLLECTION(
+      post("http://localhost/api/data/settings", {
+        google_client_secret: `${MASK_PREFIX}5678`,
+        gmail_oauth: stubTokens,
+        "connector_key:adzuna": JSON.stringify({ appKey: `${MASK_PREFIX}9999` }),
+      }),
+      { params: Promise.resolve({ collection: "settings" }) }
+    );
+    expect(postRes.status).toBe(200);
+    expect(settingsRepo.get("google_client_secret")).toBe("GOCSPX-keep-me-5678");
+    expect(settingsRepo.get("gmail_oauth")).toBe(realTokens);
+    expect(settingsRepo.get("connector_key:adzuna")).toBe(JSON.stringify({ appKey: "adzuna-secret-9999" }));
+
+    // PUT preserves masked llm_providers key and invalidates cached chain.
+    const putLlmRes = await PUT_ENTITY(
+      put("http://localhost/api/data/settings/llm_providers", {
+        value: JSON.stringify([
+          { id: "openai", providerId: "openai", label: "OpenAI", model: "gpt-4.1", apiKey: `${MASK_PREFIX}1111`, enabled: true },
+        ]),
+      }),
+      { params: Promise.resolve({ collection: "settings", id: "llm_providers" }) }
+    );
+    expect(putLlmRes.status).toBe(200);
+    const updatedChain = loadChainFromDb();
+    expect(updatedChain?.[0].apiKey).toBe("sk-orig-1111");
+    expect(updatedChain?.[0].model).toBe("gpt-4.1");
+
+    // PATCH invalidates cached agent routes.
+    const patchRoutesRes = await PATCH_ENTITY(
+      patch("http://localhost/api/data/settings/llm_agent_routes", {
+        value: JSON.stringify([{ agent: "pitch", providerSlotId: "openai", model: "gpt-4.1" }]),
+      }),
+      { params: Promise.resolve({ collection: "settings", id: "llm_agent_routes" }) }
+    );
+    expect(patchRoutesRes.status).toBe(200);
+    expect(loadAgentRoutesFromDb()[0].model).toBe("gpt-4.1");
+
+    // PUT preserves masked google_client_secret, gmail_oauth, and connector_key:*.
+    await PUT_ENTITY(
+      put("http://localhost/api/data/settings/google_client_secret", { value: `${MASK_PREFIX}5678` }),
+      { params: Promise.resolve({ collection: "settings", id: "google_client_secret" }) }
+    );
+    await PATCH_ENTITY(
+      patch("http://localhost/api/data/settings/gmail_oauth", { value: stubTokens }),
+      { params: Promise.resolve({ collection: "settings", id: "gmail_oauth" }) }
+    );
+    await PUT_ENTITY(
+      put("http://localhost/api/data/settings/connector_key:adzuna", {
+        value: JSON.stringify({ appKey: `${MASK_PREFIX}9999` }),
+      }),
+      { params: Promise.resolve({ collection: "settings", id: "connector_key:adzuna" }) }
+    );
+    expect(settingsRepo.get("google_client_secret")).toBe("GOCSPX-keep-me-5678");
+    expect(settingsRepo.get("gmail_oauth")).toBe(realTokens);
+    expect(settingsRepo.get("connector_key:adzuna")).toBe(JSON.stringify({ appKey: "adzuna-secret-9999" }));
+
+    // PUT cloudinary_settings restores secrets and syncs sidecar /config.
+    const originalFetch = global.fetch;
+    const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    global.fetch = fetchSpy;
+    try {
+      const putCloudRes = await PUT_ENTITY(
+        put("http://localhost/api/data/settings/cloudinary_settings", {
+          value: JSON.stringify({
+            cloudName: "demo",
+            apiKey: `${MASK_PREFIX}2222`,
+            apiSecret: `${MASK_PREFIX}3333`,
+            concurrency: 4,
+          }),
+        }),
+        { params: Promise.resolve({ collection: "settings", id: "cloudinary_settings" }) }
+      );
+      expect(putCloudRes.status).toBe(200);
+      expect(JSON.parse(settingsRepo.get("cloudinary_settings")!)).toEqual({
+        cloudName: "demo",
+        apiKey: "ck-real-2222",
+        apiSecret: "cs-real-3333",
+        concurrency: 4,
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+      expect(url).toMatch(/\/config$/);
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        cloudinary_cloud_name: "demo",
+        cloudinary_api_key: "ck-real-2222",
+        cloudinary_api_secret: "cs-real-3333",
+        max_concurrency: 4,
+      });
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
+  it("POST /api/data/import accepts connector_key:*, preserves google_client_secret, invalidates router cache, and skips sidecar sync on rollback", async () => {
+    settingsRepo.wipe();
+    invalidateLLMRouterCache();
+    settingsRepo.set("google_client_secret", "GOCSPX-keep-7777");
+    settingsRepo.set("connector_key:adzuna", JSON.stringify({ appKey: "adzuna-keep-8888" }));
+    settingsRepo.set(
+      "llm_providers",
+      JSON.stringify([{ id: "openai", providerId: "openai", label: "OpenAI", model: "gpt-4o", apiKey: "sk-cached-1", enabled: true }])
+    );
+    expect(loadChainFromDb()?.[0].apiKey).toBe("sk-cached-1");
+
+    const snapshot = exportAllData();
+    const originalFetch = global.fetch;
+    const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    global.fetch = fetchSpy;
+    try {
+      // Valid import omitting llm_providers still invalidates cached chain, keeps google_client_secret and connector_key:*.
+      const impRes = await POST_IMPORT(
+        post("http://localhost/api/data/import", {
+          app: "huntflow",
+          format: 1,
+          data: {
+            ...snapshot,
+            settings: {
+              google_client_secret: `${MASK_PREFIX}7777`,
+              "connector_key:adzuna": JSON.stringify({ appKey: `${MASK_PREFIX}8888` }),
+              "connector_key:reed": JSON.stringify({ appKey: "reed-new-9999" }),
+              cloudinary_settings: JSON.stringify({
+                cloudName: "imported-cloud",
+                apiKey: "ck-imp",
+                apiSecret: "cs-imp",
+                concurrency: 3,
+              }),
+            },
+          },
+        })
+      );
+      expect(impRes.status).toBe(200);
+      expect(settingsRepo.get("google_client_secret")).toBe("GOCSPX-keep-7777");
+      expect(settingsRepo.get("connector_key:adzuna")).toBe(JSON.stringify({ appKey: "adzuna-keep-8888" }));
+      expect(settingsRepo.get("connector_key:reed")).toBe(JSON.stringify({ appKey: "reed-new-9999" }));
+      expect(loadChainFromDb()).toBeNull();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      // Failed import rolls back and must not notify sidecar.
+      fetchSpy.mockClear();
+      const badRes = await POST_IMPORT(
+        post("http://localhost/api/data/import", {
+          app: "huntflow",
+          format: 1,
+          data: {
+            jobs: [{ invalid_column: "boom" }],
+            settings: {
+              cloudinary_settings: JSON.stringify({ cloudName: "should-not-sync", apiKey: "k", apiSecret: "s", concurrency: 2 }),
+            },
+          },
+        })
+      );
+      expect([400, 500]).toContain(badRes.status);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      global.fetch = originalFetch;
+    }
   });
 });
 
@@ -285,6 +507,39 @@ describe("POST /api/data/reset — database reset route", () => {
     expect(body.ok).toBe(true);
     expect(resumeRepo.count()).toBe(0);
     expect(jobsRepo.count()).toBeGreaterThan(0);
+  });
+
+  it("preserves credential and connection settings while resetting profile, insights, and other settings", async () => {
+    const saved: Record<string, string> = {
+      llm_providers: JSON.stringify([{ id: "openai", apiKey: "sk-keep-1234", enabled: true }]),
+      llm_agent_routes: JSON.stringify([{ agent: "pitch", providerSlotId: "openai", model: "gpt-4o" }]),
+      mail_settings: JSON.stringify({ imapHost: "imap.example.test", imapPass: "pw-1", smtpPass: "pw-2" }),
+      cloudinary_settings: JSON.stringify({ cloudName: "keep-cloud", apiKey: "k", apiSecret: "s", concurrency: 2 }),
+      gmail_oauth: JSON.stringify({ email: "a@b.test", accessToken: "at", refreshToken: "rt", expiry: 99 }),
+      gmail_settings: JSON.stringify({ email: "a@b.test", accessToken: "at2", refreshToken: "rt2", expiry: 99 }),
+      google_client_id: "keep-id.apps.googleusercontent.com",
+      google_client_secret: "GOCSPX-keep-secret",
+    };
+    for (const key of PRESERVED_ON_RESET_SETTING_KEYS) {
+      settingsRepo.set(key, saved[key]);
+    }
+    settingsRepo.set("connector_key:adzuna", JSON.stringify({ appKey: "keep-adzuna" }));
+    settingsRepo.set("connectorXkey:fake", "should-delete");
+    settingsRepo.set("profile", JSON.stringify({ name: "Custom User" }));
+    settingsRepo.set("insights", JSON.stringify({ summary: "delete me" }));
+    settingsRepo.set("custom_temp", "delete me");
+
+    const res = await POST_RESET();
+    expect(res.status).toBe(200);
+
+    for (const key of PRESERVED_ON_RESET_SETTING_KEYS) {
+      expect(settingsRepo.get(key), key).toBe(saved[key]);
+    }
+    expect(settingsRepo.get("connector_key:adzuna")).toBe(JSON.stringify({ appKey: "keep-adzuna" }));
+    expect(settingsRepo.get("connectorXkey:fake")).toBeNull();
+    expect(settingsRepo.get("insights")).toBeNull();
+    expect(settingsRepo.get("custom_temp")).toBeNull();
+    expect(JSON.parse(settingsRepo.get("profile") as string).name).toBe(initialProfile.name);
   });
 });
 

@@ -187,6 +187,11 @@ export default function SettingsPage() {
   const [liCookieBusy, setLiCookieBusy] = useState(false);
   const [armReset, setArmReset] = useState(false);
   const [mailForm, setMailForm] = useState<MailSettings>({ ...mailSettings });
+  const [prevMailSettings, setPrevMailSettings] = useState(mailSettings);
+  if (mailSettings !== prevMailSettings) {
+    setPrevMailSettings(mailSettings);
+    setMailForm({ ...mailSettings });
+  }
   const [testingMail, setTestingMail] = useState(false);
   const [mailResult, setMailResult] = useState<"untested" | "ok" | "failed">("untested");
   const [cloudForm, setCloudForm] = useState<CloudinarySettings>({ ...cloudinarySettings });
@@ -284,9 +289,14 @@ export default function SettingsPage() {
     }
     try {
       const res = await fetch("/api/data/reset", { method: "POST" });
-      if (!res.ok) throw new Error(`DB reset failed (HTTP ${res.status})`);
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `DB reset failed (HTTP ${res.status})`);
+      }
     } catch (err) {
-      error(err instanceof Error ? err.message : "DB reset failed — SQLite data may remain; only the local cache was cleared.");
+      setArmReset(false);
+      error(toErrorMessage(err) || "DB reset failed.");
+      return;
     }
     ["job_finder_apps", "job_finder_profile", "huntflow_insights", "huntflow_storage_version"].forEach((k) =>
       localStorage.removeItem(k)
@@ -454,12 +464,13 @@ export default function SettingsPage() {
     }
     setSavingCloud(true);
     try {
-      await saveCloudinarySettings({
+      const saved = await saveCloudinarySettings({
         cloudName: parsed.data.cloudName || "",
         apiKey: parsed.data.apiKey || "",
         apiSecret: parsed.data.apiSecret || "",
         concurrency: parsed.data.concurrency ?? 1,
       });
+      if (!saved) return;
       await onTestCloudinary();
       success("Cloudinary & Parallelism settings saved!");
     } catch (err) {
@@ -1770,7 +1781,11 @@ export default function SettingsPage() {
               setTestingMail(true);
               setMailResult("untested");
               try {
-                saveMailSettings(mailForm);
+                const saved = await saveMailSettings(mailForm);
+                if (!saved) {
+                  setMailResult("failed");
+                  return;
+                }
                 const res = await fetch("/api/mail/test", { method: "POST" });
                 const data = await res.json();
                 if (!res.ok) {
@@ -1959,12 +1974,12 @@ export default function SettingsPage() {
           icon={Trash2}
           accent="text-[var(--coral)]"
           title="Danger Zone"
-          helper="Wipes the database and local cache, then reloads with a fresh register. Profile and insights reset too; provider keys are never touched. The first click only arms — the second confirms."
+          helper="Wipes the database and local cache, then reloads with a fresh register. Profile and insights reset too; provider keys and connection settings are never touched. The first click only arms — the second confirms."
           helperLabel="Danger zone"
         />
         <p className="mb-4 mt-1 text-xs leading-relaxed text-dim">
           Wipes the database (jobs, contacts, emails, interviews, reminders) and re-seeds your application register.
-          Profile and insights are reset too; your AI engine key stays untouched.
+          Profile and insights are reset too; provider keys and connection settings stay untouched.
         </p>
         <button
           onClick={resetAllData}

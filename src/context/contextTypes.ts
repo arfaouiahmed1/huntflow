@@ -120,9 +120,9 @@ export interface AppContextType {
   toggleReminder: (id: string) => void;
   deleteReminder: (id: string) => void;
   mailSettings: MailSettings;
-  saveMailSettings: (s: MailSettings) => void;
+  saveMailSettings: (s: MailSettings) => Promise<boolean>;
   cloudinarySettings: CloudinarySettings;
-  saveCloudinarySettings: (s: CloudinarySettings) => Promise<void>;
+  saveCloudinarySettings: (s: CloudinarySettings) => Promise<boolean>;
   scrapeJobOffer: (url: string) => Promise<ScrapedJob>;
   generateDocuments: (jobId: string, options?: { tone?: string; focusSkills?: string[] }) => Promise<TailoredDocuments>;
   generateDocument: (

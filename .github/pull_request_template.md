@@ -29,5 +29,5 @@
 
 ## Branch and Merge Readiness
 - [ ] Branch name uses the feat/* convention (or an approved fix/* / docs/* exception)
-- [ ] This PR targets main and contains only one coherent change set
+- [ ] This PR targets master and contains only one coherent change set
 - [ ] No force-push or merge commit is needed to land this PR

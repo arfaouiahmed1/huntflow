@@ -19,6 +19,7 @@ import type { QuestionnaireItem } from "./resume";
 import { ALL_TABLES_IN_DELETION_ORDER, assertAllowedSqlTable } from "./tables";
 import { bootstrapSeed, markSeeded } from "./seed";
 import { notificationsRepo } from "./notifications";
+import { isPreservedOnResetSettingKey } from "../masking";
 
 export function resetDatabase() {
   const database = getDb();
@@ -27,7 +28,17 @@ export function resetDatabase() {
     database.exec("BEGIN");
     for (const table of ALL_TABLES_IN_DELETION_ORDER) {
       assertAllowedSqlTable(table, "reset");
-      database.exec(`DELETE FROM ${table};`);
+      if (table === "settings") {
+        // Keep allowlisted credential and connection rows; use the shared predicate
+        // so JS and SQL matching rules cannot drift (e.g. underscore in LIKE).
+        const rows = database.prepare("SELECT key FROM settings").all() as { key: string }[];
+        const deleteStmt = database.prepare("DELETE FROM settings WHERE key = ?");
+        for (const row of rows) {
+          if (!isPreservedOnResetSettingKey(row.key)) deleteStmt.run(row.key);
+        }
+      } else {
+        database.exec(`DELETE FROM ${table};`);
+      }
     }
     database.exec("COMMIT");
   } catch (err) {

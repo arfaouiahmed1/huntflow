@@ -85,10 +85,10 @@ export function useProfileAndSettings({ persistSettingsWithRollback }: Pick<Pers
   );
 
   const saveMailSettings = useCallback(
-    (s: MailSettings) => {
+    async (s: MailSettings): Promise<boolean> => {
       const prevMail = mailSettingsRef.current;
       setMailSettings(s);
-      void persistSettingsWithRollback(
+      return persistSettingsWithRollback(
         'mail_settings',
         JSON.stringify(s),
         () => setMailSettings(prevMail),
@@ -99,10 +99,10 @@ export function useProfileAndSettings({ persistSettingsWithRollback }: Pick<Pers
   );
 
   const saveCloudinarySettings = useCallback(
-    async (s: CloudinarySettings) => {
+    async (s: CloudinarySettings): Promise<boolean> => {
       const prevCloudinary = cloudinarySettings;
       setCloudinarySettings(s);
-      await persistSettingsWithRollback(
+      return persistSettingsWithRollback(
         'cloudinary_settings',
         JSON.stringify(s),
         () => setCloudinarySettings(prevCloudinary),

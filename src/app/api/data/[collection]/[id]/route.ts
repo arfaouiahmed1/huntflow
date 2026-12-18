@@ -10,6 +10,7 @@ import {
 } from "@/lib/db";
 import { AppError, toErrorMessage, readBody } from "@/lib/errors";
 import { redactSettings } from "@/lib/masking";
+import { applySettingsWrite } from "../../settingsWrite";
 import {
   type EntityCollection,
   formatValidationIssues,
@@ -63,7 +64,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ coll
     try {
       const body = (await readBody(req)) as { value?: string } | string;
       const value = typeof body === "object" && body !== null && "value" in body ? String(body.value) : String(body);
-      settingsRepo.set(id, value);
+      const entries = Object.create(null) as Record<string, string>;
+      Object.defineProperty(entries, id, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+      applySettingsWrite(entries);
       return NextResponse.json({ ok: true });
     } catch (e) {
       if (e instanceof AppError) {

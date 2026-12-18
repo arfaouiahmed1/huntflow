@@ -27,6 +27,8 @@
  *   HUNTFLOW_WORKER_DRY_RUN=1    log due searches without crawling
  */
 
+import { pathToFileURL } from "node:url";
+
 const WEB_URL = (process.env.HUNTFLOW_WEB_URL || "http://127.0.0.1:3000").replace(/\/+$/, "");
 const POLL_SECONDS = Math.min(Math.max(Number(process.env.HUNTFLOW_WORKER_POLL_SECONDS || 60), 15), 3600);
 const CONCURRENCY = Math.min(Math.max(Math.floor(Number(process.env.HUNTFLOW_WORKER_CONCURRENCY || 1)), 1), 4);
@@ -73,7 +75,7 @@ function parseQuery(queryJson) {
   return { keyword, facets };
 }
 
-async function runOnce() {
+export async function runOnce() {
   let statusRes;
   try {
     statusRes = await fetch(`${WEB_URL}/api/worker/status`, { cache: "no-store" });
@@ -122,12 +124,19 @@ async function runOnce() {
     return;
   }
   const data = await readJson(crawlRes);
-  if (!crawlRes.ok || !data || data.success !== true) {
-    warn(`crawl trigger HTTP ${crawlRes.status}: ${(data && data.error) || "unknown error"}`);
+  if (
+    !crawlRes.ok ||
+    !data ||
+    data.success !== true ||
+    data.ok === false ||
+    data.status === "failed" ||
+    data.status === "error"
+  ) {
+    warn(`crawl trigger HTTP ${crawlRes.status}: ${(data && (data.error || data.detail || data.status)) || "unknown error"}`);
     return;
   }
   if (data.offline) {
-    warn(`sidecar offline — crawler agent not running; retry on next poll`);
+    warn(`sidecar offline — crawler agent not running${data.error ? `: ${data.error}` : ""}; retry on next poll`);
     return;
   }
   log(`crawl done — run=${data.runId || "n/a"} found=${data.count ?? 0} queued=${data.queued ?? 0}`);
@@ -143,7 +152,9 @@ async function main() {
   log("stopped");
 }
 
-main().catch((err) => {
-  console.error(`[crawler-worker ${ts()}] FATAL ${err && err.stack ? err.stack : err}`);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(`[crawler-worker ${ts()}] FATAL ${err && err.stack ? err.stack : err}`);
+    process.exit(1);
+  });
+}

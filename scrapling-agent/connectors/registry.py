@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 from connectors.base import Connector
 from connectors.ats import (
     GreenhouseConnector,
@@ -82,6 +82,45 @@ def get_connector(connector_id: str) -> Optional[Connector]:
     if "ashby" in connector_id:
         return _CONNECTORS["ashby"]
     return _CONNECTORS.get("html_static")
+
+
+TOKEN_REQUIRED_ATS_CONNECTORS = frozenset({
+    "greenhouse",
+    "lever",
+    "ashby",
+    "smartrecruiters",
+    "personio",
+    "recruitee",
+    "workable",
+})
+
+_ATS_TOKEN_PREFIXES: dict[str, tuple[str, ...]] = {
+    "greenhouse": ("gh_", "greenhouse_"),
+    "lever": ("lever_",),
+    "ashby": ("ashby_",),
+    "smartrecruiters": ("sr_", "smartrecruiters_"),
+    "personio": ("personio_",),
+    "recruitee": ("recruitee_",),
+    "workable": ("workable_",),
+}
+
+
+def bare_ats_skip_reason(source: dict[str, Any]) -> Optional[str]:
+    """Return a skip reason when an ATS catalog entry lacks a company board token."""
+    connector_id = str(source.get("connector") or source.get("id") or "").strip().lower()
+    if connector_id not in TOKEN_REQUIRED_ATS_CONNECTORS:
+        return None
+    config = source.get("config")
+    explicit = source.get("token") or (config.get("token") if isinstance(config, dict) else None)
+    if isinstance(explicit, str) and explicit.strip():
+        return None
+    source_id = str(source.get("id") or "").strip().lower()
+    # Discovered boards encode the company slug as "<prefix>_<token>" (e.g. gh_stripe).
+    if source_id and source_id != connector_id:
+        prefixes = _ATS_TOKEN_PREFIXES.get(connector_id, ())
+        if any(source_id.startswith(p) and len(source_id) > len(p) for p in prefixes):
+            return None
+    return "requires a company token"
 
 
 def list_connectors() -> list[str]:

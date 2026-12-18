@@ -11,7 +11,12 @@ import {
 import { resolveCloudinaryConfig } from "@/lib/cloudinaryConfig";
 import { matchFallback } from "@/lib/prompts/generationPrompts";
 import { JobApplication, UserProfile } from "@/types";
-import { AGENT_BASE_URL as agentBase, agentHeaders } from "@/lib/agentClient";
+import {
+  AGENT_BASE_URL as agentBase,
+  agentHeaders,
+  isSidecarTimeoutError,
+  isSidecarUnreachable,
+} from "@/lib/agentClient";
 import { collapseDuplicateJobs, dedupKey } from "@/lib/dedup";
 import { normalizeJobCandidate } from "@/lib/crawler/normalizer";
 import { rankCandidate } from "@/lib/crawler/ranking";
@@ -76,12 +81,80 @@ export interface CrawlJobLike {
 }
 
 export interface CrawlSourceResult {
-  source_id: string;
-  source_name: string;
+  id: string;
+  name: string;
+  category?: string;
   status: "success" | "warning" | "failed" | "skipped";
   found?: number;
   matched?: number;
-  error?: string;
+  error?: string | null;
+  screenshot?: string;
+  cloudinary?: string;
+}
+
+function normalizeSourceResults(raw: unknown): CrawlSourceResult[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CrawlSourceResult[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const id =
+      typeof entry.id === "string" && entry.id
+        ? entry.id
+        : typeof entry.source_id === "string"
+          ? entry.source_id
+          : "";
+    const name =
+      typeof entry.name === "string" && entry.name
+        ? entry.name
+        : typeof entry.source_name === "string" && entry.source_name
+          ? entry.source_name
+          : id;
+    const rawStatus = entry.status;
+    const status: CrawlSourceResult["status"] =
+      rawStatus === "success" || rawStatus === "warning" || rawStatus === "failed" || rawStatus === "skipped"
+        ? rawStatus
+        : "warning";
+    const normalized: CrawlSourceResult = { id, name, status };
+    if (typeof entry.category === "string") normalized.category = entry.category;
+    if (typeof entry.found === "number") normalized.found = entry.found;
+    if (typeof entry.matched === "number") normalized.matched = entry.matched;
+    if (typeof entry.error === "string" || entry.error === null) normalized.error = entry.error;
+    if (typeof entry.screenshot === "string") normalized.screenshot = entry.screenshot;
+    if (typeof entry.cloudinary === "string") normalized.cloudinary = entry.cloudinary;
+    out.push(normalized);
+  }
+  return out;
+}
+
+function extractSidecarRunId(data: unknown): string | null {
+  if (!data || typeof data !== "object") return null;
+  const record = data as Record<string, unknown>;
+  if (typeof record.run_id === "string" && record.run_id) return record.run_id;
+  if (typeof record.runId === "string" && record.runId) return record.runId;
+  return null;
+}
+
+function extractSidecarError(data: unknown, status: number, statusText: string, label: string): string {
+  if (data && typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    if (typeof record.error === "string" && record.error.trim()) return record.error.trim();
+    if (typeof record.detail === "string" && record.detail.trim()) return record.detail.trim();
+    if (Array.isArray(record.detail) && record.detail.length > 0) {
+      const parts = record.detail
+        .map((item) => {
+          if (typeof item === "string") return item;
+          if (!item || typeof item !== "object") return "";
+          const entry = item as { loc?: unknown; msg?: unknown };
+          const msg = typeof entry.msg === "string" ? entry.msg : "";
+          const loc = Array.isArray(entry.loc) ? entry.loc.map(String).join(".") : "";
+          return loc && msg ? `${loc}: ${msg}` : msg;
+        })
+        .filter(Boolean);
+      if (parts.length > 0) return parts.join("; ");
+    }
+  }
+  return statusText ? `${label} HTTP ${status} ${statusText}` : `${label} HTTP ${status}`;
 }
 const fallbackProfile: UserProfile = {
   name: "Candidate",
@@ -153,56 +226,64 @@ export async function POST(req: NextRequest) {
     let sourceResults: CrawlSourceResult[] = [];
     let offline = false;
 
-    // 1. Direct ATS mode if targetBoards provided or channel === 'ats' with specific targets
-    if (targetBoards && targetBoards.length > 0) {
-      try {
-        const res = await fetch(`${agentBase}/ats/crawl`, {
-          method: "POST",
-          headers: agentHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            boards: targetBoards,
-            keyword: effectiveKeyword,
-            limit,
-          }),
-          signal: AbortSignal.timeout(30000),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          crawledJobs = data.jobs || [];
-          boardsCrawled = targetBoards.length;
-        } else {
-          throw new Error(`ATS crawl returned HTTP ${res.status}`);
+    const isTargetBoards = Boolean(targetBoards && targetBoards.length > 0);
+    const endpoint = isTargetBoards ? `${agentBase}/ats/crawl` : `${agentBase}/crawl`;
+    const label = isTargetBoards ? "ATS crawl" : "Crawl";
+    const sidecarPayload = isTargetBoards
+      ? {
+          boards: targetBoards,
+          keyword: effectiveKeyword,
+          limit,
         }
-      } catch {
-        offline = true;
+      : {
+          category: channel === "all" ? "all" : channel,
+          keyword: effectiveKeyword,
+          limit,
+          concurrency: effectiveConcurrency,
+          capture_screenshot: true,
+          source_ids: sourceIds,
+        };
+
+    const failCrawl = (
+      status: number,
+      error: string,
+      opts?: { runId?: string | null; plannedSources?: number; sourceResults?: CrawlSourceResult[] }
+    ) => {
+      crawlerRunsRepo.update(runId, { status: "failed", finishedAt: new Date().toISOString() });
+      return NextResponse.json(
+        {
+          success: false,
+          runId: opts?.runId ?? null,
+          status: "failed",
+          offline: false,
+          error,
+          count: 0,
+          jobs: [],
+          concurrency: effectiveConcurrency,
+          plannedSources: opts?.plannedSources ?? boardsCrawled,
+          boardsCrawled: 0,
+          sourceResults: opts?.sourceResults ?? [],
+        },
+        { status }
+      );
+    };
+
+    let res: Response;
+    try {
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers: agentHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify(sidecarPayload),
+        signal: AbortSignal.timeout(30000),
+      });
+    } catch (err) {
+      if (isSidecarTimeoutError(err)) {
+        return failCrawl(504, "Crawler agent timed out after 30s.");
       }
-    } else {
-      // 2. Multi-channel discovery crawl
-      try {
-        const res = await fetch(`${agentBase}/crawl`, {
-          method: "POST",
-          headers: agentHeaders({ "Content-Type": "application/json" }),
-          body: JSON.stringify({
-            category: channel === "all" ? "all" : channel,
-            keyword: effectiveKeyword,
-            limit,
-            concurrency: effectiveConcurrency,
-            capture_screenshot: true,
-            source_ids: sourceIds,
-          }),
-          signal: AbortSignal.timeout(30000),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          crawledJobs = data.jobs || [];
-          boardsCrawled = Number(data.boards_crawled) || 0;
-          sidecarRunId = typeof data.run_id === "string" ? data.run_id : typeof data.runId === "string" ? data.runId : null;
-          sourceResults = Array.isArray(data.source_results) ? data.source_results : [];
-        } else {
-          throw new Error(`Crawl HTTP ${res.status}`);
-        }
-      } catch {
+      if (isSidecarUnreachable(err)) {
         offline = true;
+      } else {
+        return failCrawl(502, err instanceof Error ? err.message : String(err));
       }
     }
 
@@ -221,6 +302,54 @@ export async function POST(req: NextRequest) {
         sourceResults: [],
       });
     }
+
+    if (!res!.ok) {
+      const errData = await res!.json().catch(() => null);
+      const errRunId = extractSidecarRunId(errData);
+      const errResults = normalizeSourceResults(
+        errData && typeof errData === "object" ? (errData as Record<string, unknown>).source_results : undefined
+      );
+      const errBoards =
+        errData && typeof errData === "object"
+          ? Number((errData as Record<string, unknown>).boards_crawled) || (isTargetBoards ? targetBoards!.length : 0)
+          : isTargetBoards
+            ? targetBoards!.length
+            : 0;
+      const errMsg = extractSidecarError(errData, res!.status, res!.statusText, label);
+      return failCrawl(res!.status, errMsg, {
+        runId: errRunId,
+        plannedSources: errBoards,
+        sourceResults: errResults,
+      });
+    }
+
+    let data: Record<string, unknown>;
+    try {
+      const parsed: unknown = await res!.json();
+      if (!parsed || typeof parsed !== "object") {
+        return failCrawl(502, `${label} returned an invalid response payload.`);
+      }
+      data = parsed as Record<string, unknown>;
+    } catch {
+      return failCrawl(502, `${label} returned invalid JSON.`);
+    }
+
+    sidecarRunId = extractSidecarRunId(data);
+    sourceResults = normalizeSourceResults(data.source_results);
+    const sidecarStatus = typeof data.status === "string" ? data.status : undefined;
+    boardsCrawled = isTargetBoards
+      ? Number(data.boards_crawled) || targetBoards!.length
+      : Number(data.boards_crawled) || 0;
+
+    if (data.ok === false || sidecarStatus === "failed") {
+      return failCrawl(502, extractSidecarError(data, 502, "Bad Gateway", label), {
+        runId: sidecarRunId,
+        plannedSources: boardsCrawled,
+        sourceResults,
+      });
+    }
+
+    crawledJobs = Array.isArray(data.jobs) ? (data.jobs as CrawlJobLike[]) : [];
 
     // Build set of already-known / decided keys to avoid duplicates.
     // Tracker rows, inbox rows, and legacy settings decisions all count —
@@ -420,10 +549,13 @@ export async function POST(req: NextRequest) {
       })();
     }
 
+    const responseStatus =
+      sidecarStatus === "partial" || sidecarStatus === "skipped" ? sidecarStatus : "completed";
+
     return NextResponse.json({
       success: true,
       runId: sidecarRunId || runId,
-      status: "completed",
+      status: responseStatus,
       count: uniqueJobs.length,
       queued: queuedCount,
       jobs: uniqueJobs,

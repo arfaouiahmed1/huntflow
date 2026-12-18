@@ -29,7 +29,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import httpx
-from connectors.registry import get_connector
+from connectors.registry import bare_ats_skip_reason, get_connector
 from connectors.ats import detect_ats_provider
 from rate_limiter import CrawlerRateLimiter
 from url_guard import assert_public_url
@@ -1147,6 +1147,27 @@ def _fetch_connector_jobs(board: dict[str, Any], keyword: str) -> list[dict[str,
     ]
 
 
+def _matches_category(board: dict[str, Any], requested: str) -> bool:
+    req_cat = (requested or "all").strip().lower()
+    if not req_cat or req_cat == "all":
+        return True
+    board_cat = str(board.get("category") or "").strip().lower()
+    channel = str(board.get("channel") or "").strip().lower()
+    if req_cat in (board_cat, channel):
+        return True
+    regions = [str(r).strip().lower() for r in (board.get("regions") or board.get("markets") or [])]
+    if req_cat in regions:
+        return True
+    if req_cat == "posts":
+        return channel == "community" or board.get("type") == "posts" or board.get("connector") == "html_posts"
+    if req_cat == "general":
+        return channel == "aggregator"
+    if req_cat == "remote":
+        caps = {str(c).strip().lower() for c in (board.get("capabilities") or [])}
+        return "structured_remote" in caps or str(board.get("workMode") or "").strip().lower() == "remote"
+    return False
+
+
 @app.post("/crawl")
 def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
     max_workers = max(1, min(req.concurrency or config.max_concurrency, 16))
@@ -1154,8 +1175,22 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
     try:
         _sources_file, sources_data = _load_crawl_sources()
     except Exception as e:  # noqa: BLE001
-        end_run(run_id, "failed", f"Failed to load sources: {e}")
-        return {"run_id": run_id, "jobs": [], "concurrency": max_workers, "boards_crawled": 0, "source_results": []}
+        err_msg = f"Failed to load sources: {e}"
+        end_run(run_id, "failed", err_msg)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "run_id": run_id,
+                "status": "failed",
+                "error": err_msg,
+                "detail": err_msg,
+                "jobs": [],
+                "count": 0,
+                "concurrency": max_workers,
+                "boards_crawled": 0,
+                "source_results": [],
+            },
+        )
 
     limit = max(1, min(req.limit, 150))
     # Collect board tasks
@@ -1171,14 +1206,24 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         cat = raw_board.get("category") or raw_board.get("channel") or "general"
         b = dict(raw_board)
         b["category"] = cat
+        if not _matches_category(b, req.category):
+            continue
         tasks.append(b)
     selected_ids = {source_id for source_id in (req.source_ids or []) if source_id}
     if req.source_ids is not None:
         tasks = [board for board in tasks if board.get("id") in selected_ids]
 
     if not tasks:
-        end_run(run_id, "success", "No board sources configured")
-        return {"run_id": run_id, "jobs": [], "concurrency": max_workers, "boards_crawled": 0, "source_results": []}
+        end_run(run_id, "success", "No matching board sources configured")
+        return {
+            "run_id": run_id,
+            "status": "success",
+            "jobs": [],
+            "count": 0,
+            "concurrency": max_workers,
+            "boards_crawled": 0,
+            "source_results": [],
+        }
 
     record(run_id, f"⚡ Launching parallel crawl across {len(tasks)} boards with {max_workers} concurrent workers…", "info")
 
@@ -1287,43 +1332,62 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
 
     discovered_jobs: list[dict[str, Any]] = []
     source_results: list[dict[str, Any]] = []
+    run_tasks: list[dict[str, Any]] = []
+    for board in tasks:
+        skip_reason = bare_ats_skip_reason(board)
+        if skip_reason:
+            board_name = board.get("name") or board.get("id") or ""
+            record(run_id, f"⏭ Skipped {board_name}: {skip_reason}", "warning",
+                   data=board_event(board, "skipped", error=skip_reason))
+            source_results.append({
+                "id": board.get("id", ""),
+                "name": board.get("name", board.get("id", "")),
+                "category": board.get("category", ""),
+                "status": "skipped",
+                "found": 0,
+                "matched": 0,
+                "error": skip_reason,
+            })
+            continue
+        run_tasks.append(board)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-        future_to_board = {
-            executor.submit(crawl_board, board, idx + 1): board
-            for idx, board in enumerate(tasks)
-        }
-        for future in concurrent.futures.as_completed(future_to_board):
-            board = future_to_board[future]
-            try:
-                _b, cards, found_count, source_error = future.result()
-                discovered_jobs.extend(cards)
-                result_entry: dict[str, Any] = {
-                    "id": board.get("id", ""),
-                    "name": board.get("name", board.get("id", "")),
-                    "category": board.get("category", ""),
-                    "status": "failed" if source_error else "success",
-                    "found": found_count,
-                    "matched": len(cards),
-                    "error": source_error,
-                }
-                if run_shots["cloudinary"]:
-                    result_entry["cloudinary"] = run_shots["cloudinary"]
-                elif run_shots["screenshot"]:
-                    result_entry["screenshot"] = run_shots["screenshot"]
-                source_results.append(result_entry)
-            except Exception as e:  # noqa: BLE001
-                record(run_id, f"⚠ Worker exception on {board.get('name')}: {e}", "warning",
-                       data=board_event(board, "failed", error=str(e)))
-                source_results.append({
-                    "id": board.get("id", ""),
-                    "name": board.get("name", board.get("id", "")),
-                    "category": board.get("category", ""),
-                    "status": "failed",
-                    "found": 0,
-                    "matched": 0,
-                    "error": str(e),
-                })
+    if run_tasks:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
+            future_to_board = {
+                executor.submit(crawl_board, board, idx + 1): board
+                for idx, board in enumerate(run_tasks)
+            }
+            for future in concurrent.futures.as_completed(future_to_board):
+                board = future_to_board[future]
+                try:
+                    _b, cards, found_count, source_error = future.result()
+                    discovered_jobs.extend(cards)
+                    result_entry: dict[str, Any] = {
+                        "id": board.get("id", ""),
+                        "name": board.get("name", board.get("id", "")),
+                        "category": board.get("category", ""),
+                        "status": "failed" if source_error else "success",
+                        "found": found_count,
+                        "matched": len(cards),
+                        "error": source_error,
+                    }
+                    if run_shots["cloudinary"]:
+                        result_entry["cloudinary"] = run_shots["cloudinary"]
+                    elif run_shots["screenshot"]:
+                        result_entry["screenshot"] = run_shots["screenshot"]
+                    source_results.append(result_entry)
+                except Exception as e:  # noqa: BLE001
+                    record(run_id, f"⚠ Worker exception on {board.get('name')}: {e}", "warning",
+                           data=board_event(board, "failed", error=str(e)))
+                    source_results.append({
+                        "id": board.get("id", ""),
+                        "name": board.get("name", board.get("id", "")),
+                        "category": board.get("category", ""),
+                        "status": "failed",
+                        "found": 0,
+                        "matched": 0,
+                        "error": str(e),
+                    })
 
     # Limit and deduplicate
     seen_urls = set()
@@ -1338,10 +1402,58 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         if len(unique_jobs) >= limit:
             break
 
-    end_data: dict[str, Any] = {
+    sorted_results = sorted(source_results, key=lambda item: item["name"])
+    success_count = sum(1 for item in sorted_results if item["status"] == "success")
+    failed_count = sum(1 for item in sorted_results if item["status"] == "failed")
+    skipped_count = sum(1 for item in sorted_results if item["status"] == "skipped")
+    boards_crawled = success_count + failed_count
+
+    if failed_count > 0 and success_count == 0:
+        first_err = next(
+            (str(item["error"]) for item in sorted_results if item["status"] == "failed" and item.get("error")),
+            "All crawled boards failed",
+        )
+        end_data: dict[str, Any] = {
+            "type": "run",
+            "status": "failed",
+            "boards_crawled": boards_crawled,
+            "found": 0,
+            "matched": 0,
+            "error": first_err,
+        }
+        end_run(run_id, "failed", f"✕ Crawl failed across {boards_crawled} board(s): {first_err}", data=end_data)
+        return JSONResponse(
+            status_code=502,
+            content={
+                "run_id": run_id,
+                "status": "failed",
+                "error": first_err,
+                "detail": first_err,
+                "jobs": [],
+                "count": 0,
+                "concurrency": max_workers,
+                "boards_crawled": boards_crawled,
+                "source_results": sorted_results,
+            },
+        )
+
+    if failed_count > 0:
+        run_status = "partial"
+        end_msg = (
+            f"⚠ Parallel crawl completed with errors across {boards_crawled} board(s) "
+            f"({failed_count} failed) — found {len(unique_jobs)} job(s)"
+        )
+    elif skipped_count > 0 and success_count == 0:
+        run_status = "skipped"
+        end_msg = f"⏭ Skipped {skipped_count} board(s) requiring configuration"
+    else:
+        run_status = "success"
+        end_msg = f"🎉 Parallel crawl completed across {boards_crawled} boards — found {len(unique_jobs)} job(s)"
+
+    end_data = {
         "type": "run",
-        "status": "success",
-        "boards_crawled": len(tasks),
+        "status": run_status,
+        "boards_crawled": boards_crawled,
         "found": len(unique_jobs),
         "matched": len(unique_jobs),
     }
@@ -1349,16 +1461,15 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         end_data["cloudinary"] = run_shots["cloudinary"]
     elif run_shots["screenshot"]:
         end_data["screenshot"] = run_shots["screenshot"]
-    end_run(run_id, "success",
-            f"🎉 Parallel crawl completed across {len(tasks)} boards — found {len(unique_jobs)} job(s)",
-            data=end_data)
+    end_run(run_id, run_status, end_msg, data=end_data)
     return {
         "run_id": run_id,
+        "status": run_status,
         "jobs": unique_jobs,
         "count": len(unique_jobs),
         "concurrency": max_workers,
-        "boards_crawled": len(tasks),
-        "source_results": sorted(source_results, key=lambda item: item["name"]),
+        "boards_crawled": boards_crawled,
+        "source_results": sorted_results,
     }
 
 
@@ -1542,6 +1653,20 @@ def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         logs.append({"timestamp": ts(), "message": msg, "type": "info"})
         record(run_id, msg, "info")
 
+    def _apply_error(status_code: int, message: str) -> JSONResponse:
+        logs.append({"timestamp": ts(), "message": f"✕ {message}", "type": "error"})
+        end_run(run_id, "failed", f"✕ {message}")
+        return JSONResponse(
+            status_code=status_code,
+            content={
+                "status": "failed",
+                "error": message,
+                "detail": message,
+                "logs": logs,
+                "fields": [],
+            },
+        )
+
     try:
         from scrapling.fetchers import DynamicFetcher
 
@@ -1565,11 +1690,22 @@ def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         logs.append({"timestamp": ts(), "message": msg, "type": "info"})
         end_run(run_id, status, f"✅ Run complete — {status}")
         return {"status": status, "logs": logs, "fields": result}
+    except (ValueError, TypeError) as e:
+        return _apply_error(400, f"Invalid apply input: {e}")
+    except (ImportError, ModuleNotFoundError) as e:
+        return _apply_error(503, f"Browser automation unavailable: {e}")
+    except TimeoutError as e:
+        return _apply_error(504, f"Application page timed out: {e}")
     except RuntimeError as e:
-        msg = f"✕ Automation error: {e}"
-        logs.append({"timestamp": ts(), "message": msg, "type": "error"})
-        end_run(run_id, "failed", f"✕ Automation error: {e}")
-        return {"status": "failed", "logs": logs, "fields": []}
+        code = 422 if "no <form>" in str(e).lower() else 502
+        return _apply_error(code, f"Automation error: {e}")
+    except (OSError, httpx.HTTPError) as e:
+        return _apply_error(502, f"Browser navigation error: {e}")
+    except Exception as e:  # noqa: BLE001
+        if "timeout" in type(e).__name__.lower():
+            return _apply_error(504, f"Application page timed out: {e}")
+        log.exception("Unexpected error in /apply for %s", req.url)
+        return _apply_error(500, f"Unexpected automation error: {e}")
 
 
 @app.get("/activity")
@@ -2141,12 +2277,38 @@ async def crawl_ats_boards(req: AtsCrawlRequest, _auth: None = Depends(require_t
     record(run_id, f"⚡ Starting direct ATS ingestion across {len(req.boards)} board(s)...")
 
     all_jobs: list[dict[str, Any]] = []
+    source_results: list[dict[str, Any]] = []
     keyword_lower = (req.keyword or "").lower().strip()
 
     async with httpx.AsyncClient(timeout=12.0) as client:
         for board in req.boards:
+            label = board.company_name or board.token or board.provider
+            if not board.token.strip():
+                err_msg = "requires a company token"
+                record(run_id, f"⚠ {board.provider.title()} ({label}): {err_msg}", kind="warning")
+                source_results.append({
+                    "id": board.provider,
+                    "name": label,
+                    "category": "ats",
+                    "status": "failed",
+                    "found": 0,
+                    "matched": 0,
+                    "error": err_msg,
+                })
+                continue
             conn = get_connector(board.provider)
             if not conn:
+                err_msg = f"No connector found for provider '{board.provider}'"
+                record(run_id, f"⚠ {board.provider.title()} ({label}): {err_msg}", kind="warning")
+                source_results.append({
+                    "id": board.token,
+                    "name": label,
+                    "category": "ats",
+                    "status": "failed",
+                    "found": 0,
+                    "matched": 0,
+                    "error": err_msg,
+                })
                 continue
             try:
                 page = await conn.fetch_page(
@@ -2155,6 +2317,21 @@ async def crawl_ats_boards(req: AtsCrawlRequest, _auth: None = Depends(require_t
                     {"keyword": req.keyword},
                     client,
                 )
+                if page.status not in ("success", "not_modified"):
+                    err_msg = page.error_message or f"{board.provider} returned {page.status}"
+                    record(run_id, f"⚠ {board.provider.title()} ({label}): {err_msg}", kind="warning")
+                    source_results.append({
+                        "id": board.token,
+                        "name": label,
+                        "category": "ats",
+                        "status": "failed",
+                        "found": 0,
+                        "matched": 0,
+                        "error": err_msg,
+                    })
+                    continue
+
+                board_matched = 0
                 for item in page.items:
                     job_dict = {
                         "id": f"{board.provider}_{board.token}_{item.external_id}",
@@ -2174,15 +2351,62 @@ async def crawl_ats_boards(req: AtsCrawlRequest, _auth: None = Depends(require_t
                         if keyword_lower not in match_text:
                             continue
                     all_jobs.append(job_dict)
-                record(run_id, f"✓ {board.provider.title()} ({board.company_name or board.token}): fetched {len(page.items)} job(s)")
-            except Exception as e:
-                record(run_id, f"⚠ Error fetching {board.token}: {e}", kind="warning")
+                    board_matched += 1
+                record(run_id, f"✓ {board.provider.title()} ({label}): fetched {len(page.items)} job(s)")
+                source_results.append({
+                    "id": board.token,
+                    "name": label,
+                    "category": "ats",
+                    "status": "success",
+                    "found": len(page.items),
+                    "matched": board_matched,
+                    "error": None,
+                })
+            except Exception as e:  # noqa: BLE001
+                err_msg = str(e)
+                record(run_id, f"⚠ Error fetching {board.token}: {err_msg}", kind="warning")
+                source_results.append({
+                    "id": board.token,
+                    "name": label,
+                    "category": "ats",
+                    "status": "failed",
+                    "found": 0,
+                    "matched": 0,
+                    "error": err_msg,
+                })
 
     if req.limit and len(all_jobs) > req.limit:
         all_jobs = all_jobs[: req.limit]
 
-    end_run(run_id, "success", f"✅ Ingested {len(all_jobs)} structured ATS job(s)")
-    return {"ok": True, "count": len(all_jobs), "jobs": all_jobs, "runId": run_id}
+    success_count = sum(1 for item in source_results if item["status"] == "success")
+    failed_count = sum(1 for item in source_results if item["status"] == "failed")
+    if req.boards and failed_count > 0 and success_count == 0:
+        first_err = next((str(item["error"]) for item in source_results if item.get("error")), "All ATS boards failed")
+        end_run(run_id, "failed", f"✕ ATS crawl failed across {len(req.boards)} board(s): {first_err}")
+        return JSONResponse(
+            status_code=502,
+            content={
+                "ok": False,
+                "status": "failed",
+                "error": first_err,
+                "detail": first_err,
+                "count": 0,
+                "jobs": [],
+                "runId": run_id,
+                "source_results": source_results,
+            },
+        )
+
+    run_status = "partial" if failed_count > 0 else "success"
+    end_run(run_id, run_status, f"✅ Ingested {len(all_jobs)} structured ATS job(s)")
+    return {
+        "ok": True,
+        "status": run_status,
+        "count": len(all_jobs),
+        "jobs": all_jobs,
+        "runId": run_id,
+        "source_results": source_results,
+    }
 
 
 @app.post("/ats/discover")
@@ -2190,23 +2414,74 @@ async def discover_ats_board(req: AtsDiscoverRequest, _auth: None = Depends(requ
     """Detect ATS provider and company board token from career URL or name."""
     provider, token = detect_ats_provider(req.query)
     conn = get_connector(provider)
+    if not conn:
+        err_msg = f"No connector available for provider '{provider}'"
+        return JSONResponse(
+            status_code=404,
+            content={
+                "ok": False,
+                "provider": provider,
+                "boardToken": token,
+                "error": err_msg,
+                "detail": err_msg,
+            },
+        )
+
     sample_jobs: list[dict[str, Any]] = []
-    if conn:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            try:
-                page = await conn.fetch_page({"id": token, "token": token, "connector": provider}, {}, None, client)
-                for item in page.items:
-                    sample_jobs.append({
-                        "id": f"{provider}_{token}_{item.external_id}",
-                        "title": item.title,
-                        "company": item.company,
-                        "location": item.location,
-                        "url": item.url,
-                        "jobDescription": item.description,
-                        "tags": item.tags,
-                    })
-            except Exception as e:
-                log.warning("Discovery fetch failed: %s", e)
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        try:
+            page = await conn.fetch_page({"id": token, "token": token, "connector": provider}, {}, None, client)
+        except ValueError as e:
+            err_msg = str(e)
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "ok": False,
+                    "provider": provider,
+                    "boardToken": token,
+                    "error": err_msg,
+                    "detail": err_msg,
+                },
+            )
+        except Exception as e:  # noqa: BLE001
+            log.warning("Discovery fetch failed: %s", e)
+            err_msg = f"Discovery fetch failed: {e}"
+            return JSONResponse(
+                status_code=502,
+                content={
+                    "ok": False,
+                    "provider": provider,
+                    "boardToken": token,
+                    "error": err_msg,
+                    "detail": err_msg,
+                },
+            )
+
+    if page.status not in ("success", "not_modified"):
+        err_msg = page.error_message or f"{provider} returned {page.status}"
+        status_code = 400 if page.status in ("not_configured", "manual_only") else 502
+        return JSONResponse(
+            status_code=status_code,
+            content={
+                "ok": False,
+                "provider": provider,
+                "boardToken": token,
+                "status": page.status,
+                "error": err_msg,
+                "detail": err_msg,
+            },
+        )
+
+    for item in page.items:
+        sample_jobs.append({
+            "id": f"{provider}_{token}_{item.external_id}",
+            "title": item.title,
+            "company": item.company,
+            "location": item.location,
+            "url": item.url,
+            "jobDescription": item.description,
+            "tags": item.tags,
+        })
 
     return {
         "ok": True,

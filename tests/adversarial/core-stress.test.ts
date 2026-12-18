@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   getDb,
   migrate,
@@ -932,6 +932,14 @@ Another paragraph with *mixed *emphasis* tokens*.
    * 5. Crawling & Extraction Resilience
    * ========================================================================= */
   describe("5. Crawling & Extraction Resilience", () => {
+    beforeEach(() => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     it("handles sidecar network timeout and offline states gracefully without crashing", async () => {
       const crawlReq = createJsonRequest("http://localhost:3000/api/crawl", "POST", {
         category: "software",

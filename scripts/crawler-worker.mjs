@@ -117,6 +117,7 @@ export async function runOnce() {
         limit: LIMIT,
         concurrency: CONCURRENCY,
         saveSearchId: search.id,
+        wait: true,
       }),
     });
   } catch (err) {

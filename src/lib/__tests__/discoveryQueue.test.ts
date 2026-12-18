@@ -282,7 +282,7 @@ describe("POST /api/crawl — queue-first ingest", () => {
       new NextRequest("http://localhost/api/crawl", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ category: "all", keyword: "engineer", limit: 20 }),
+        body: JSON.stringify({ category: "all", keyword: "engineer", limit: 20, wait: true }),
       })
     );
     expect(res.status).toBe(200);
@@ -297,7 +297,7 @@ describe("POST /api/crawl — queue-first ingest", () => {
   });
 
   it("re-crawling the same batch stays idempotent", async () => {
-    const body = { category: "all", keyword: "engineer", limit: 20 };
+    const body = { category: "all", keyword: "engineer", limit: 20, wait: true };
     const mk = () =>
       new NextRequest("http://localhost/api/crawl", {
         method: "POST",

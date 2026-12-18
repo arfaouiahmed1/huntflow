@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { POST as POST_CRAWL } from "@/app/api/crawl/route";
 import { POST as POST_COLLECTION } from "@/app/api/data/[collection]/route";
 import { GET as GET_STATS } from "@/app/api/data/stats/route";
@@ -29,12 +29,18 @@ describe("Tier 3: Combinatorial Workflows — Crawl -> Track -> Fit -> Resume ->
   });
 
   it("1. Step 1: Crawl Discovery & Opportunity Ingestion with screenshot proof", async () => {
-    const crawlReq = createJsonRequest("http://localhost/api/crawl", "POST", {
-      category: "frontend",
-      keyword: "React",
-      limit: 5,
-    });
-    const crawlRes = await POST_CRAWL(crawlReq);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    let crawlRes: Response;
+    try {
+      const crawlReq = createJsonRequest("http://localhost/api/crawl", "POST", {
+        category: "frontend",
+        keyword: "React",
+        limit: 5,
+      });
+      crawlRes = await POST_CRAWL(crawlReq);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(crawlRes.status).toBe(200);
 
     const discoveredJob: JobApplication = {

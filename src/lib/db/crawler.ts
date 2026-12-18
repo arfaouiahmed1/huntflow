@@ -151,27 +151,53 @@ export const crawlerSourceStateRepo = {
 };
 
 export const crawlerRunsRepo = {
-  create(run: { id: string; channel: string; query?: string; status?: string }): void {
+  create(run: { id: string; channel: string; query?: string; status?: string; meta?: Record<string, unknown> }): void {
     const now = new Date().toISOString();
+    const queryPayload =
+      run.query || run.meta
+        ? JSON.stringify({ ...(run.query ? { query: run.query } : {}), ...(run.meta ?? {}) })
+        : null;
     getDb().prepare(`
       INSERT INTO crawler_runs (id, channel, query_json, status, started_at)
       VALUES (?, ?, ?, ?, ?)
-    `).run(run.id, run.channel, run.query ? JSON.stringify({ query: run.query }) : null, run.status ?? "running", now);
+    `).run(run.id, run.channel, queryPayload, run.status ?? "running", now);
+  },
+  getMeta(id: string): Record<string, unknown> | null {
+    const row = getDb().prepare("SELECT query_json FROM crawler_runs WHERE id = ?").get(id) as Record<string, unknown> | undefined;
+    if (!row || typeof row.query_json !== "string" || !row.query_json) return null;
+    try {
+      const parsed: unknown = JSON.parse(row.query_json);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  },
+  claimForIngest(id: string): boolean {
+    const result = getDb()
+      .prepare("UPDATE crawler_runs SET status = 'ingesting' WHERE id = ? AND status IN ('pending', 'running')")
+      .run(id);
+    return Number(result.changes ?? 0) === 1;
   },
   update(
     id: string,
     patch: {
-      status?: "pending" | "running" | "completed" | "partial" | "failed";
+      status?: "pending" | "running" | "ingesting" | "completed" | "partial" | "skipped" | "failed";
       finishedAt?: string;
       fetchedCount?: number;
       acceptedCount?: number;
       duplicateCount?: number;
       errors?: Array<{ sourceId: string; error: string; recoverable: boolean }>;
+      meta?: Record<string, unknown>;
     }
   ): void {
     const existing = this.get(id);
     if (!existing) return;
-    const finishedAt = patch.finishedAt ?? (patch.status && ["completed", "partial", "failed"].includes(patch.status) ? new Date().toISOString() : existing.finishedAt ?? null);
+    const finishedAt =
+      patch.finishedAt ??
+      (patch.status && ["completed", "partial", "skipped", "failed"].includes(patch.status)
+        ? new Date().toISOString()
+        : existing.finishedAt ?? null);
+    const mergedMeta = patch.meta ? JSON.stringify({ ...(this.getMeta(id) ?? {}), ...patch.meta }) : null;
     getDb().prepare(`
       UPDATE crawler_runs
       SET status = COALESCE(?, status),
@@ -179,7 +205,8 @@ export const crawlerRunsRepo = {
           fetched_count = COALESCE(?, fetched_count),
           accepted_count = COALESCE(?, accepted_count),
           duplicate_count = COALESCE(?, duplicate_count),
-          error_json = COALESCE(?, error_json)
+          error_json = COALESCE(?, error_json),
+          query_json = COALESCE(?, query_json)
       WHERE id = ?
     `).run(
       patch.status ?? null,
@@ -188,6 +215,7 @@ export const crawlerRunsRepo = {
       patch.acceptedCount ?? null,
       patch.duplicateCount ?? null,
       patch.errors ? JSON.stringify(patch.errors) : null,
+      mergedMeta,
       id
     );
   },

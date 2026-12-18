@@ -16,7 +16,7 @@ The web image contains the Next.js standalone server and LaTeX packages needed b
 ```bash
 git clone https://github.com/arfaouiahmed1/huntflow.git
 cd huntflow
-cp .env.docker.example .env   # set HUNTFLOW_AGENT_TOKEN + any LLM keys you use
+cp .env.example .env   # set HUNTFLOW_AGENT_TOKEN + any LLM keys you use
 docker compose up --build
 ```
 
@@ -95,7 +95,7 @@ The agent port is also bound to loopback. Agent screenshots remain in the named 
 
 ## Environment variables
 
-Copy `.env.docker.example` and set only the providers in use. Do not commit `.env`.
+Copy `.env.example` and set only the providers in use. Do not commit `.env`.
 
 - `HUNTFLOW_AGENT_TOKEN` authenticates web-to-agent requests.
 - `HUNTFLOW_CRAWL_CONCURRENCY` limits optional agent concurrency.

@@ -35,7 +35,7 @@ Single test: `npx vitest run src/lib/__tests__/vaultBm25.test.ts` or `npx vitest
 
 CI order (`.github/workflows/ci.yml`): `secret-scan` (no `.env` tracked) → `lint` → `typecheck` → `test` → `build` (needs quality). Node 22.
 
-Docker: `cp .env.docker.example .env && docker compose up --build` (web `127.0.0.1:3000`, data in `huntflow-data` volume). Sidecar opt-in: `docker compose --profile agent up --build` (`127.0.0.1:8001`). Bindings are loopback-only — don't expose publicly.
+Docker: `cp .env.example .env && docker compose up --build` (web `127.0.0.1:3000`, data in `huntflow-data` volume). Sidecar opt-in: `docker compose --profile agent up --build` (`127.0.0.1:8001`). Bindings are loopback-only — don't expose publicly.
 
 Sidecar setup (once): `cd scrapling-agent && uv sync && uv run scrapling install`
 
@@ -66,7 +66,7 @@ Path alias `@/*` → `src/*` (see `tsconfig.json`). `eslint.config.mjs` ignores 
 
 ## Env & Secrets
 
-Copy `.env.docker.example` → `.env`. Required only if used: `HUNTFLOW_AGENT_TOKEN`, LLM keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.), optional `CLOUDINARY_*` for agent screenshots. Never commit `.env` — CI `secret-scan` fails the build if any `.env` is tracked. Local DB path override: `HUNTFLOW_DATA_DIR` / `HUNTFLOW_DB_PATH`.
+Copy `.env.example` → `.env`. Required only if used: `HUNTFLOW_AGENT_TOKEN`, LLM keys (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.), optional `CLOUDINARY_*` for agent screenshots. Never commit `.env` — CI `secret-scan` fails the build if any `.env` is tracked. Local DB path override: `HUNTFLOW_DATA_DIR` / `HUNTFLOW_DB_PATH`.
 
 ## Conventions & Gotchas
 

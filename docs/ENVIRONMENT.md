@@ -18,6 +18,7 @@ npm run doctor
 ### Core Storage & Database
 - `HUNTFLOW_DATA_DIR`: Directory where SQLite files and evidence chunks are stored (default: `data`).
 - `HUNTFLOW_DB_PATH`: Specific path override for the SQLite database (default: `data/huntflow.db`).
+- `HUNTFLOW_SEED_FILE`: Optional JSON file of jobs loaded once into an empty database (default: `seed-jobs.json` in the data directory; kept out of git).
 
 ### Python Sidecar & Crawler
 - `SCRAPLING_AGENT_URL`: URL where the Python FastAPI sidecar runs (default: `http://127.0.0.1:8001`).

@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { routeError } from "@/lib/errors";
 import { resolveChain, callLLM, loadChainFromDb } from "@/lib/llm/router";
-import { toLLMProvider, getProvider } from "@/lib/llm/providers";
+import { toLLMProvider, getProvider, isCliProviderId } from "@/lib/llm/providers";
+import { probeCli } from "@/lib/llm/cliProbe";
 import { isMasked } from "@/lib/masking";
 
 export async function POST(req: NextRequest) {
@@ -16,10 +17,52 @@ export async function POST(req: NextRequest) {
     const requestedId = body.providerId || (body.provider && (body.provider.id || body.provider.providerId)) || "";
 
     if (requestedId) {
+      const stored = loadChainFromDb();
+      const matchedStored = stored?.find((p) => p.id === requestedId);
+      const canonicalId = body.provider?.providerId || matchedStored?.providerId || requestedId;
+      const isCliTarget =
+        body.provider?.kind === "cli" ||
+        matchedStored?.kind === "cli" ||
+        isCliProviderId(canonicalId);
+
+      if (isCliTarget) {
+        if (!isCliProviderId(canonicalId)) {
+          return Response.json({ ok: false, error: "Unsupported CLI provider." }, { status: 400 });
+        }
+        const started = Date.now();
+        const probe = await probeCli(canonicalId);
+        if (!probe.installed) {
+          return Response.json(
+            { ok: false, error: `${canonicalId} CLI is not installed.`, code: "CLI_NOT_INSTALLED", probe },
+            { status: 400 },
+          );
+        }
+        if (probe.loggedIn === false) {
+          return Response.json(
+            { ok: false, error: `${canonicalId} CLI is not logged in.`, code: "CLI_NOT_LOGGED_IN", probe },
+            { status: 400 },
+          );
+        }
+        return Response.json({
+          ok: true,
+          providerId: requestedId,
+          model: body.model || body.provider?.model || matchedStored?.model || "",
+          latencyMs: Date.now() - started,
+          attempts: 0,
+          label: matchedStored?.label ?? getProvider(canonicalId).label,
+          version: probe.version,
+          loggedIn: probe.loggedIn,
+          reply: probe.version
+            ? probe.loggedIn === null
+              ? `${probe.version} (login not checked)`
+              : probe.version
+            : "installed",
+        });
+      }
+
       let apiKey = body.provider?.apiKey ?? "";
       if (isMasked(apiKey)) {
-        const stored = loadChainFromDb();
-        apiKey = stored?.find((p) => p.id === requestedId)?.apiKey ?? "";
+        apiKey = matchedStored?.apiKey ?? "";
       }
       const target = apiKey
         ? toLLMProvider({

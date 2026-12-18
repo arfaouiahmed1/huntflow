@@ -6,6 +6,8 @@ import { PRINCIPLES_BLOCK } from "@/lib/prompts/principles";
 import { LLMSettings } from "@/lib/llm/providers";
 import { callLLM, resolveChain } from "@/lib/llm/router";
 import { executeApply } from "@/lib/agents/executeApply";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export interface ApplyAgentInput {
   job: {
@@ -122,6 +124,9 @@ async function prepare(state: typeof ApplyState.State) {
   const terms = extractJdTerms(state.job.jobDescription, state.profile.skills);
   const gaps = terms.filter((t) => !t.inResume).slice(0, 4).map((t) => t.term);
   const gapsStr = gaps.length ? ` Highlight adjacent experience to bridge these missing requirements: ${gaps.join(", ")}.` : "";
+  const safeSharedContext = state.sharedContext
+    ? wrapUntrustedData("shared_context", sanitizeJobDescription(state.sharedContext.slice(0, 1600)).cleanText)
+    : "";
 
   const chain = resolveChain(state.llmSettings);
   if (chain.some((p) => p.apiKey)) {
@@ -132,10 +137,12 @@ async function prepare(state: typeof ApplyState.State) {
 
 ${PRINCIPLES_BLOCK}
 
+${UNTRUSTED_DATA_INSTRUCTION}
+
 Pitch constraints: keep it grounded in the user's actual skills and accomplishments — never invent facts, skills, or metrics. Write like a real professional in a conversation, not a marketing template: vary sentence rhythm, avoid clichés such as "I am excited about the opportunity" or "aligns perfectly", and never use em dashes. No markdown, no fluff, no sycophantic language.`,
           user: `Role: ${state.job.title} at ${state.job.company}.\nCandidate: ${state.profile.name}, ${state.profile.targetTitle}. Skills: ${state.profile.skills.slice(0, 6).join(", ")}.${gapsStr}\n${
-            state.sharedContext
-              ? `Search context the user's agents remember:\n${state.sharedContext.slice(0, 1600)}\n`
+            safeSharedContext
+              ? `Search context the user's agents remember:\n${safeSharedContext}\n`
               : ""
           }Write a 3-sentence pitch that lands without being sycophantic.`,
           agent: "pitch",
@@ -200,8 +207,12 @@ export async function runApplyAgent(input: ApplyAgentInput) {
     .addEdge("verify", END)
     .compile();
 
+  const sanitizedJob = {
+    ...input.job,
+    jobDescription: sanitizeJobDescription(input.job.jobDescription ?? "").cleanText,
+  };
   const initialState = {
-    job: input.job,
+    job: sanitizedJob,
     profile: input.profile,
     documents: input.documents ?? {},
     submit: input.submit,

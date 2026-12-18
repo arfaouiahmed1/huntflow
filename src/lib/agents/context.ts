@@ -11,6 +11,8 @@ import { truncateToTokens, estimateTokens } from "@/lib/llm/tokens";
 import { localEmbed } from "@/lib/vault/embeddings";
 import { searchVault } from "@/lib/vault";
 import { todayDateOnly } from "@/lib/dateOnly";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export interface SharedContextInput {
   profile: UserProfile;
@@ -99,7 +101,7 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
   parts.push(`## PIPELINE STATUS`);
   parts.push(`Total tracked: ${jobs.length} · By status: ${counts || "none"} · Open: ${open.length}`);
   parts.push(`Pending follow-ups overdue: ${pendingFollowUps.length} · Upcoming interviews: ${upcomingInterviews.length}`);
-  if (activeEmails.trim()) parts.push(`Recent email activity:\n${activeEmails}`);
+  if (activeEmails.trim()) parts.push(`Recent email activity:\n${wrapUntrustedData("email", activeEmails)}`);
   if (recentNotes.trim()) parts.push(`Most recently touched jobs:\n${recentNotes}`);
   const upcomingReminders = reminders
     .filter((r) => !r.done && r.dueAt >= todayDateOnly())
@@ -151,18 +153,18 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
 
   if (effectiveVaultHits && effectiveVaultHits.length) {
     parts.push(`## VAULT EVIDENCE`);
-    parts.push(
-      effectiveVaultHits
-        .slice(0, 3)
-        .map((h) => {
-          const content = (h.content ?? (h as { text?: string }).text ?? "").slice(0, 400);
-          const docLabel = h.docName ? `${h.docName}#${h.chunkIndex ?? 0}` : (h.docId ?? "");
-          const modelSuffix = h.model ? ` ${h.model}` : "";
-          const suffix = docLabel ? ` [${docLabel}${modelSuffix}]` : "";
-          return `- ${content}${suffix}`;
-        })
-        .join("\n")
-    );
+    const vaultLines = effectiveVaultHits
+      .slice(0, 3)
+      .map((h) => {
+        const raw = (h.content ?? (h as { text?: string }).text ?? "").slice(0, 400);
+        const content = sanitizeJobDescription(raw).cleanText;
+        const docLabel = h.docName ? `${h.docName}#${h.chunkIndex ?? 0}` : (h.docId ?? "");
+        const modelSuffix = h.model ? ` ${h.model}` : "";
+        const suffix = docLabel ? ` [${docLabel}${modelSuffix}]` : "";
+        return `- ${content}${suffix}`;
+      })
+      .join("\n");
+    parts.push(wrapUntrustedData("vault", vaultLines));
   }
 
   parts.push(`## USAGE`);

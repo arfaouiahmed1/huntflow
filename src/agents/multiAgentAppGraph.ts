@@ -19,6 +19,19 @@ import { rememberUnique } from "@/lib/agents/memory";
 import { buildSharedContext } from "@/lib/agents/context";
 import { sanitizeJobDescription } from "@/lib/validation";
 import { evaluateAdaptiveRouting } from "@/lib/agents/routing";
+import { redactPiiPatterns, sanitizeProfileForLLM } from "@/lib/agents/piiSanitizer";
+
+export class ResumeApprovalError extends Error {
+  constructor(
+    message: string,
+    public readonly status: 400 | 404 | 409,
+  ) {
+    super(message);
+    this.name = "ResumeApprovalError";
+  }
+}
+
+const resumingThreads = new Set<string>();
 
 export interface MultiAgentInput {
   job: Partial<JobApplication> & { id: string; title: string; company: string; jobDescription: string; url?: string; location?: string };
@@ -51,6 +64,7 @@ function loadFreshProfile(fallback: UserProfile): UserProfile {
 export const MultiAgentState = Annotation.Root({
   job: Annotation<MultiAgentInput["job"]>,
   profile: Annotation<UserProfile>({ reducer: (_a, b) => b ?? _a, default: () => undefined as unknown as UserProfile }),
+  sanitizedProfile: Annotation<UserProfile | null>({ reducer: (_a, b) => b ?? _a, default: () => null }),
   sharedContext: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   targetRegion: Annotation<RegionCode>({ reducer: (_a, b) => b, default: () => "US" }),
   submit: Annotation<boolean>({ reducer: (_a, b) => b, default: () => false }),
@@ -87,6 +101,19 @@ export const MultiAgentState = Annotation.Root({
 });
 
 const ts = () => new Date().toLocaleTimeString("en-US", { hour12: false });
+
+function llmProfileFor(state: typeof MultiAgentState.State, freshProfile: UserProfile): UserProfile {
+  const { sanitizedProfile } = sanitizeProfileForLLM(freshProfile);
+  // Keep any extra summary redactions from piiSanitizerNode when the profile summary is unchanged.
+  if (
+    state.sanitizedProfile &&
+    typeof state.sanitizedProfile.summary === "string" &&
+    freshProfile.summary === state.profile?.summary
+  ) {
+    sanitizedProfile.summary = redactPiiPatterns(state.sanitizedProfile.summary).sanitized;
+  }
+  return sanitizedProfile;
+}
 
 /* ----------------------------- Graph Nodes ----------------------------- */
 
@@ -182,31 +209,26 @@ async function piiSanitizerNode(state: typeof MultiAgentState.State) {
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "🛡️ Agent #4 (VerificationSanitizer) auditing candidate profile for PII compliance...", type: "info" });
 
-  const p = freshProfile as unknown as Record<string, unknown>;
-  const sensitiveContent = [
-    freshProfile.summary,
-    freshProfile.phone,
-    p.address,
-    p.dateOfBirth,
-    p.nationality,
-    p.gender,
-    p.maritalStatus,
-    p.visaStatus,
-  ]
-    .filter((v): v is string => typeof v === "string" && Boolean(v))
-    .join(" | ");
-
-  const res = await executePiiSanitizerTool({ content: sensitiveContent });
+  // Strip/redact PII deterministically before invoking the sanitizer tool so
+  // raw phone/email/address/DOB/demographics never reach an LLM prompt.
+  const { sanitizedProfile, redactedFields, hasRedactions: profileHasRedactions } = sanitizeProfileForLLM(freshProfile);
+  const res = await executePiiSanitizerTool({ content: sanitizedProfile.summary });
   const { llmUsed, llmReasoning, llmFindings, meta } = res;
 
+  if (typeof res.sanitizedContent === "string" && res.sanitizedContent.trim()) {
+    sanitizedProfile.summary = redactPiiPatterns(res.sanitizedContent).sanitized;
+  }
+
+  if (redactedFields.length > 0) {
+    logs.push({
+      timestamp: ts(),
+      message: `🛡️ Stripped ${redactedFields.length} PII field(s) from LLM-bound profile: ${redactedFields.join(", ")}`,
+      type: "info",
+    });
+  }
+
   if (llmUsed && llmReasoning) {
-    const safeReasoning = String(llmReasoning)
-      .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED-SSN]")
-      .replace(
-        /\b((?:19|20)\d{2}[-/.](?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-/.](?:0[1-9]|1[0-2])[-/.](?:19|20)\d{2}|(?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])[-/.](?:19|20)\d{2})\b/g,
-        "[REDACTED-DOB]"
-      )
-      .slice(0, 200);
+    const safeReasoning = redactPiiPatterns(String(llmReasoning)).sanitized.slice(0, 200);
     logs.push({ timestamp: ts(), message: `🧠 LLM PII reasoning: ${safeReasoning}`, type: "reasoning" });
     if (llmFindings && llmFindings.length) {
       logs.push({ timestamp: ts(), message: `🔍 LLM PII findings: ${llmFindings.join(", ")}`, type: "info" });
@@ -229,7 +251,7 @@ async function piiSanitizerNode(state: typeof MultiAgentState.State) {
     });
   }
 
-  if (res.hasRedactions) {
+  if (profileHasRedactions || res.hasRedactions) {
     logs.push({
       timestamp: ts(),
       message:
@@ -238,11 +260,12 @@ async function piiSanitizerNode(state: typeof MultiAgentState.State) {
     });
   }
 
-  return { profile: freshProfile, logs };
+  return { profile: freshProfile, sanitizedProfile, logs };
 }
 
 async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
+  const llmProfile = llmProfileFor(state, freshProfile);
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "📄 Agent #5 (ResumeCVTailor) tailoring resume — JD + vault + culture + region template...", type: "info" });
   const res = (await executeResumeCVTailorTool({
@@ -250,7 +273,7 @@ async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
     company: state.job.company,
     jobDescription: state.job.jobDescription,
     region: state.targetRegion,
-    userSkills: freshProfile.skills || [],
+    userSkills: llmProfile.skills || [],
   })) as Awaited<ReturnType<typeof executeResumeCVTailorTool>> & {
     llmUsed?: boolean;
     llmReasoning?: string | null;
@@ -294,6 +317,7 @@ async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
 
 async function letterTailorNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
+  const llmProfile = llmProfileFor(state, freshProfile);
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "✉️ Agent #6 (LetterTailor) formatting motivational / cover letter etiquette...", type: "info" });
   logs.push({ timestamp: ts(), message: `🔍 LetterTailor researching company ${state.job.company} + regional etiquette ${state.targetRegion} via sidecar /scrape...`, type: "info" });
@@ -327,16 +351,16 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
   }
 
   // Guardrail: ensure pitch stays grounded — prefer matchingSkills, fallback to verified profile skills before generic filler
-  const profileSkills = (freshProfile?.skills || []).slice(0, 3).join(", ");
+  const profileSkills = (llmProfile?.skills || []).slice(0, 3).join(", ");
   const topSkills = state.matchingSkills.length ? state.matchingSkills.slice(0, 3).join(", ") : profileSkills;
-  const summary = freshProfile?.summary?.slice(0, 180) || "";
-  const groundedSkillClause = topSkills ? `maps directly to my experience with ${topSkills}` : `aligns with my background as ${freshProfile?.targetTitle || state.job.title}`;
+  const summary = llmProfile?.summary?.slice(0, 180) || "";
+  const groundedSkillClause = topSkills ? `maps directly to my experience with ${topSkills}` : `aligns with my background as ${llmProfile?.targetTitle || state.job.title}`;
   const pitch = topSkills
     ? `${res.salutation} The ${state.job.title} role at ${state.job.company} ${groundedSkillClause}. ${
         summary ? summary.trim() + " " : ""
       }I would welcome the chance to talk through how I can help. ${res.closing}`
     : `${res.salutation} ${
-        summary || `As a ${freshProfile?.targetTitle || state.job.title} professional,`
+        summary || `As a ${llmProfile?.targetTitle || state.job.title} professional,`
       } I would welcome the chance to discuss the ${state.job.title} role at ${state.job.company}. ${res.closing}`;
 
   logs.push({ timestamp: ts(), message: `✉️ Cover letter drafted using ${res.letterKind} convention (${state.targetRegion}) — kind=cover_letter contract preserved.`, type: "info" });
@@ -464,17 +488,22 @@ async function outreachEmailNode(state: typeof MultiAgentState.State) {
 
 async function atsAuditNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
+  const llmProfile = llmProfileFor(state, freshProfile);
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "📊 Agent #10 (ATSAudit) running deterministic ATS parsing rules...", type: "info" });
-  const experienceText = (freshProfile.experience ?? [])
-    .map((e) => `${e.role} @ ${e.company} (${e.duration})${e.bulletPoints?.length ? "\n" + e.bulletPoints.join("\n") : ""}`)
-    .join("\n");
-  const educationText = (freshProfile.education ?? [])
-    .map((e) => `${e.degree}, ${e.school}${e.year ? ` (${e.year})` : ""}`)
-    .join("\n");
-  const sampleResume = [freshProfile.summary, experienceText, educationText].filter(Boolean).join("\n");
+  const formatResume = (profile: UserProfile) => {
+    const exp = (profile.experience ?? [])
+      .map((e) => `${e.role} @ ${e.company} (${e.duration})${e.bulletPoints?.length ? "\n" + e.bulletPoints.join("\n") : ""}`)
+      .join("\n");
+    const edu = (profile.education ?? [])
+      .map((e) => `${e.degree}, ${e.school}${e.year ? ` (${e.year})` : ""}`)
+      .join("\n");
+    return [profile.summary, exp, edu].filter(Boolean).join("\n");
+  };
+  const sampleResume = formatResume(freshProfile);
+  const sanitizedResume = formatResume(llmProfile);
   const res = await executeAtsAuditTool({
-    resumeText: sampleResume,
+    resumeText: sanitizedResume,
     jobDescription: state.job.jobDescription,
     atsType: state.atsType,
   });
@@ -776,55 +805,113 @@ export async function streamMultiAgentApp(
  */
 export async function resumeMultiAgentApp(
   threadId: string,
-  resumeData: { approved?: boolean; submit?: boolean; editedPitch?: string }
+  resumeData: { jobId?: string; approved?: boolean; submit?: boolean; editedPitch?: string }
 ) {
-  const fallbackProfile = (() => {
-    try {
-      const raw = settingsRepo.get("profile");
-      if (raw) return JSON.parse(raw) as UserProfile;
-    } catch {}
-    return null;
-  })();
-  let rebuiltContext = "";
-  if (fallbackProfile) {
-    try {
-      const ctx = await buildSharedContext({
-        profile: fallbackProfile,
-        jobs: jobsRepo.list(),
-        emails: emailsRepo.list(),
-        interviews: interviewsRepo.list(),
-        reminders: remindersRepo.list(),
-        maxTokens: 4000,
-      });
-      rebuiltContext = ctx.context;
-      rememberUnique("fact", `resumeMultiAgentApp rebuilt sharedContext for ${threadId} with fresh profile ${fallbackProfile.name} (${ctx.tokens} tokens)`, { source: "hitl-resume", importance: 1 });
-    } catch {}
+  const trimmedThreadId = typeof threadId === "string" ? threadId.trim() : "";
+  if (!trimmedThreadId) {
+    throw new ResumeApprovalError("Missing required parameter: threadId", 400);
   }
-  const checkpointer = new SqliteCheckpointSaver();
-  const app = createMultiAgentAppGraph(checkpointer);
-  const finalState = await app.invoke(new Command({ resume: resumeData }), { configurable: { thread_id: threadId }, recursionLimit: 100 });
-  const tailoredPitch = resumeData.editedPitch || finalState.tailoredPitch;
-  const mergedSharedContext = (finalState.sharedContext as string) || rebuiltContext;
-  const mergedLogs: AutoApplyLog[] = (finalState.logs as AutoApplyLog[]) ?? [];
-  const region = (finalState.targetRegion as string) || "US";
-  recordRun({
-    threadId,
-    jobId: finalState.job?.id,
-    agentName: "MasterMultiAgentOrchestrator",
-    region,
-    reasoning: `Resumed after human review (approved: ${resumeData.approved === true}, submit: ${resumeData.submit === true}). Target Region: ${region}. Match Score: ${finalState.atsScore}%.`,
-    state: finalState,
-  });
-  return {
-    threadId,
-    status: finalState.autoApplyStatus,
-    atsScore: finalState.atsScore,
-    tailoredPitch,
-    fields: finalState.fields,
-    logs: mergedLogs,
-    sharedContext: mergedSharedContext,
-    profile: finalState.profile ?? fallbackProfile,
-  };
+  const approved = resumeData.approved === true;
+  const submit = resumeData.submit === true;
+  if (submit && !approved) {
+    throw new ResumeApprovalError("submit: true requires approved: true.", 400);
+  }
+  if (resumingThreads.has(trimmedThreadId)) {
+    throw new ResumeApprovalError("Thread resume is already in progress.", 409);
+  }
+
+  resumingThreads.add(trimmedThreadId);
+  try {
+    const checkpointer = new SqliteCheckpointSaver();
+    const app = createMultiAgentAppGraph(checkpointer);
+    const tuple = await checkpointer.getTuple({ configurable: { thread_id: trimmedThreadId } });
+    if (!tuple) {
+      throw new ResumeApprovalError("Thread not found.", 404);
+    }
+
+    const snapshot = await app.getState({ configurable: { thread_id: trimmedThreadId } });
+    const awaitingApproval =
+      snapshot.next.includes("autoApplyExecution") &&
+      snapshot.tasks.some(
+        (task) =>
+          task.name === "autoApplyExecution" &&
+          Array.isArray(task.interrupts) &&
+          task.interrupts.length > 0,
+      );
+    if (!awaitingApproval) {
+      throw new ResumeApprovalError("Thread is not awaiting human approval.", 409);
+    }
+
+    const snapshotJobId =
+      snapshot.values &&
+      typeof snapshot.values === "object" &&
+      snapshot.values.job &&
+      typeof snapshot.values.job.id === "string"
+        ? snapshot.values.job.id
+        : undefined;
+    const historyJobId = agentRunHistoryRepo.listByThread(trimmedThreadId).find((entry) => entry.jobId)?.jobId;
+    const threadJobId = snapshotJobId ?? historyJobId;
+    if (resumeData.jobId !== undefined && (!threadJobId || threadJobId !== resumeData.jobId)) {
+      throw new ResumeApprovalError("jobId does not match the job this thread was started for.", 409);
+    }
+
+    const fallbackProfile = (() => {
+      try {
+        const raw = settingsRepo.get("profile");
+        if (raw) return JSON.parse(raw) as UserProfile;
+      } catch {}
+      return null;
+    })();
+    let rebuiltContext = "";
+    if (fallbackProfile) {
+      try {
+        const ctx = await buildSharedContext({
+          profile: fallbackProfile,
+          jobs: jobsRepo.list(),
+          emails: emailsRepo.list(),
+          interviews: interviewsRepo.list(),
+          reminders: remindersRepo.list(),
+          maxTokens: 4000,
+        });
+        rebuiltContext = ctx.context;
+        rememberUnique("fact", `resumeMultiAgentApp rebuilt sharedContext for ${trimmedThreadId} with fresh profile ${fallbackProfile.name} (${ctx.tokens} tokens)`, { source: "hitl-resume", importance: 1 });
+      } catch {}
+    }
+
+    const effectiveDecision = {
+      approved,
+      submit: approved && submit,
+      editedPitch: approved ? resumeData.editedPitch : undefined,
+    };
+    const finalState = await app.invoke(new Command({ resume: effectiveDecision }), { configurable: { thread_id: trimmedThreadId }, recursionLimit: 100 });
+    const tailoredPitch = approved
+      ? (resumeData.editedPitch ?? finalState.tailoredPitch)
+      : finalState.tailoredPitch;
+    const mergedSharedContext = (finalState.sharedContext as string) || rebuiltContext;
+    const mergedLogs: AutoApplyLog[] = (finalState.logs as AutoApplyLog[]) ?? [];
+    const region = (finalState.targetRegion as string) || "US";
+    recordRun({
+      threadId: trimmedThreadId,
+      jobId: threadJobId ?? finalState.job?.id,
+      agentName: "MasterMultiAgentOrchestrator",
+      region,
+      reasoning: `Resumed after human review (approved: ${effectiveDecision.approved}, submit: ${effectiveDecision.submit}). Target Region: ${region}. Match Score: ${finalState.atsScore}%.`,
+      state: finalState,
+    });
+    return {
+      threadId: trimmedThreadId,
+      jobId: threadJobId ?? finalState.job?.id,
+      status: finalState.autoApplyStatus,
+      atsScore: finalState.atsScore,
+      tailoredPitch,
+      fields: finalState.fields,
+      logs: mergedLogs,
+      sharedContext: mergedSharedContext,
+      profile: finalState.profile ?? fallbackProfile,
+    };
+  } finally {
+    resumingThreads.delete(trimmedThreadId);
+  }
 }
 
 export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: string }) {
@@ -891,10 +978,12 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
   const checkpointer = new SqliteCheckpointSaver();
   const app = workflow.compile({ checkpointer });
   const threadId = input.threadId || `thread_partial_${Date.now()}`;
+  const sanitized = sanitizeJobDescription(input.job.jobDescription ?? "");
+  const sanitizedJob = { ...input.job, jobDescription: sanitized.cleanText };
 
   const finalState = await app.invoke(
     {
-      job: input.job,
+      job: sanitizedJob,
       profile: input.profile,
       targetRegion: input.targetRegion || "US",
       submit: input.submit ?? false,

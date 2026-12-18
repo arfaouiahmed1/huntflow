@@ -9,6 +9,13 @@ import { searchVault } from "@/lib/vault";
 import { jobsRepo, emailsRepo, interviewsRepo, remindersRepo, settingsRepo, contactsRepo } from "@/lib/db";
 import { ORCHESTRATOR_TOOLS_PROMPT } from "@/lib/prompts/orchestratorPrompts";
 import { executeCompanyIntelTool, executeSalaryIntelTool } from "@/lib/agents/tools/multiAgentTools";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
+import {
+  EMAIL_ADDRESS_RE,
+  PendingEmailDraft,
+  createPendingEmailDraft,
+} from "@/lib/agents/pendingEmailDrafts";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -26,6 +33,7 @@ export interface AssistantResult {
   steps: AssistantStep[];
   usedTools: string[];
   llm: boolean;
+  pendingEmailDrafts?: PendingEmailDraft[];
 }
 
 /**
@@ -62,6 +70,10 @@ const AssistantState = Annotation.Root({
   iteration: Annotation<number>({ reducer: (_a, b) => b, default: () => 0 }),
   pendingTool: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   pendingArgs: Annotation<Record<string, string>>({ reducer: (_a, b) => b, default: () => ({}) }),
+  pendingDrafts: Annotation<PendingEmailDraft[]>({
+    reducer: (a, b) => [...(a ?? []), ...(b ?? [])],
+    default: () => [],
+  }),
   finalAnswer: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   llmUsed: Annotation<boolean>({ reducer: (_a, b) => b, default: () => false }),
 });
@@ -82,14 +94,14 @@ async function route(state: typeof AssistantState.State) {
 
   const user = `USER MESSAGE: ${state.message}
 PREVIOUS CONVERSATION:\n${recent || "—"}
-PREVIOUS TOOL RESULTS (if any):\n${state.toolResult.slice(0, 1200) || "—"}`;
+PREVIOUS TOOL RESULTS (if any):\n${state.toolResult ? wrapUntrustedData("tool_result", state.toolResult.slice(0, 1200)) : "—"}`;
 
   let decision: CleanAssistantDecision | null = null;
   let rawAction: string | undefined;
   try {
     const res = await generateJSON<{ action: string; tool?: string; args?: Record<string, string>; note?: string; message?: string }>(
       undefined,
-      `${ORCHESTRATOR_TOOLS_PROMPT}\n\nSHARED CONTEXT (what you know about this search):\n${state.sharedContext.slice(0, 4000)}`,
+      `${ORCHESTRATOR_TOOLS_PROMPT}\n\n${UNTRUSTED_DATA_INSTRUCTION}\n\nSHARED CONTEXT (what you know about this search):\n${wrapUntrustedData("shared_context", state.sharedContext.slice(0, 4000))}`,
       user,
       "orchestrator-route"
     );
@@ -203,11 +215,10 @@ async function executeTool(state: typeof AssistantState.State) {
       const q = args.query ?? state.message;
       const hits = await searchVault(q, 3).catch(() => []);
       if (!hits.length) return { toolResult: "No matching passages found in the vault." };
-      return {
-        toolResult: hits
-          .map((h) => `[${h.docName} — ${Math.round(h.score * 100)}%]\n${h.text.slice(0, 400)}`)
-          .join("\n\n---\n\n"),
-      };
+      const passages = hits
+        .map((h) => `[${h.docName} — ${Math.round(h.score * 100)}%]\n${sanitizeJobDescription(h.text.slice(0, 400)).cleanText}`)
+        .join("\n\n---\n\n");
+      return { toolResult: wrapUntrustedData("vault", passages) };
     }
     case "remember": {
       const content = args.content ?? state.message;
@@ -239,39 +250,29 @@ async function executeTool(state: typeof AssistantState.State) {
 
       if (args.action === "send") {
         if (!args.to || !args.subject || !args.body) {
-           return { toolResult: "Missing 'to', 'subject', or 'body' for sending email." };
+          return { toolResult: "Missing 'to', 'subject', or 'body' for sending email." };
         }
-        // Anti-exfiltration gate: only send to an email that already exists in
-        // the user's contacts, never to an address the model invented from
-        // scraped/job/vault content. Prevents prompt-injection exfiltration.
+        // Anti-exfiltration gate: only draft emails to addresses that already exist
+        // in the user's contacts, and require a separate user-confirmed API call to send.
         const to = String(args.to).trim();
-        const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-        if (!EMAIL_RE.test(to)) {
+        if (!EMAIL_ADDRESS_RE.test(to)) {
           return { toolResult: "Refusing to send: recipient is not a valid email address." };
         }
         const known = contactsRepo.list().some((c) => c.email && c.email.toLowerCase() === to.toLowerCase());
         if (!known) {
           return { toolResult: `Refusing to send: "${to}" is not a saved contact. Add them under Network first, or confirm the address.` };
         }
-        try {
-          const nodemailer = (await import("nodemailer")).default;
-          const transporter = nodemailer.createTransport({
-            host: mailSettings.smtpHost,
-            port: mailSettings.smtpPort,
-            secure: mailSettings.smtpPort === 465,
-            auth: { user: mailSettings.smtpUser, pass: mailSettings.smtpPass },
-          } as unknown as Parameters<typeof nodemailer.createTransport>[0]);
-          await transporter.sendMail({
-            from: `"${mailSettings.fromName || mailSettings.smtpUser}" <${mailSettings.fromEmail || mailSettings.smtpUser}>`,
-            to,
-            subject: String(args.subject).slice(0, 200),
-            text: String(args.body).slice(0, 10_000),
-          });
-          return { toolResult: `Successfully sent email to ${to}.` };
-        } catch (e) {
-          const msg = (e instanceof Error ? e.message : String(e)).replace(/pass(?:word)?[=:\s]+\S+/gi, '[REDACTED]');
-          return { toolResult: `Failed to send email: ${msg}` };
-        }
+        const draft = createPendingEmailDraft({
+          to,
+          subject: String(args.subject),
+          body: String(args.body),
+        });
+        return {
+          toolResult:
+            `PENDING_EMAIL_DRAFT (not sent — awaiting explicit user confirmation via POST /api/agent/confirm-email):\n` +
+            JSON.stringify({ draftId: draft.id, to: draft.to, subject: draft.subject, body: draft.body }),
+          pendingDrafts: [draft],
+        };
       } else {
         try {
           const { ImapFlow } = await import("imapflow");
@@ -302,7 +303,7 @@ async function executeTool(state: typeof AssistantState.State) {
             await client.logout();
           }
           if (synced === 0) return { toolResult: "No new unseen emails." };
-          return { toolResult: `Read ${synced} new emails:\n${subjects.join("\n")}` };
+          return { toolResult: `Read ${synced} new emails:\n${wrapUntrustedData("email", subjects.join("\n"))}` };
         } catch (e) {
           const msg = (e instanceof Error ? e.message : String(e)).replace(/pass(?:word)?[=:\s]+\S+/gi, '[REDACTED]');
           return { toolResult: `Failed to read email: ${msg}` };
@@ -317,9 +318,10 @@ async function executeTool(state: typeof AssistantState.State) {
       if (!company) return { toolResult: "Tell me which company to review — e.g. \"review Acme\"." };
       const jd = latestJdFor(company);
       if (!jd) return { toolResult: `I couldn't find a tracked posting for ${company}. Add that job to your pipeline first.` };
-      const res = await executeCompanyIntelTool({ company, jobDescription: jd });
+      const cleanJd = sanitizeJobDescription(jd).cleanText;
+      const res = await executeCompanyIntelTool({ company, jobDescription: cleanJd });
       return {
-        toolResult: `EMPLOYER REVIEW — ${company}\nATS: ${(res.atsType || "generic").toUpperCase()}\nCulture: ${(res.cultureKeywords ?? []).join(", ") || "not available"}\nSummary: ${res.summary}`,
+        toolResult: `EMPLOYER REVIEW — ${company}\nATS: ${(res.atsType || "generic").toUpperCase()}\nCulture: ${(res.cultureKeywords ?? []).join(", ") || "not available"}\nSummary: ${wrapUntrustedData("web_research", sanitizeJobDescription(res.summary ?? "").cleanText)}`,
       };
     }
     case "salary_intel": {
@@ -327,12 +329,13 @@ async function executeTool(state: typeof AssistantState.State) {
       if (!company) return { toolResult: "Tell me which company's salary to estimate — e.g. \"salary at Acme\"." };
       const jd = latestJdFor(company);
       if (!jd) return { toolResult: `I couldn't find a tracked posting for ${company}. Add that job to your pipeline first.` };
+      const cleanJd = sanitizeJobDescription(jd).cleanText;
       const job = [...jobsRepo.list()].reverse().find((j) => j.company.toLowerCase().includes(company.toLowerCase()));
       const res = await executeSalaryIntelTool({
-        jobTitle: job?.title ?? inferTitle(jd),
+        jobTitle: job?.title ?? inferTitle(cleanJd),
         company,
         location: job?.location,
-        jobDescription: jd,
+        jobDescription: cleanJd,
       });
       return {
         toolResult: `SALARY ESTIMATE — ${res.role} @ ${res.company}\n${res.estimatedRange === null ? "Range: unknown (no disclosed range and no model or search estimate available)" : `Range: ${res.estimatedRange} (confidence: ${res.confidence})`}`,
@@ -367,11 +370,11 @@ async function compose(state: typeof AssistantState.State, onToken?: (delta: str
     .map((s) => `- ${s.label}: ${s.detail}`)
     .join("\n");
 
-  const system = `You are an elite career intelligence orchestrator for HUNTFLOW. Your role is to synthesize complex data into clear, actionable, and confident advice for the user. Answer the user's question using the shared context and tool results only — never invent pipeline facts, statuses, or numbers. If a user correction contradicts earlier tool output, trust the user and say so briefly. Write like a sharp human coach: concise, specific, practical, no fluff, no false reassurance, and no em dashes.`;
+  const system = `You are an elite career intelligence orchestrator for HUNTFLOW. Your role is to synthesize complex data into clear, actionable, and confident advice for the user. Answer the user's question using the shared context and tool results only — never invent pipeline facts, statuses, or numbers. If a user correction contradicts earlier tool output, trust the user and say so briefly. Write like a sharp human coach: concise, specific, practical, no fluff, no false reassurance, and no em dashes.\n\n${UNTRUSTED_DATA_INSTRUCTION}`;
   const user = `USER MESSAGE: ${state.message}
-SHARED CONTEXT:\n${state.sharedContext.slice(0, 3000)}
+SHARED CONTEXT:\n${wrapUntrustedData("shared_context", state.sharedContext.slice(0, 3000))}
 TOOLS RUN:\n${transcript || "none"}
-TOOL RESULTS:\n${state.toolResult.slice(0, 3000) || "—"}
+TOOL RESULTS:\n${state.toolResult ? wrapUntrustedData("tool_result", state.toolResult.slice(0, 3000)) : "—"}
 PREVIOUS CONVERSATION:\n${state.history.slice(-6).map((m) => `${m.role}: ${m.content.slice(0, 300)}`).join("\n")}`;
 
   /* When a live token sink is present, prefer true token-by-token streaming so
@@ -450,12 +453,16 @@ function initialState(input: AssistantInput, shared: { context: string }): typeo
     toolResult: "",
     pendingTool: "",
     pendingArgs: {},
+    pendingDrafts: [],
     finalAnswer: "",
     llmUsed: false,
   };
 }
 
-function summarizeResult(result: { finalAnswer?: string; steps: AssistantStep[]; llmUsed: boolean }, input: AssistantInput): AssistantResult {
+function summarizeResult(
+  result: { finalAnswer?: string; steps: AssistantStep[]; llmUsed: boolean; pendingDrafts?: PendingEmailDraft[] },
+  input: AssistantInput
+): AssistantResult {
   const usedTools = result.steps.filter((s: AssistantStep) => s.kind === "tool").map((s: AssistantStep) => s.label);
   if (usedTools.length && result.llmUsed !== false) {
     remember("insight", `Assistant handled "${input.message.slice(0, 120)}" using ${usedTools.join(", ")}`, {
@@ -468,6 +475,7 @@ function summarizeResult(result: { finalAnswer?: string; steps: AssistantStep[];
     steps: result.steps,
     usedTools,
     llm: result.llmUsed === true,
+    ...(result.pendingDrafts?.length ? { pendingEmailDrafts: result.pendingDrafts } : {}),
   };
 }
 
@@ -513,9 +521,10 @@ export async function runAssistantStream(
     onComposeToken: (delta) => onEvent({ kind: "token", delta }),
   });
 
-  const results: { finalAnswer?: string; steps: AssistantStep[]; llmUsed: boolean } = {
+  const results: { finalAnswer?: string; steps: AssistantStep[]; llmUsed: boolean; pendingDrafts: PendingEmailDraft[] } = {
     steps: [],
     llmUsed: false,
+    pendingDrafts: [],
   };
 
   // `updates` mode yields `{ nodeName: partialState }` for every executed node —
@@ -540,6 +549,9 @@ export async function runAssistantStream(
         const lastTool = [...results.steps].reverse().find((s) => s.kind === "tool");
         if (lastTool) {
           onEvent({ kind: "tool_call", label: lastTool.label, detail: lastTool.detail });
+        }
+        if (Array.isArray(pstate.pendingDrafts)) {
+          results.pendingDrafts = [...results.pendingDrafts, ...(pstate.pendingDrafts as PendingEmailDraft[])];
         }
       } else if (node === "compose") {
         if (typeof pstate.finalAnswer === "string" && (pstate.finalAnswer || "").trim()) {

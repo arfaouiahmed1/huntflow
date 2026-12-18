@@ -3,6 +3,9 @@ import { LLMSettings } from "@/lib/llm/providers";
 import { generateJSON } from "@/lib/llm/client";
 import { buildProfileContext, buildJobContext, extractJdTerms, SYSTEM_PREAMBLE, JSON_RULE } from "@/lib/prompts/commonPrompts";
 import { executeCompanyIntelTool } from "@/lib/agents/tools/multiAgentTools";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { sanitizeProfileForLLM } from "@/lib/agents/piiSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export interface EmployerSimulatorInput {
   job: Pick<JobApplication, "id" | "title" | "company" | "location" | "jobDescription" | "url" | "multiAgentOutputs">;
@@ -62,13 +65,18 @@ export function employerReviewFallback(
 
 export async function runEmployerSimulator(input: EmployerSimulatorInput): Promise<EmployerReviewResult> {
   const { job, profile, documents, llmSettings } = input;
+  const sanitizedJob = {
+    ...job,
+    jobDescription: sanitizeJobDescription(job.jobDescription ?? "").cleanText,
+  };
+  const { sanitizedProfile } = sanitizeProfileForLLM(profile);
   let research = job.multiAgentOutputs?.companyResearch;
   if (!research) {
     try {
       const companyIntel = await executeCompanyIntelTool({
-        company: job.company,
-        jobDescription: job.jobDescription,
-        jobUrl: job.url,
+        company: sanitizedJob.company,
+        jobDescription: sanitizedJob.jobDescription,
+        jobUrl: sanitizedJob.url,
       });
       research = companyIntel.research;
     } catch {
@@ -79,28 +87,35 @@ export async function runEmployerSimulator(input: EmployerSimulatorInput): Promi
   const docContext = documents
     ? `
 SUBMITTED DOCUMENTS:
-- Tailored Resume: ${documents.tailoredResume ? documents.tailoredResume.slice(0, 1500) : "(Not attached)"}
-- Cover Letter: ${documents.coverLetter ? documents.coverLetter.slice(0, 800) : "(Not attached)"}
+${wrapUntrustedData(
+  "submitted_documents",
+  `- Tailored Resume: ${documents.tailoredResume ? documents.tailoredResume.slice(0, 1500) : "(Not attached)"}\n- Cover Letter: ${documents.coverLetter ? documents.coverLetter.slice(0, 800) : "(Not attached)"}`,
+)}
 `
     : "";
 
+  const researchBlock = wrapUntrustedData(
+    "web_research",
+    `${research?.facts.map((item) => `- ${item.label}: ${item.value} [${item.sourceIds.join(", ")}]`).join("\n") || "No verified company facts available."}\nSources:\n${research?.sources.map((source) => `- [${source.id}] ${source.title}: ${source.url}`).join("\n") || "None."}`,
+  );
+
   const system = `${SYSTEM_PREAMBLE}
-You are an executive hiring strategist and senior technical recruiter evaluating ${job.company}.
+You are an executive hiring strategist and senior technical recruiter evaluating ${sanitizedJob.company}.
 You cannot browse. Evaluate the candidate only from the supplied profile, job posting, documents, and verified research block. Never invent company facts.
+
+${UNTRUSTED_DATA_INSTRUCTION}
 
 ${JSON_RULE}`;
 
-  const user = `${buildProfileContext(profile)}
+  const user = `${buildProfileContext(sanitizedProfile)}
 
-${buildJobContext(job)}
+${wrapUntrustedData("job_posting", buildJobContext(sanitizedJob))}
 ${docContext}
 
 VERIFIED COMPANY RESEARCH (may be empty; every statement includes source IDs):
-${research?.facts.map((item) => `- ${item.label}: ${item.value} [${item.sourceIds.join(", ")}]`).join("\n") || "No verified company facts available."}
-Sources:
-${research?.sources.map((source) => `- [${source.id}] ${source.title}: ${source.url}`).join("\n") || "None."}
+${researchBlock}
 
-TASK: Evaluate this candidate's application papers for the role at ${job.company} (location: ${job.location || "Global"}).
+TASK: Evaluate this candidate's application papers for the role at ${sanitizedJob.company} (location: ${sanitizedJob.location || "Global"}).
 Respond as JSON:
 - "acceptanceProbability": integer 0-100 (estimated % probability candidate gets invited to an interview).
 - "atsPassScore": integer 0-100 (ATS keyword & formatting parser score).

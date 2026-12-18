@@ -17,6 +17,9 @@ import {
   extractCompanyDomain,
 } from "@/lib/agents/companyIntelCache";
 import type { CompanyResearch } from "@/types";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { redactPiiPatterns, SSN_REGEX, DOB_REGEX } from "@/lib/agents/piiSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 /* ------------------------------------------------------------------ *
  * Search snippet guardrails — prevents sidecar/wiki leakage of
@@ -181,6 +184,7 @@ function cultureKeywordsFromJd(jd: string): string[] {
 }
 
 export async function executeCompanyIntelTool(input: z.infer<typeof CompanyIntelSchema>) {
+  const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
   const companyKey = normalizeCompanyKey(input.company, input.jobUrl);
   const cached = getCompanyResearchFromCache(input.company, input.jobUrl);
   if (cached && cached.research) {
@@ -192,11 +196,11 @@ export async function executeCompanyIntelTool(input: z.infer<typeof CompanyIntel
       news: [...(baseResearch.news ?? [])],
       warnings: [...(baseResearch.warnings ?? [])],
     };
-    const atsType = detectAtsType(input.jobDescription);
+    const atsType = detectAtsType(cleanJd);
     const techStack = Array.from(
-      new Set(extractJdTerms(input.jobDescription, []).slice(0, 8).map((term) => term.term)),
+      new Set(extractJdTerms(cleanJd, []).slice(0, 8).map((term) => term.term)),
     );
-    const cultureKeywords = cultureKeywordsFromJd(input.jobDescription);
+    const cultureKeywords = cultureKeywordsFromJd(cleanJd);
     const postingSourceId = researchCopy.sources.some((source) => source.id === "job-posting")
       ? "job-posting"
       : undefined;
@@ -310,11 +314,11 @@ export async function executeCompanyIntelTool(input: z.infer<typeof CompanyIntel
       ],
       researchedAt: retrievedAt,
     };
-    const atsType = detectAtsType(input.jobDescription);
+    const atsType = detectAtsType(cleanJd);
     const techStack = Array.from(
-      new Set(extractJdTerms(input.jobDescription, []).slice(0, 8).map((term) => term.term)),
+      new Set(extractJdTerms(cleanJd, []).slice(0, 8).map((term) => term.term)),
     );
-    const cultureKeywords = cultureKeywordsFromJd(input.jobDescription);
+    const cultureKeywords = cultureKeywordsFromJd(cleanJd);
     return {
       success: true,
       cached: false,
@@ -335,11 +339,11 @@ export async function executeCompanyIntelTool(input: z.infer<typeof CompanyIntel
     // ignore persistence errors
   }
 
-  const atsType = detectAtsType(input.jobDescription);
+  const atsType = detectAtsType(cleanJd);
   const techStack = Array.from(
-    new Set(extractJdTerms(input.jobDescription, []).slice(0, 8).map((term) => term.term)),
+    new Set(extractJdTerms(cleanJd, []).slice(0, 8).map((term) => term.term)),
   );
-  const cultureKeywords = cultureKeywordsFromJd(input.jobDescription);
+  const cultureKeywords = cultureKeywordsFromJd(cleanJd);
   const augmentedResearch: CompanyResearch = {
     ...research,
     facts: [...research.facts],
@@ -534,11 +538,15 @@ BAD (hallucinated template + generic filler - will be flagged by ruthless judge 
 GOOD FALLBACK (US, no search available):
 Return baseRules verbatim - e.g., US classic-ats pageLimit 2 photoAllowed false mandatorySections [summary,experience,education,skills].
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           region: code,
-          searchContext2025: searchSnippet ? searchSnippet.slice(0, 1200) : "No web search available — use base rules as fallback.",
+          searchContext2025: searchSnippet
+            ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1200)).cleanText)
+            : "No web search available — use base rules as fallback.",
           baseRules,
           requiredFields: [
             "region",
@@ -594,10 +602,6 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
   };
 }
 
-const SSN_REGEX = /\b\d{3}-\d{2}-\d{4}\b/g;
-const DOB_REGEX =
-  /\b((?:19|20)\d{2}[-/.](?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-/.](?:0[1-9]|1[0-2])[-/.](?:19|20)\d{2}|(?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])[-/.](?:19|20)\d{2})\b/g;
-
 function sanitizeReasoningForLog(raw: string): string {
   return raw
     .replace(SSN_REGEX, "[REDACTED-SSN]")
@@ -614,6 +618,7 @@ export async function executePiiSanitizerTool(
     : typeof input.content === "string"
       ? input.content
       : "";
+  const preRedacted = redactPiiPatterns(original);
 
   let llmSanitized: string | null = null;
   let llmReasoning: string | null = null;
@@ -622,7 +627,7 @@ export async function executePiiSanitizerTool(
 
   try {
     const chain = resolveChain(settings ?? null);
-    if (chain.length > 0 && original.trim().length > 0) {
+    if (chain.length > 0 && preRedacted.sanitized.trim().length > 0) {
       const system = `${PRINCIPLES_BLOCK}
 
 ROLE: You are a senior PII detection and privacy compliance expert. You identify and redact personally identifiable information with zero leakage of raw values.
@@ -656,10 +661,13 @@ BAD (leaks raw values — REJECT):
 GOOD (no PII):
 {"reasoning":"No PII patterns detected in professional summary","findings":[],"sanitized":"Senior Frontend Engineer with 6 years React experience"}
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
-          content: original.slice(0, 4000),
+          // Redact patterned PII deterministically before the prompt leaves the process.
+          content: wrapUntrustedData("candidate_content", preRedacted.sanitized.slice(0, 4000)),
           instruction:
             "Return JSON with keys: reasoning (short explanation of what PII types you detected, do NOT repeat raw values), findings (array of PII types like 'SSN','DOB','email','phone','address','name'), sanitized (content with PII replaced by [REDACTED-TYPE] placeholders). Do not include raw SSN or DOB values in reasoning. CRITICAL GUARD: Only use skills from userSkills/vault, never invent — only report PII actually present (verbatim evidence). Require JSON schema compliance and chain-of-thought verification: first scan for each PII pattern, then choose placeholders, then output JSON. Be flagged by ruthless judge if generic.",
           example: {
@@ -715,37 +723,10 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
     llmUsed = false;
   }
 
-  const baseContent = llmSanitized ?? original;
-  const sanitized = baseContent
-    // 1. US SSN
-    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED-SSN]")
-    // 2. Canadian SIN (e.g. 123 456 789 or 123-456-789)
-    .replace(/\b\d{3}[ -]\d{3}[ -]\d{3}\b/g, "[REDACTED-SIN]")
-    // 3. UK National Insurance Number (NINO)
-    .replace(/\b[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z]\s*\d{2}\s*\d{2}\s*\d{2}\s*[A-D]\b/gi, "[REDACTED-NINO]")
-    // 4. French NIR / Numéro de Sécurité Sociale
-    .replace(/\b[12]\s*\d{2}\s*(?:0[1-9]|1[0-2])\s*\d{2}\s*\d{3}\s*\d{3}(?:\s*\d{2})?\b/g, "[REDACTED-NIR]")
-    // 5. German Tax ID (Steuer-ID) or VAT
-    .replace(/\b\d{2}\s*\d{3}\s*\d{3}\s*\d{3}\b|\bDE\d{9}\b/gi, "[REDACTED-TAXID]")
-    // 6. Dates of birth (DD/MM/YYYY, YYYY-MM-DD, MM/DD/YYYY)
-    .replace(
-      /\b((?:19|20)\d{2}[-/.](?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-/.](?:0[1-9]|1[0-2])[-/.](?:19|20)\d{2}|(?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])[-/.](?:19|20)\d{2})\b/g,
-      "[REDACTED-DOB]"
-    )
-    // 7. Email addresses
-    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED-EMAIL]")
-    // 8. International phone numbers (e.g. +1 555-0199 or +33 1 42 68 00 00)
-    .replace(/\b(?:\+\d{1,3}[\s.-]?)?\(?\d{2,4}\)?[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b/g, "[REDACTED-PHONE]");
+  const baseContent = llmSanitized ?? preRedacted.sanitized;
+  const sanitized = redactPiiPatterns(baseContent).sanitized;
 
-  const ssnHits = (baseContent.match(/\b\d{3}-\d{2}-\d{4}\b/g) ?? []).length;
-  const dobHits =
-    (
-      baseContent.match(
-        /\b((?:19|20)\d{2}[-/.](?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])|(?:0[1-9]|[12]\d|3[01])[-/.](?:0[1-9]|1[0-2])[-/.](?:19|20)\d{2}|(?:0[1-9]|1[0-2])[-/.](?:0[1-9]|[12]\d|3[01])[-/.](?:19|20)\d{2})\b/g
-      ) ?? []
-    ).length;
-  const sinHits = (baseContent.match(/\b\d{3}[ -]\d{3}[ -]\d{3}\b/g) ?? []).length;
-  const taxIdHits = (baseContent.match(/\b\d{2}\s\d{3}\s\d{3}\s\d{3}\b|\bDE\d{9}\b/gi) ?? []).length;
+  const { ssnHits, dobHits, sinHits, taxIdHits } = preRedacted;
   const hasRedactions = sanitized !== original;
   const observation: AgentObservation = {
     status: hasRedactions ? "warning" : "success",
@@ -780,7 +761,8 @@ export async function executeResumeCVTailorTool(
   input: z.infer<typeof ResumeCVTailorSchema>,
   settings?: LLMSettings | null
 ): Promise<ResumeCVTailorResult> {
-  const fallbackTerms = extractJdTerms(input.jobDescription, input.userSkills);
+  const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
+  const fallbackTerms = extractJdTerms(cleanJd, input.userSkills);
   const fallbackMatching = fallbackTerms.filter((t) => t.inResume).map((t) => t.term);
   const fallbackMissing = fallbackTerms.filter((t) => !t.inResume).map((t) => t.term);
   const regionCode = (input.region || "US").toUpperCase() as RegionCode;
@@ -788,17 +770,17 @@ export async function executeResumeCVTailorTool(
   // Guard: recommendedTemplate MUST exist in RESUME_TEMPLATES (per skill + contract); validated deterministically
   const candidateId = rules.recommendedTemplate;
   const template = RESUME_TEMPLATES.find((t) => t.id === candidateId) ?? RESUME_TEMPLATES[0];
-  const cultureKeywords = cultureKeywordsFromJd(input.jobDescription);
+  const cultureKeywords = cultureKeywordsFromJd(cleanJd);
 
   let vaultSnippets: string[] = [];
   try {
     const { searchVault } = await import("@/lib/vault");
-    const q = `${input.jobTitle} ${input.company} ${input.jobDescription.slice(0, 800)}`.trim();
+    const q = `${input.jobTitle} ${input.company} ${cleanJd.slice(0, 800)}`.trim();
     if (q) {
       const hits = await searchVault(q, 3);
       if (hits.length) {
         vaultSnippets = hits.map(
-          (h) => `${h.text.slice(0, 240).replace(/\s+/g, " ").trim()} [${h.docName}#${h.chunkIndex} ${h.model}]`
+          (h) => `${sanitizeJobDescription(h.text.slice(0, 240).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model}]`
         );
       }
     }
@@ -850,14 +832,18 @@ BAD (overlap violation):
 BAD generic (ruthless judge score 1):
 {"matchingSkills":["Leadership","Teamwork"],"missingSkills":[],"reasoning":"Candidate is great fit"} // REJECT — generic, not grounded in JD terms
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           jobTitle: input.jobTitle,
           company: input.company,
-          jobDescription: input.jobDescription.slice(0, 4000),
+          jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 4000)),
           userSkills: input.userSkills,
-          vaultHits: vaultSnippets.length ? vaultSnippets : "No vault evidence available.",
+          vaultHits: vaultSnippets.length
+            ? wrapUntrustedData("vault", vaultSnippets.join("\n"))
+            : "No vault evidence available.",
           cultureKeywords: cultureKeywords.length ? cultureKeywords : "None detected",
           region: regionCode,
           templateHint: template.id,
@@ -939,7 +925,7 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
   // Final hardening per tailored-resume-generator: deduped case-insensitively + grounded (matching in profile, missing in JD)
   const userSkillSetFinal = new Set(input.userSkills.map((s) => s.toLowerCase()));
   const groundedMatching = matchingSkills.filter((s) => userSkillSetFinal.has(s.toLowerCase()));
-  const jdLower = input.jobDescription.toLowerCase();
+  const jdLower = cleanJd.toLowerCase();
   // If LLM grounded matching was filtered empty, restore deterministic fallback (prevents empty hallucination-filtered result)
   const effectiveMatching = groundedMatching.length ? groundedMatching : fallbackMatching.filter((s) => userSkillSetFinal.has(s.toLowerCase()));
   const seenLower = new Set(effectiveMatching.map((s) => s.toLowerCase()));
@@ -1015,6 +1001,7 @@ export async function executeLetterTailorTool(
   input: z.infer<typeof LetterTailorSchema>,
   settings?: LLMSettings | null
 ) {
+  const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
   const regionCode = (input.region || "US").toUpperCase() as RegionCode;
   const rules = getRegionalRules(regionCode);
   const fallbackSalutation = rules.salutationFormat;
@@ -1088,7 +1075,9 @@ BAD (DE region but US generic — flagged score 1):
 GOOD (DE, sidecar says "German business letters use Sehr geehrte"):
 {"salutation":"Sehr geehrte Damen und Herren,","closing":"Mit freundlichen Grüßen,","reasoning":"DE norm requires Sehr geehrte + Mit freundlichen Grüßen per sidecar 2025 etiquette"}
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           region: regionCode,
@@ -1096,11 +1085,15 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
           baseClosing: fallbackClosing,
           company: input.company,
           jobTitle: input.jobTitle,
-          jobDescription: input.jobDescription.slice(0, 2000),
-          researchSummary: companyResearch?.summary ? companyResearch.summary.slice(0, 600) : "No summary available.",
-          researchFacts,
-          researchSources,
-          sidecarSnippet: sidecarSnippet ? sidecarSnippet.slice(0, 600) : "No sidecar snippet available.",
+          jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 2000)),
+          researchSummary: companyResearch?.summary
+            ? wrapUntrustedData("web_research", sanitizeJobDescription(companyResearch.summary.slice(0, 600)).cleanText)
+            : "No summary available.",
+          researchFacts: wrapUntrustedData("web_research", sanitizeJobDescription(researchFacts).cleanText),
+          researchSources: wrapUntrustedData("web_research", sanitizeJobDescription(researchSources).cleanText),
+          sidecarSnippet: sidecarSnippet
+            ? wrapUntrustedData("web_search", sanitizeJobDescription(sidecarSnippet.slice(0, 600)).cleanText)
+            : "No sidecar snippet available.",
           letterKind,
           instruction:
             "Return JSON with keys: salutation (string 5-90 chars), closing (string 5-90 chars), reasoning (1 sentence). CRITICAL: Only use skills from userSkills/vault, never invent — ground salutation/closing in baseSalutation/researchFacts (verbatim evidence). Respect regionalNorms template (US vs DE etiquette). Keep letterKind exactly. Must not dump jobDescription. Require JSON schema compliance, chain-of-thought verification (region → etiquette → research → output). Be flagged by ruthless judge if generic.",
@@ -1159,8 +1152,9 @@ export async function executeInterviewPrepTool(
   input: z.infer<typeof InterviewPrepSchema>,
   settings?: LLMSettings | null
 ) {
-  const terms = extractJdTerms(input.jobDescription, []).slice(0, 5).map((t) => t.term);
-  const jd = (input.jobDescription || "").toLowerCase();
+  const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
+  const terms = extractJdTerms(cleanJd, []).slice(0, 5).map((t) => t.term);
+  const jd = cleanJd.toLowerCase();
 
   let companyResearch: Awaited<ReturnType<typeof researchCompany>> | null = null;
   try {
@@ -1171,7 +1165,7 @@ export async function executeInterviewPrepTool(
 
   let starSnippet: string | null = null;
   try {
-    starSnippet = await scrapeInterviewStarSearch(input.company, input.jobTitle, input.jobDescription);
+    starSnippet = await scrapeInterviewStarSearch(input.company, input.jobTitle, cleanJd);
   } catch {
     starSnippet = null;
   }
@@ -1268,17 +1262,23 @@ BAD generic filler (no STAR, no company mention, no JD term — ruthless judge s
 GOOD with STAR + metric (JD GraphQL/AWS, no company research):
 {"topics":["STAR: Tell me about a time you introduced GraphQL — Situation: REST over-fetching, Task: cut payload, Action: schema + codegen, Result: payload -60% and 2 fewer roundtrips","Company-specific (BetaCorp): why BetaCorp — 1-sentence STAR hook linking your GraphQL work to BetaCorp's API product scope"],"reasoning":"Fallback still grounds in JD GraphQL and generic company mention when no research"}
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           jobTitle: input.jobTitle,
           company: input.company,
-          jobDescription: input.jobDescription.slice(0, 3000),
+          jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 3000)),
           jdTerms: terms,
-          researchSummary: companyResearch?.summary ? companyResearch.summary.slice(0, 700) : "No company summary available.",
-          researchFacts,
-          researchSources,
-          starSearchContext: starSnippet ? starSnippet.slice(0, 800) : "No sidecar STAR snippet available.",
+          researchSummary: companyResearch?.summary
+            ? wrapUntrustedData("web_research", sanitizeJobDescription(companyResearch.summary.slice(0, 700)).cleanText)
+            : "No company summary available.",
+          researchFacts: wrapUntrustedData("web_research", sanitizeJobDescription(researchFacts).cleanText),
+          researchSources: wrapUntrustedData("web_research", sanitizeJobDescription(researchSources).cleanText),
+          starSearchContext: starSnippet
+            ? wrapUntrustedData("web_search", sanitizeJobDescription(starSnippet.slice(0, 800)).cleanText)
+            : "No sidecar STAR snippet available.",
           sourcesCount: companyResearch?.sources.length ?? 0,
           hasCompanyResearch: (companyResearch?.sources.length ?? 0) > 0,
           instruction:
@@ -1481,7 +1481,7 @@ export async function executeSalaryIntelTool(
   settings?: LLMSettings | null
 ) {
   const region = (input.region || "US").toUpperCase();
-  const jd = input.jobDescription || "";
+  const jd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
 
   let searchSnippet: string | null = null;
   let searchPerformed = false;
@@ -1532,7 +1532,9 @@ GOOD (DE, no disclosure, search "Berlin Senior Frontend 70k-90k EUR"):
 BAD generic hallucinated (no evidence):
 {"estimatedRange":"$100,000 - $120,000 USD","confidence":"high","reasoning":"High salary for senior"} // REJECT — no disclosed or search grounding, generic filler
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           jobTitle: input.jobTitle,
@@ -1540,8 +1542,10 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
           location: input.location || region,
           region,
           disclosedRange: disclosedHint ? disclosedHint : "None disclosed — estimate market",
-          searchContext2025: searchSnippet ? searchSnippet.slice(0, 1200) : "No web search available — use market knowledge as fallback.",
-          basePrompt: salaryIntelPrompt(input.jobTitle, input.company, input.location, jd, region).slice(0, 800),
+          searchContext2025: searchSnippet
+            ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1200)).cleanText)
+            : "No web search available — use market knowledge as fallback.",
+          basePrompt: wrapUntrustedData("job_description", salaryIntelPrompt(input.jobTitle, input.company, input.location, jd, region).slice(0, 800)),
           instruction:
             "Return JSON with keys: estimatedRange (correct local currency), confidence (high/medium/low), reasoning (1 sentence grounding in searchContext2025 and disclosedRange, verbatim evidence required). CRITICAL: Only use skills from userSkills/vault, never invent — ground every figure in disclosedRange or searchContext2025. Respect regionalNorms template for currency (TN→TND, DE/FR/ES/NL→EUR, UK→GBP, CH→CHF, JP→JPY, UAE→AED, US→USD). Be flagged by ruthless judge if generic or wrong currency. Chain-of-thought: disclose→search→currency→order→output. estimatedRange must be low-high low <= high.",
         },
@@ -1592,8 +1596,8 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
     if (!searchSnippet) {
       const legacy = await generateJSON<{ estimatedRange: string; confidence: string }>(
         settings ?? undefined,
-        `${PRINCIPLES_BLOCK}\nYou are a senior 2025 global compensation analyst. Ground salary in disclosedRange/searchContext; correct currency per region (TN→TND, DE/FR/ES/NL→EUR, UK→GBP, CH→CHF, JP→JPY, AE/UAE/GCC/SA→AED/SAR, CA→CAD, AU→AUD, SG→SGD, IN→INR, BR→BRL, MX→MXN, NG→NGN, KE→KES, ZA→ZAR, EG→EGP, US→USD). Only use skills from userSkills/vault, never invent. Respond JSON only with estimatedRange+confidence, valid JSON, no markdown.`,
-        salaryIntelPrompt(input.jobTitle, input.company, input.location, input.jobDescription, region)
+        `${PRINCIPLES_BLOCK}\nYou are a senior 2025 global compensation analyst. Ground salary in disclosedRange/searchContext; correct currency per region (TN→TND, DE/FR/ES/NL→EUR, UK→GBP, CH→CHF, JP→JPY, AE/UAE/GCC/SA→AED/SAR, CA→CAD, AU→AUD, SG→SGD, IN→INR, BR→BRL, MX→MXN, NG→NGN, KE→KES, ZA→ZAR, EG→EGP, US→USD). Only use skills from userSkills/vault, never invent. Respond JSON only with estimatedRange+confidence, valid JSON, no markdown.\n\n${UNTRUSTED_DATA_INSTRUCTION}`,
+        wrapUntrustedData("job_description", salaryIntelPrompt(input.jobTitle, input.company, input.location, jd, region))
       );
       if (legacy.estimatedRange) {
         const guarded = swapGuardRangeString(legacy.estimatedRange);
@@ -1653,7 +1657,7 @@ export async function executeOutreachEmailTool(input: z.infer<typeof OutreachEma
       const hits = await searchVault(vaultQuery, 3);
       if (hits.length) {
         vaultSnippets = hits.map(
-          (h) => `${h.text.slice(0, 240).replace(/\s+/g, " ").trim()} [${h.docName}#${h.chunkIndex} ${h.model}]`
+          (h) => `${sanitizeJobDescription(h.text.slice(0, 240).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model}]`
         );
       }
     }
@@ -1746,7 +1750,9 @@ BAD (em dash):
 BAD duplicate:
 {"suggestedSubject":"Exploring Senior Frontend role at Acme"} when priorOutreach already contains that exact string // REJECT — must differ
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const basePrompt = outreachEmailPrompt(input.type, input.contactName, input.company, input.jobTitle);
       const user = JSON.stringify(
         {
@@ -1755,11 +1761,19 @@ Respond with valid JSON only — no markdown fences, no commentary.`;
           contactName: input.contactName,
           company: input.company,
           jobTitle: input.jobTitle || "Unknown",
-          priorOutreach: priorOutreachSnippets.length ? priorOutreachSnippets : "No prior outreach to this contact/company — create a fresh subject",
-          vaultVoice: vaultSnippets.length ? vaultSnippets : "No vault voice available",
+          priorOutreach: priorOutreachSnippets.length
+            ? wrapUntrustedData("prior_outreach", priorOutreachSnippets.join("\n"))
+            : "No prior outreach to this contact/company — create a fresh subject",
+          vaultVoice: vaultSnippets.length
+            ? wrapUntrustedData("vault", vaultSnippets.join("\n"))
+            : "No vault voice available",
           sharedContext: {
-            priorOutreachSnippets,
-            vaultSnippets,
+            priorOutreachSnippets: priorOutreachSnippets.length
+              ? wrapUntrustedData("prior_outreach", priorOutreachSnippets.join("\n"))
+              : [],
+            vaultSnippets: vaultSnippets.length
+              ? wrapUntrustedData("vault", vaultSnippets.join("\n"))
+              : [],
           },
           instruction:
             "Return JSON with key suggestedSubject (string under 9 words, specific, human — no clickbait, no exclamation marks, no em dashes). Must differ from every prior outreach subject listed (verbatim check, case-insensitive). If vaultVoice provided, subtly reflect candidate's voice/style (grounded). Keep type exactly as provided — do not change it. CRITICAL: Only use skills from userSkills/vault, never invent — grounding in vaultVoice/jobTitle required. Be flagged by ruthless judge if generic. Chain-of-thought: check duplicates, apply vault tone, verify <9 words and no bad punctuation, then output JSON.",
@@ -1879,7 +1893,8 @@ export async function executeAtsAuditTool(
       meta: { llmUsed: false, searchPerformed: false, source: "error", densityHint: 0 },
     };
   }
-  const terms = extractJdTerms(input.jobDescription, []);
+  const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
+  const terms = extractJdTerms(cleanJd, []);
   const lowerText = input.resumeText.toLowerCase();
   const matched = terms.filter((t) => lowerText.includes(t.term.toLowerCase())).map((t) => t.term);
   const missing = terms.filter((t) => !lowerText.includes(t.term.toLowerCase())).map((t) => t.term);
@@ -1901,7 +1916,7 @@ export async function executeAtsAuditTool(
   let searchSnippet: string | null = null;
   let searchPerformed = false;
   try {
-    searchSnippet = await scrapeAtsAuditSearch(input.atsType || "generic", input.jobDescription.slice(0, 800));
+    searchSnippet = await scrapeAtsAuditSearch(input.atsType || "generic", cleanJd.slice(0, 800));
     searchPerformed = true;
   } catch {
     searchPerformed = false;
@@ -1956,15 +1971,19 @@ BAD generic (echoes matchRate without density weighting — ruthless judge score
 GOOD perfect match (all terms found multiple times):
 {"overallScore":92,"keywordMatchRate":100,"matchedKeywords":["React","TypeScript","GraphQL","AWS"],"missingKeywords":[],"reasoning":"100% match with high density (React 3×) retains 92 after parser check","parserNotes":["Keywords naturally integrated — ATS will parse cleanly"]}
 
-Respond with valid JSON only — no markdown fences, no commentary.`;
+Respond with valid JSON only — no markdown fences, no commentary.
+
+${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
-          resumeText: input.resumeText.slice(0, 3500),
-          jobDescription: input.jobDescription.slice(0, 3000),
+          resumeText: redactPiiPatterns(input.resumeText).sanitized.slice(0, 3500),
+          jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 3000)),
           atsType: input.atsType || "generic",
           jdTerms: terms.slice(0, 20).map((t) => t.term),
           deterministic: { matched, missing, matchRate, densityHint },
-          searchContext2025: searchSnippet ? searchSnippet.slice(0, 1000) : "No web search available — use ATS parser knowledge as fallback.",
+          searchContext2025: searchSnippet
+            ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1000)).cleanText)
+            : "No web search available — use ATS parser knowledge as fallback.",
           instruction:
             "Return JSON with keys: overallScore (0-100 weighted by density+parser, must differ 3-12 from matchRate unless perfect), keywordMatchRate (0-100), matchedKeywords (0-20), missingKeywords (0-20), reasoning (1 sentence with density/parser verbatim), parserNotes (0-4 tips). CRITICAL: overallScore must reflect keyword density (repeated terms score higher) and ATS parser quirks from searchContext2025 — do not just echo matchRate. Only use skills from userSkills/vault, never invent — only keywords from jdTerms, verbatim in resumeText. Respect CORE headers for parserNotes. Be flagged by ruthless judge if generic. Chain-of-thought: verify each jdTerm in resumeText, compute density, check searchContext, weight score, then output. Keep atsType exactly.",
         },

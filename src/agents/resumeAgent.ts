@@ -16,6 +16,8 @@ import { renderTemplate, templateMeta, contentFromProfile } from "@/lib/pdf/resu
 import { analyzeAts, AtsReport } from "@/lib/ats/analyze";
 import { extractJdTerms } from "@/lib/prompts/commonPrompts";
 import { compileWithSynctex, parseLatexLog, PdfError } from "@/lib/pdf/compileLatex";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export type ResumeAgentTask = "draft" | "improve" | "tailor" | "ats" | "parse_pdf";
 
@@ -127,7 +129,7 @@ async function llmCall(
   if (!chain.some((p) => p.apiKey)) return null;
   try {
     const result = await callLLMJSON<Record<string, unknown>>(
-      { system: resumeSystemPrompt(), user: buildUser(behavior), agent, json: true },
+      { system: `${resumeSystemPrompt()}\n\n${UNTRUSTED_DATA_INSTRUCTION}`, user: buildUser(behavior), agent, json: true },
       chain
     );
     return cleanResumeContent(result);
@@ -145,7 +147,9 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
 
   switch (input.task) {
     case "draft": {
-      const target = input.job ?? null;
+      const target = input.job
+        ? { ...input.job, jobDescription: sanitizeJobDescription(input.job.jobDescription ?? "").cleanText }
+        : null;
       const res = await llmCall(
         input,
         behavior,
@@ -185,7 +189,10 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
 
     case "tailor": {
       const current = input.current ?? resumeFallbackContent(input.profile!, input.kind).content;
-      const job = input.job!;
+      const job = {
+        ...input.job!,
+        jobDescription: sanitizeJobDescription(input.job!.jobDescription ?? "").cleanText,
+      };
       let vaultEvidenceBlock = "";
       try {
         const chain = resolveChain(input.llmSettings ?? null);
@@ -196,9 +203,9 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
           const hits = await searchVault(q, 3);
           if (hits.length) {
             const lines = hits.map(
-              (h) => `- ${h.text.slice(0, 320).replace(/\s+/g, " ").trim()} [${h.docName}#${h.chunkIndex} ${h.model}]`
+              (h) => `- ${sanitizeJobDescription(h.text.slice(0, 320).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model}]`
             );
-            vaultEvidenceBlock = `\n\nVAULT EVIDENCE (top ${hits.length} retrieved chunks — use only if relevant, do not hallucinate beyond):\n${lines.join("\n")}`;
+            vaultEvidenceBlock = `\n\nVAULT EVIDENCE (top ${hits.length} retrieved chunks — use only if relevant, do not hallucinate beyond):\n${wrapUntrustedData("vault", lines.join("\n"))}`;
             notes.push(`Vault evidence: ${hits.length} chunks injected into tailor prompt.`);
           }
         }
@@ -248,7 +255,7 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
 TASK: Parse this extracted resume text into structured JSON for rebuilding. Use the exact shape: header + summary/skills/experience/education/projects/certifications/languages. Preserve facts; only include text that is really in the document.
 
 EXTRACTED TEXT:
-${text}`,
+${wrapUntrustedData("extracted_document", text)}`,
         "resume_parse"
       );
       if (res) {

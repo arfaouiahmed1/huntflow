@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { routeError, AppError, readBody } from "@/lib/errors";
 import { LLMSettings } from "@/lib/llm/providers";
-import { generateJSON } from "@/lib/llm/client";
+import { extractJson } from "@/lib/llm/client";
+import { callLLM, resolveChain } from "@/lib/llm/router";
 import { UserProfile, JobApplication } from "@/types";
 import { budgetFor, jobPayloadForBudget, profileForBudget } from "@/lib/llm/context";
 import {
@@ -94,10 +95,9 @@ export async function POST(req: NextRequest) {
       fallback: () => T
     ): Promise<{ data: T; source: "live_llm" | "heuristic_fallback"; provider?: string; model?: string }> => {
       try {
-        const data = await generateJSON<T>(llmSettings, system, user, type);
-        const provider = llmSettings?.providerId || "configured";
-        const model = llmSettings?.model || "default";
-        return { data, source: "live_llm", provider, model };
+        const result = await callLLM({ system, user, json: true, agent: type }, resolveChain(llmSettings));
+        const data = extractJson(result.text) as T;
+        return { data, source: "live_llm", provider: result.providerId, model: result.model };
       } catch {
         /* provider chain exhausted — deterministic fallback keeps the app working */
         return { data: fallback(), source: "heuristic_fallback", provider: "local_heuristic", model: "rule_engine_v1" };

@@ -1,6 +1,9 @@
 import { LLM_PROVIDERS, LLMProvider, LLMProviderConfig, LLMSettings, ProviderKind, llmSettingsFrom } from "./providers";
 import { LLMError } from "./client";
-import { resolveChain } from "./router";
+import { eligible, recordFailure, recordSuccess, resolveChainForAgent } from "./router";
+import { estimateCost } from "./costs";
+import { countTokens, countTokensOf } from "./tokens";
+import { usageRepo } from "@/lib/db";
 
 /**
  * Token-by-token streaming generation across the configured provider chain.
@@ -33,11 +36,10 @@ function providerConfig(p: LLMProvider): LLMProviderConfig {
   return cfg;
 }
 
-/** The first provider in the chain that can serve a plain (non-JSON) completion. */
-function firstUsableProvider(settings: LLMSettings | null | undefined) {
-  const chain = resolveChain(settings);
+/** The first eligible provider in the chain that can serve a plain (non-JSON) completion. */
+function firstUsableProvider(settings: LLMSettings | null | undefined, agent: string) {
+  const chain = eligible(resolveChainForAgent(agent, settings), false);
   for (const p of chain) {
-    if (!p.enabled) continue;
     const cfg = providerConfig(p);
     if (cfg.needsKey && !p.apiKey) continue;
     return { provider: p, cfg };
@@ -132,17 +134,51 @@ export function extractDelta(kind: ProviderKind, frame: unknown): string {
 export async function* generateTextStream(
   settings: LLMSettings | null | undefined,
   system: string,
-  user: string
+  user: string,
+  agent = "generate"
 ): AsyncGenerator<string> {
-  const usable = firstUsableProvider(settings);
+  const started = Date.now();
+  const promptTokens = countTokensOf([
+    { role: "system", content: system },
+    { role: "user", content: user },
+  ]);
+
+  let usable: { provider: LLMProvider; cfg: LLMProviderConfig } | null;
+  try {
+    usable = firstUsableProvider(settings, agent);
+  } catch (err) {
+    usageRepo.log({
+      agent,
+      kind: "completion",
+      status: "error",
+      promptTokens,
+      completionTokens: 0,
+      latencyMs: Date.now() - started,
+      costEst: 0,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
   if (!usable) {
-    throw new LLMError("No eligible streaming provider in chain", undefined, "CHAIN_EXHAUSTED");
+    const error = new LLMError("No eligible streaming provider in chain", undefined, "CHAIN_EXHAUSTED");
+    usageRepo.log({
+      agent,
+      kind: "completion",
+      status: "error",
+      promptTokens,
+      completionTokens: 0,
+      latencyMs: Date.now() - started,
+      costEst: 0,
+      error: error.message,
+    });
+    throw error;
   }
   const { provider, cfg } = usable;
   const providerSettings = llmSettingsFrom(provider);
 
   const controller = new AbortController();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let output = "";
   const armIdle = () => {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => controller.abort(), IDLE_TIMEOUT);
@@ -156,7 +192,7 @@ export async function* generateTextStream(
     try {
       res = await fetch(requestUrl(cfg.kind, providerSettings), {
         method: "POST",
-        headers: requestHeaders(cfg.kind, provider.id, providerSettings),
+        headers: requestHeaders(cfg.kind, cfg.id, providerSettings),
         signal: controller.signal,
         body: JSON.stringify(requestBody(cfg.kind, providerSettings, system, user)),
       });
@@ -203,7 +239,10 @@ export async function* generateTextStream(
           continue; // folded/partial frame — ignore
         }
         const delta = extractDelta(kind, frame);
-        if (delta) yield delta;
+        if (delta) {
+          output += delta;
+          yield delta;
+        }
       }
     }
 
@@ -221,8 +260,43 @@ export async function* generateTextStream(
         continue; // non-JSON trailer
       }
       const delta = extractDelta(kind, frame);
-      if (delta) yield delta;
+      if (delta) {
+        output += delta;
+        yield delta;
+      }
     }
+
+    recordSuccess(provider.id);
+    const completionTokens = countTokens(output);
+    usageRepo.log({
+      agent,
+      kind: "completion",
+      provider: provider.id,
+      model: providerSettings.model,
+      status: "ok",
+      promptTokens,
+      completionTokens,
+      latencyMs: Date.now() - started,
+      costEst: estimateCost(provider.providerId || provider.id, promptTokens, completionTokens) ?? 0,
+    });
+  } catch (err) {
+    recordFailure(provider.id);
+    const completionTokens = countTokens(output);
+    usageRepo.log({
+      agent,
+      kind: "completion",
+      provider: provider.id,
+      model: providerSettings.model,
+      status: "error",
+      promptTokens,
+      completionTokens,
+      latencyMs: Date.now() - started,
+      costEst: completionTokens > 0
+        ? (estimateCost(provider.providerId || provider.id, promptTokens, completionTokens) ?? 0)
+        : 0,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
   } finally {
     clearTimeout(idleTimer);
   }

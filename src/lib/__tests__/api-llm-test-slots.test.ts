@@ -77,4 +77,79 @@ describe("POST /api/llm/test with a duplicate key slot", () => {
     expect(response.status).toBe(200);
     expect(callLLM).toHaveBeenCalledWith(expect.any(Object), [expect.objectContaining({ id: "ollama" })]);
   });
+
+  it("allows a keyless custom provider or multi-slot ollama when testing the default chain", async () => {
+    resolveChain.mockReturnValue([
+      {
+        id: "custom-local",
+        providerId: "custom",
+        label: "LM Studio",
+        kind: "openai",
+        apiKey: "",
+        model: "local-model",
+        baseURL: "http://127.0.0.1:1234/v1",
+        temperature: 0.7,
+        enabled: true,
+        capabilities: ["json"],
+      },
+    ]);
+    callLLM.mockResolvedValue({ text: "OK", providerId: "custom-local", model: "local-model", attempts: 0 });
+
+    const customRes = await POST(
+      new NextRequest("http://localhost/api/llm/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(customRes.status).toBe(200);
+
+    resolveChain.mockReturnValue([
+      {
+        id: "ollama-2",
+        providerId: "ollama",
+        label: "Ollama 2",
+        kind: "openai",
+        apiKey: "",
+        model: "qwen2.5-coder:7b",
+        baseURL: "http://127.0.0.1:11434/v1",
+        temperature: 0.7,
+        enabled: true,
+        capabilities: ["json", "embeddings", "cheap"],
+      },
+    ]);
+    callLLM.mockResolvedValue({ text: "OK", providerId: "ollama-2", model: "qwen2.5-coder:7b", attempts: 0 });
+
+    const ollamaRes = await POST(
+      new NextRequest("http://localhost/api/llm/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(ollamaRes.status).toBe(200);
+
+    resolveChain.mockReturnValue([
+      {
+        id: "openai",
+        providerId: "openai",
+        label: "OpenAI",
+        kind: "openai",
+        apiKey: "",
+        model: "gpt-4o-mini",
+        baseURL: "https://api.openai.com/v1",
+        temperature: 0.7,
+        enabled: true,
+        capabilities: ["json"],
+      },
+    ]);
+    const missingKeyRes = await POST(
+      new NextRequest("http://localhost/api/llm/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }),
+    );
+    expect(missingKeyRes.status).toBe(400);
+  });
 });

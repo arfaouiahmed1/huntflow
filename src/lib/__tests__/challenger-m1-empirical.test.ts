@@ -21,12 +21,13 @@ import {
   vaultRepo,
 } from "@/lib/db";
 import { testProfile } from "@/agents/__tests__/fixtures";
-import { generateJSON } from "@/lib/llm/client";
+import { callLLM } from "@/lib/llm/router";
 
-vi.mock("@/lib/llm/client", () => ({
-  generateJSON: vi.fn(),
+vi.mock("@/lib/llm/router", async (orig) => ({
+  ...(await orig<typeof import("@/lib/llm/router")>()),
+  callLLM: vi.fn(),
 }));
-const mockGenerateJSON = vi.mocked(generateJSON);
+const mockCallLLM = vi.mocked(callLLM);
 
 function makeReq(url: string, method: string = "GET", body?: unknown) {
   return new NextRequest(url, {
@@ -294,7 +295,7 @@ describe("Adversarial Challenge Suite — Milestone 1 API Contracts", () => {
     };
 
     it("allows global types without job object", async () => {
-      mockGenerateJSON.mockRejectedValue(new Error("no provider"));
+      mockCallLLM.mockRejectedValue(new Error("no provider"));
 
       // 1. recommendations
       const resRecs = await POST_GENERATE(
@@ -368,7 +369,7 @@ describe("Adversarial Challenge Suite — Milestone 1 API Contracts", () => {
     });
 
     it("handles minimal profile gracefully with fallback defaults", async () => {
-      mockGenerateJSON.mockRejectedValue(new Error("no provider"));
+      mockCallLLM.mockRejectedValue(new Error("no provider"));
       const res = await POST_GENERATE(
         makeReq("http://localhost/api/generate", "POST", {
           type: "recommendations",

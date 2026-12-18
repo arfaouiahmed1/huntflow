@@ -18,9 +18,17 @@ describe("estimateCost", () => {
     expect(cost).toBeCloseTo(1.25, 6);
   });
 
+  it("returns null for catalog providers without documented pricing", () => {
+    for (const id of ["cerebras", "fireworks", "perplexity", "nvidia"]) {
+      expect(estimateCost(id, 1_000_000, 1_000_000)).toBeNull();
+    }
+  });
+
   it("scales linearly with tokens", () => {
     const half = estimateCost("openai", 500_000, 250_000);
     const full = estimateCost("openai", 1_000_000, 500_000);
-    expect(half * 2).toBeCloseTo(full, 6);
+    expect(half).not.toBeNull();
+    expect(full).not.toBeNull();
+    expect(half! * 2).toBeCloseTo(full!, 6);
   });
 });

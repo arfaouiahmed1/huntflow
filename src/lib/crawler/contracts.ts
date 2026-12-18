@@ -203,7 +203,7 @@ export interface CrawlerRunError {
 export interface CrawlerRunSummary {
   runId: string;
   channel: CrawlerChannel | "all";
-  status: "pending" | "running" | "completed" | "partial" | "failed";
+  status: "pending" | "running" | "ingesting" | "completed" | "partial" | "skipped" | "failed";
   startedAt: string;
   finishedAt?: string;
   plannedSources: number;

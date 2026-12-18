@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { POST as POST_COLLECTION } from "@/app/api/data/[collection]/route";
 import { GET as GET_STATS } from "@/app/api/data/stats/route";
 import { GET as GET_EXPORT } from "@/app/api/data/export/route";
@@ -57,12 +57,18 @@ describe("Tier 4: Real-World Scenarios — Full-Lifecycle Candidate Career Autom
 
   it("Journey 1: The Complete Candidate Job Application Lifecycle (Discovery -> Track -> Fit -> Prep -> Apply -> Stats)", async () => {
     // 1. Live Discovery Crawl
-    const crawlReq = createJsonRequest("http://localhost/api/crawl", "POST", {
-      category: "frontend",
-      keyword: "TypeScript",
-      limit: 10,
-    });
-    const crawlRes = await POST_CRAWL(crawlReq);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    let crawlRes: Response;
+    try {
+      const crawlReq = createJsonRequest("http://localhost/api/crawl", "POST", {
+        category: "frontend",
+        keyword: "TypeScript",
+        limit: 10,
+      });
+      crawlRes = await POST_CRAWL(crawlReq);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(crawlRes.status).toBe(200);
 
     // 2. Track Opportunity with Screenshot proof

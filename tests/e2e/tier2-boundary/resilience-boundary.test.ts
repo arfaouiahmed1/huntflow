@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { POST as POST_COLLECTION } from "@/app/api/data/[collection]/route";
 import { POST as POST_CRAWL } from "@/app/api/crawl/route";
 import { POST as POST_MAIL_TEST } from "@/app/api/mail/test/route";
@@ -167,18 +167,23 @@ describe("Tier 2: Boundary & Corner Cases — Adversarial Resilience & Sidecar F
   });
 
   it("9. Crawl endpoint (POST /api/crawl) handles Scrapling sidecar offline gracefully with offline: true", async () => {
-    const req = createJsonRequest("http://localhost/api/crawl", "POST", {
-      category: "frontend",
-      keyword: "react",
-      limit: 10,
-    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    try {
+      const req = createJsonRequest("http://localhost/api/crawl", "POST", {
+        category: "frontend",
+        keyword: "react",
+        limit: 10,
+      });
 
-    const res = await POST_CRAWL(req);
-    expect(res.status).toBe(200);
+      const res = await POST_CRAWL(req);
+      expect(res.status).toBe(200);
 
-    const body = await parseResponse<{ success: boolean; offline?: boolean; jobs: unknown[] }>(res);
-    expect(body.success).toBe(true);
-    expect(Array.isArray(body.jobs)).toBe(true);
+      const body = await parseResponse<{ success: boolean; offline?: boolean; jobs: unknown[] }>(res);
+      expect(body.success).toBe(true);
+      expect(Array.isArray(body.jobs)).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("10. Email test endpoint (POST /api/mail/test) handles missing IMAP/SMTP credentials with 400", async () => {

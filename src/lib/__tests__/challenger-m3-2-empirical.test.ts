@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { resetDatabase, jobsRepo } from "@/lib/db";
 import { JobApplication, ApplicationStatus } from "@/types";
 import { POST as CRAWL_POST } from "@/app/api/crawl/route";
@@ -95,20 +95,25 @@ describe("Milestone 3 Iteration 2 — Empirical Verification & Adversarial Chall
     });
 
     it("verifies live /api/crawl endpoint returns graceful offline status when sidecar is offline without throwing unhandled exceptions", async () => {
-      const crawlReq = new NextRequest("http://localhost:3000/api/crawl", {
-        method: "POST",
-        body: JSON.stringify({ category: "all", limit: 5, concurrency: 4 }),
-      });
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+      try {
+        const crawlReq = new NextRequest("http://localhost:3000/api/crawl", {
+          method: "POST",
+          body: JSON.stringify({ category: "all", limit: 5, concurrency: 4 }),
+        });
 
-      const crawlRes = await CRAWL_POST(crawlReq);
-      expect(crawlRes.status).toBe(200);
+        const crawlRes = await CRAWL_POST(crawlReq);
+        expect(crawlRes.status).toBe(200);
 
-      const data = await crawlRes.json();
-      expect(data).toHaveProperty("jobs");
-      expect(Array.isArray(data.jobs)).toBe(true);
-      // When Python sidecar is not running, offline flag must be true
-      expect(data.offline).toBe(true);
-      expect(data.jobs).toHaveLength(0);
+        const data = await crawlRes.json();
+        expect(data).toHaveProperty("jobs");
+        expect(Array.isArray(data.jobs)).toBe(true);
+        // When Python sidecar is not running, offline flag must be true
+        expect(data.offline).toBe(true);
+        expect(data.jobs).toHaveLength(0);
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

@@ -184,7 +184,7 @@ describe("Task 9 — BoardLiveCard renders structured states with data-testid", 
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { BoardLiveCard } = await import("@/components/crawler/BoardLiveCard");
 
-    const statuses: Array<"idle" | "running" | "success" | "failed" | "error"> = ["idle", "running", "success", "failed", "error"];
+    const statuses: Array<"idle" | "running" | "success" | "failed" | "error" | "skipped"> = ["idle", "running", "success", "failed", "error", "skipped"];
     for (const status of statuses) {
       const html = renderToStaticMarkup(
         React.createElement(BoardLiveCard, {
@@ -195,7 +195,7 @@ describe("Task 9 — BoardLiveCard renders structured states with data-testid", 
           status,
           found: status === "success" ? 12 : 0,
           matched: status === "success" ? 4 : 0,
-          error: status === "failed" || status === "error" ? "HTTP 403" : null,
+          error: status === "failed" || status === "error" ? "HTTP 403" : status === "skipped" ? "requires a company token" : null,
           concurrency: 4,
           workerId: status === "running" ? 2 : null,
           message: status === "running" ? "Starting WeWorkRemotely…" : null,
@@ -209,6 +209,11 @@ describe("Task 9 — BoardLiveCard renders structured states with data-testid", 
       if (status === "failed" || status === "error") {
         expect(html).toContain('data-testid="board-error"');
         expect(html).toContain("HTTP 403");
+      }
+      if (status === "skipped") {
+        expect(html).toContain('data-testid="board-error"');
+        expect(html).toContain("requires a company token");
+        expect(html).toContain("Skipped");
       }
       if (status === "success") {
         expect(html).toContain(">12<"); // found count visible

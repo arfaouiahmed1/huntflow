@@ -44,7 +44,7 @@ describe("Task 10 — queued discoveries are queryable via GET /api/discovery/in
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ jobs: crawledJobs }), { status: 200 })));
   });
   it("POST /api/crawl queues inbox items that GET /api/discovery/inbox returns (tracker stays clean)", async () => {
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.offline).toBe(false);
@@ -73,7 +73,7 @@ describe("Task 10 — queued discoveries are queryable via GET /api/discovery/in
 
   it("refreshData rehydrates: second GET after manual upsert sees the manual job only", async () => {
     // first crawl queues 2 in the inbox; tracker stays empty
-    await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     expect(jobsRepo.list().length).toBe(0);
     expect(discoveryQueueRepo.counts().pending).toBe(2);
 
@@ -122,7 +122,7 @@ describe("Task 10 — concurrency defaults to 1 when cloudinarySettings.concurre
   it("undefined concurrency -> defaults to 1 (no stored setting)", async () => {
     settingsRepo.wipe(); // no cloudinary_settings row
     capturedConcurrency = null;
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 })); // no body.concurrency
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true })); // no body.concurrency
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.concurrency).toBe(1);
@@ -132,7 +132,7 @@ describe("Task 10 — concurrency defaults to 1 when cloudinarySettings.concurre
   it("concurrency = 0 in cloudinary_settings -> defaults to 1", async () => {
     settingsRepo.set("cloudinary_settings", JSON.stringify({ concurrency: 0 }));
     capturedConcurrency = null;
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.concurrency).toBe(1);
@@ -142,7 +142,7 @@ describe("Task 10 — concurrency defaults to 1 when cloudinarySettings.concurre
   it("concurrency = undefined in cloudinary_settings -> defaults to 1", async () => {
     settingsRepo.set("cloudinary_settings", JSON.stringify({ cloudName: "test", concurrency: undefined }));
     capturedConcurrency = null;
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.concurrency).toBe(1);
@@ -152,7 +152,7 @@ describe("Task 10 — concurrency defaults to 1 when cloudinarySettings.concurre
   it("explicit body concurrency overrides stored fallback", async () => {
     settingsRepo.set("cloudinary_settings", JSON.stringify({ concurrency: 0 }));
     capturedConcurrency = null;
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, concurrency: 5 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, concurrency: 5, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.concurrency).toBe(5);
@@ -160,7 +160,7 @@ describe("Task 10 — concurrency defaults to 1 when cloudinarySettings.concurre
   });
 
   it("16 is max clamp for concurrency", async () => {
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, concurrency: 99 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, concurrency: 99, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.concurrency).toBe(16); // response may echo min(max) after data.concurrency check; captured should be 16
@@ -192,7 +192,7 @@ describe("Task 10 — source_ids filtering works", () => {
 
   it("forwards sourceIds -> source_ids to sidecar", async () => {
     const ids = ["weworkremotely", "remoteok"];
-    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: ids }));
+    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: ids, wait: true }));
     expect(res.status).toBe(200);
     expect(capturedSourceIds).toEqual(ids);
     // sidecar received source_ids correctly
@@ -202,7 +202,7 @@ describe("Task 10 — source_ids filtering works", () => {
     const many = [...Array(60)].map((_, i) => `src-${i}`);
     // inject invalid entries
     const mixed = [...many, "", null as unknown as string, 123 as unknown as string];
-    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: mixed as unknown as string[] }));
+    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: mixed as unknown as string[], wait: true }));
     expect(res.status).toBe(200);
     expect(Array.isArray(capturedSourceIds)).toBe(true);
     expect((capturedSourceIds as string[]).length).toBe(50);
@@ -211,13 +211,13 @@ describe("Task 10 — source_ids filtering works", () => {
   });
 
   it("omits source_ids when no array provided (undefined -> sidecar gets undefined)", async () => {
-    const res = await POST(post({ category: "all", keyword: "dev", limit: 10 })); // no sourceIds
+    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, wait: true })); // no sourceIds
     expect(res.status).toBe(200);
     expect(capturedSourceIds).toBeUndefined();
   });
 
   it("empty sourceIds array -> forwards empty array", async () => {
-    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: [] }));
+    const res = await POST(post({ category: "all", keyword: "dev", limit: 10, sourceIds: [], wait: true }));
     expect(res.status).toBe(200);
     expect(capturedSourceIds).toEqual([]);
   });

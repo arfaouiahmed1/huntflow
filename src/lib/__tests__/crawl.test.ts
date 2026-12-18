@@ -3,10 +3,11 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import { POST } from "@/app/api/crawl/route";
+import { GET as GET_RUN } from "@/app/api/crawl/runs/[id]/route";
 import { GET as GET_AGENT_HEALTH } from "@/app/api/agent/health/route";
 import { AGENT_BASE_URL } from "@/lib/agentClient";
 import { dedupKey } from "@/lib/dedup";
-import { discoveryQueueRepo, jobsRepo, settingsRepo } from "@/lib/db";
+import { crawlerRunsRepo, discoveryQueueRepo, jobsRepo, savedSearchesRepo, settingsRepo } from "@/lib/db";
 import { NextRequest } from "next/server";
 
 function post(body: unknown) {
@@ -14,6 +15,12 @@ function post(body: unknown) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  });
+}
+
+function getRun(id: string) {
+  return GET_RUN(new NextRequest(`http://localhost/api/crawl/runs/${id}`), {
+    params: Promise.resolve({ id }),
   });
 }
 
@@ -92,7 +99,7 @@ describe("POST /api/crawl — online sidecar", () => {
   });
 
   it("scores every crawled job and queues it in the inbox without touching the tracker", async () => {
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.offline).toBe(false);
@@ -124,7 +131,7 @@ describe("POST /api/crawl — online sidecar", () => {
   });
 
   it("sorts by match score descending", async () => {
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     const data = await res.json();
     const scores = data.jobs.map((j: { matchScore: number }) => j.matchScore);
     expect([...scores].sort((a, b) => b - a)).toEqual(scores);
@@ -136,7 +143,7 @@ describe("POST /api/crawl — online sidecar", () => {
       company: "Acme",
       url: "https://acme.io/jobs/1",
     });
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     const data = await res.json();
     expect(data.count).toBe(1);
     expect(data.jobs[0].url).toBe("https://globex.io/jobs/2");
@@ -147,7 +154,7 @@ describe("POST /api/crawl — online sidecar", () => {
       "crawl_decisions",
       JSON.stringify({ "https://acme.io/jobs/1": "skipped" })
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     const data = await res.json();
     expect(data.count).toBe(1);
     expect(data.jobs[0].url).toBe("https://globex.io/jobs/2");
@@ -162,7 +169,7 @@ describe("POST /api/crawl — online sidecar", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(JSON.stringify({ jobs: batch }), { status: 200 }))
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     const data = await res.json();
     expect(data.count).toBe(2);
   });
@@ -175,7 +182,7 @@ describe("POST /api/crawl — online sidecar", () => {
       company: "GhostCo",
       url: "https://ghostco.io/old",
     });
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.count).toBe(2);
@@ -212,7 +219,7 @@ describe("POST /api/crawl — online sidecar", () => {
         )
       )
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 20 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 20, wait: true }));
     const data = await res.json();
     expect(data.runId).toBe("abc123def456");
     expect(data.boardsCrawled).toBe(7);
@@ -246,7 +253,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
         new Response(JSON.stringify({ detail: "Missing or invalid X-Huntflow-Token" }), { status: 401 })
       )
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(401);
     const data = await res.json();
     expect(data).toMatchObject({
@@ -269,7 +276,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
         )
       )
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(422);
     const data = await res.json();
     expect(data.success).toBe(false);
@@ -295,7 +302,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
         )
       )
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(502);
     const data = await res.json();
     expect(data).toMatchObject({
@@ -313,7 +320,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "Failed to load sources" }), { status: 500 }))
     );
-    const res500 = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res500 = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res500.status).toBe(500);
     expect((await res500.json()).offline).toBe(false);
   });
@@ -323,7 +330,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
       "fetch",
       vi.fn().mockRejectedValue(new DOMException("The operation was aborted due to timeout", "TimeoutError"))
     );
-    const res = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const res = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(res.status).toBe(504);
     const data = await res.json();
     expect(data.success).toBe(false);
@@ -336,7 +343,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
       cause: new AggregateError([Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" })]),
     });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(connRefused));
-    const offlineRes = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const offlineRes = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(offlineRes.status).toBe(200);
     expect(await offlineRes.json()).toMatchObject({ success: true, offline: true, count: 0 });
 
@@ -344,14 +351,14 @@ describe("POST /api/crawl — honest error and status mapping", () => {
       cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
     });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(connReset));
-    const resetRes = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const resetRes = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(resetRes.status).toBe(502);
     expect(await resetRes.json()).toMatchObject({ success: false, offline: false });
   });
 
   it("returns 502 on invalid JSON or 200 payload reporting failure", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{bad json", { status: 200 })));
-    const badJsonRes = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const badJsonRes = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(badJsonRes.status).toBe(502);
     expect((await badJsonRes.json()).offline).toBe(false);
 
@@ -359,7 +366,7 @@ describe("POST /api/crawl — honest error and status mapping", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: false, error: "connector boom" }), { status: 200 }))
     );
-    const failedOkRes = await POST(post({ category: "all", keyword: "developer", limit: 10 }));
+    const failedOkRes = await POST(post({ category: "all", keyword: "developer", limit: 10, wait: true }));
     expect(failedOkRes.status).toBe(502);
     expect(await failedOkRes.json()).toMatchObject({ success: false, offline: false, error: "connector boom" });
   });
@@ -417,13 +424,253 @@ describe("POST /api/crawl — honest error and status mapping", () => {
         )
       )
     );
-    const res = await POST(post({ channel: "ats", keyword: "dev", limit: 10 }));
+    const res = await POST(post({ channel: "ats", keyword: "dev", limit: 10, wait: true }));
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.status).toBe("skipped");
     expect(data.sourceResults).toEqual([
       { id: "greenhouse", name: "Greenhouse", status: "skipped", error: "requires a company token" },
     ]);
+  });
+});
+
+describe("POST /api/crawl — background start & GET /api/crawl/runs/[id]", () => {
+  beforeEach(() => {
+    jobsRepo.removeAll();
+    discoveryQueueRepo.deleteAll();
+    crawlerRunsRepo.deleteAll();
+    savedSearchesRepo.deleteAll();
+    settingsRepo.wipe();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("starts a background run via /crawl/start and returns 202 immediately", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ run_id: "bg-run-1", status: "running", planned_sources: 5 }), { status: 202 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await POST(post({ channel: "all", keyword: "react", limit: 15, concurrency: 2 }));
+    expect(res.status).toBe(202);
+    const data = await res.json();
+    expect(data).toMatchObject({
+      success: true,
+      runId: "bg-run-1",
+      status: "running",
+      plannedSources: 5,
+      concurrency: 2,
+      offline: false,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url] = fetchMock.mock.calls[0] as [string];
+    expect(url).toBe(`${AGENT_BASE_URL}/crawl/start`);
+    expect(crawlerRunsRepo.get("bg-run-1")?.status).toBe("running");
+  });
+
+  it("maps start errors honestly (timeout 504, missing run_id 502, unreachable offline)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError"))
+    );
+    const timeoutRes = await POST(post({ channel: "all", keyword: "react" }));
+    expect(timeoutRes.status).toBe(504);
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: "running" }), { status: 202 })));
+    const badRes = await POST(post({ channel: "all", keyword: "react" }));
+    expect(badRes.status).toBe(502);
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    const offRes = await POST(post({ channel: "all", keyword: "react" }));
+    expect(offRes.status).toBe(200);
+    expect(await offRes.json()).toMatchObject({ success: true, offline: true, runId: null });
+  });
+
+  it("returns running progress, ingests once on completion, and skips re-ingest on repeat polls", async () => {
+    const recordRunSpy = vi.spyOn(savedSearchesRepo, "recordRun");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ run_id: "bg-run-2", status: "running", planned_sources: 2 }), { status: 202 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            run_id: "bg-run-2",
+            status: "running",
+            planned_sources: 2,
+            boards_crawled: 1,
+            concurrency: 2,
+            source_results: [
+              { id: "arbeitnow", name: "Arbeitnow", status: "success", found: 2, matched: 1, error: null },
+            ],
+            jobs: null,
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            run_id: "bg-run-2",
+            status: "partial",
+            planned_sources: 2,
+            boards_crawled: 2,
+            concurrency: 2,
+            source_results: [
+              { id: "arbeitnow", name: "Arbeitnow", status: "success", found: 2, matched: 2, error: null },
+              { id: "remotive", name: "Remotive", status: "failed", found: 0, matched: 0, error: "HTTP 503" },
+            ],
+            jobs: crawledJobs,
+          }),
+          { status: 200 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const startRes = await POST(
+      post({ channel: "all", keyword: "react", limit: 10, concurrency: 2, saveSearchId: "ss-1" })
+    );
+    expect(startRes.status).toBe(202);
+
+    const midRes = await getRun("bg-run-2");
+    expect(midRes.status).toBe(200);
+    const midData = await midRes.json();
+    expect(midData).toMatchObject({ status: "running", ingested: false, plannedSources: 2, boardsCrawled: 1 });
+    expect(discoveryQueueRepo.counts().total).toBe(0);
+
+    const doneRes = await getRun("bg-run-2");
+    expect(doneRes.status).toBe(200);
+    const doneData = await doneRes.json();
+    expect(doneData).toMatchObject({
+      success: true,
+      runId: "bg-run-2",
+      status: "partial",
+      ingested: true,
+      count: 2,
+      queued: 2,
+      boardsCrawled: 2,
+    });
+    expect(discoveryQueueRepo.counts().pending).toBe(2);
+    expect(recordRunSpy).toHaveBeenCalledTimes(1);
+    expect(crawlerRunsRepo.get("bg-run-2")?.status).toBe("partial");
+    expect(crawlerRunsRepo.get("bg-run-2")?.errors).toEqual([
+      { sourceId: "remotive", error: "HTTP 503", recoverable: true },
+    ]);
+
+    // Second poll reads stored result without calling the sidecar or double-inserting.
+    const repeatRes = await getRun("bg-run-2");
+    expect(repeatRes.status).toBe(200);
+    const repeatData = await repeatRes.json();
+    expect(repeatData).toMatchObject({
+      success: true,
+      runId: "bg-run-2",
+      status: "partial",
+      ingested: true,
+      count: 2,
+      queued: 2,
+    });
+    expect(repeatData.sourceResults).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(discoveryQueueRepo.counts().pending).toBe(2);
+    expect(recordRunSpy).toHaveBeenCalledTimes(1);
+    recordRunSpy.mockRestore();
+  });
+
+  it("marks run failed on sidecar down, unknown run id (404), timeout, and all-boards failure", async () => {
+    const cases: Array<{ id: string; setup: () => void; status: number; offline: boolean; errRe: RegExp }> = [
+      {
+        id: "bg-down",
+        setup: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed"))),
+        status: 503,
+        offline: true,
+        errRe: /unreachable/i,
+      },
+      {
+        id: "bg-missing-sidecar",
+        setup: () =>
+          vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail: "Unknown crawl run 'bg-missing-sidecar'" }), { status: 404 }))
+          ),
+        status: 404,
+        offline: false,
+        errRe: /Unknown crawl run/i,
+      },
+      {
+        id: "bg-timeout",
+        setup: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError"))),
+        status: 504,
+        offline: false,
+        errRe: /timed out/i,
+      },
+      {
+        id: "bg-all-failed",
+        setup: () =>
+          vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(
+              new Response(
+                JSON.stringify({
+                  run_id: "bg-all-failed",
+                  status: "failed",
+                  error: "HTTP 502",
+                  boards_crawled: 1,
+                  source_results: [{ id: "arbeitnow", name: "Arbeitnow", status: "failed", error: "HTTP 502" }],
+                  jobs: [],
+                }),
+                { status: 200 }
+              )
+            )
+          ),
+        status: 200,
+        offline: false,
+        errRe: /HTTP 502/,
+      },
+    ];
+
+    for (const c of cases) {
+      crawlerRunsRepo.create({ id: c.id, channel: "all", query: "dev", status: "running" });
+      c.setup();
+      const res = await getRun(c.id);
+      expect(res.status).toBe(c.status);
+      const data = await res.json();
+      expect(data.success).toBe(false);
+      expect(data.status).toBe("failed");
+      expect(data.offline).toBe(c.offline);
+      expect(String(data.error)).toMatch(c.errRe);
+      expect(crawlerRunsRepo.get(c.id)?.status).toBe("failed");
+    }
+
+    const unknownRes = await getRun("never-created");
+    expect(unknownRes.status).toBe(404);
+  });
+
+  it("ingests only once across concurrent polls", async () => {
+    crawlerRunsRepo.create({ id: "bg-concurrent", channel: "all", query: "dev", status: "running", meta: { limit: 10 } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () =>
+        new Response(
+          JSON.stringify({
+            run_id: "bg-concurrent",
+            status: "success",
+            planned_sources: 1,
+            boards_crawled: 1,
+            source_results: [{ id: "arbeitnow", name: "Arbeitnow", status: "success", found: 2, matched: 2 }],
+            jobs: crawledJobs,
+          }),
+          { status: 200 }
+        )
+      )
+    );
+    const [r1, r2] = await Promise.all([getRun("bg-concurrent"), getRun("bg-concurrent")]);
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    expect(discoveryQueueRepo.counts().pending).toBe(2);
+    expect(crawlerRunsRepo.get("bg-concurrent")?.status).toBe("completed");
   });
 });
 
@@ -466,21 +713,24 @@ describe("scripts/crawler-worker.mjs — treats HTTP and status errors as failur
       const script = [
         `const warnings = [];`,
         `const logs = [];`,
+        `let sentBody = null;`,
         `console.warn = (...a) => warnings.push(a.join(" "));`,
         `console.log = (...a) => logs.push(a.join(" "));`,
-        `globalThis.fetch = async (url) => {`,
+        `globalThis.fetch = async (url, init) => {`,
         `  if (String(url).includes("/api/worker/status")) {`,
         `    return new Response(JSON.stringify({ success: true, queue: { pending: 0 }, dueSearches: [{ id: "s1", name: "Daily", channel: "all", queryJson: "{}" }] }), { status: 200 });`,
         `  }`,
+        `  sentBody = JSON.parse(String(init?.body || "{}"));`,
         `  return new Response(JSON.stringify(${JSON.stringify(c.body)}), { status: ${c.status} });`,
         `};`,
         `const mod = await import(${JSON.stringify(workerUrl)});`,
         `await mod.runOnce();`,
-        `process.stdout.write(JSON.stringify({ warnings, logs }));`,
+        `process.stdout.write(JSON.stringify({ warnings, logs, sentBody }));`,
       ].join("\n");
 
       const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-      const parsed = JSON.parse(out) as { warnings: string[]; logs: string[] };
+      const parsed = JSON.parse(out) as { warnings: string[]; logs: string[]; sentBody: { wait?: boolean } };
+      expect(parsed.sentBody.wait).toBe(true);
       expect(parsed.warnings.some((w) => w.includes(c.expected))).toBe(true);
       expect(parsed.logs.some((l) => l.includes("crawl done"))).toBe(false);
     }

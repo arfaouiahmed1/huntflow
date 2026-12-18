@@ -1,5 +1,6 @@
 import { getProvider, LLMSettings, ProviderKind } from "./providers";
 import { resolveChain, callLLM, callLLMJSON } from "./router";
+import { callCliProvider, type CliUsage } from "./cli";
 
 export class LLMError extends Error {
   constructor(
@@ -18,6 +19,10 @@ export interface LLMResult {
   model: string;
   /** how many providers were attempted before success (0 = first worked) */
   attempts: number;
+  /** Token counts reported by the provider when available (null = unknown, never estimated for CLI). */
+  usage?: CliUsage | null;
+  /** Estimated USD cost when known; null for subscription CLI providers. */
+  costEst?: number | null;
 }
 
 const REQUEST_TIMEOUT = 60_000;
@@ -215,6 +220,11 @@ export function callProvider(
       return callAnthropic(settings, system, user, jsonMode, maxOutput);
     case "gemini":
       return callGemini(settings, system, user, jsonMode, maxOutput);
+    case "cli":
+      return callCliProvider(settings.providerId, system, user, {
+        model: settings.model || undefined,
+        timeoutMs: settings.timeoutMs,
+      }).then((res) => res.text);
     default:
       return callOpenAICompatible(settings, system, user, jsonMode, maxOutput);
   }

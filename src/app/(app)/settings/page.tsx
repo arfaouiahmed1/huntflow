@@ -49,7 +49,7 @@ import { useAppearance } from "@/context/AppearanceContext";
 import { Button } from "@/components/ui/Button";
 import Checkbox from "@/components/ui/Checkbox";
 import { useToast } from "@/components/ui/Toaster";
-import { LLM_PROVIDERS, LLMProvider, AgentModelRoute, nextProviderSlotId } from "@/lib/llm/providers";
+import { CLI_PROVIDER_IDS, LLM_PROVIDERS, LLMProvider, AgentModelRoute, nextProviderSlotId } from "@/lib/llm/providers";
 import { MailSettings, CloudinarySettings } from "@/types";
 import { cn } from "@/lib/utils";
 import { CloudinarySettingsSchema } from "@/lib/validation";
@@ -328,11 +328,19 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(typeof data.error === "object" ? JSON.stringify(data.error) : (typeof data.error === "string" ? data.error : `HTTP ${res.status}`));
       const latency = typeof data.latencyMs === "number" ? (data.latencyMs as number) : undefined;
       const attempts = typeof data.attempts === "number" ? (data.attempts as number) : undefined;
-      setTestResults((r) => ({ ...r, [p.id]: { ok: true, latency, attempts } }));
-      const modelLabel = typeof data.model === "string" ? (data.model as string) : p.label;
+      const version = typeof data.version === "string" ? (data.version as string) : null;
+      const loggedIn = typeof data.loggedIn === "boolean" ? (data.loggedIn as boolean) : null;
+      setTestResults((r) => ({ ...r, [p.id]: { ok: true, latency, attempts, version, loggedIn } }));
       const latencyStr = latency !== undefined ? `${latency}ms` : "?";
-      const attemptsStr = attempts !== undefined ? ` · ${attempts} attempt${attempts === 1 ? "" : "s"}` : "";
-      success(`Connected — ${modelLabel} · ${latencyStr}${attemptsStr} (PER_PROVIDER_ATTEMPTS=3, 429/408 jitter)`);
+      if (p.kind === "cli") {
+        const versionStr = version ? ` · ${version}` : "";
+        const loginStr = loggedIn === null ? " (login not checked)" : "";
+        success(`CLI ready — ${p.label}${versionStr}${loginStr} · ${latencyStr}`);
+      } else {
+        const modelLabel = typeof data.model === "string" ? (data.model as string) : p.label;
+        const attemptsStr = attempts !== undefined ? ` · ${attempts} attempt${attempts === 1 ? "" : "s"}` : "";
+        success(`Connected — ${modelLabel} · ${latencyStr}${attemptsStr} (PER_PROVIDER_ATTEMPTS=3, 429/408 jitter)`);
+      }
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : (typeof err === "object" && err !== null ? JSON.stringify(err) : String(err));
       setTestResults((r) => ({ ...r, [p.id]: { ok: false, error: errMsg } }));
@@ -1188,6 +1196,29 @@ export default function SettingsPage() {
             value={addId}
             onChange={(id) => {
               if (!id) return;
+              if (id === "__cli__") {
+                const defaultCli = LLM_PROVIDERS.find((c) => c.id === CLI_PROVIDER_IDS[0]);
+                if (defaultCli) {
+                  const slotId = nextProviderSlotId(chain, defaultCli.id);
+                  updateProviders([
+                    ...chain,
+                    {
+                      id: slotId,
+                      label: defaultCli.label,
+                      providerId: defaultCli.id,
+                      kind: "cli",
+                      apiKey: "",
+                      model: "",
+                      timeoutMs: 120_000,
+                      temperature: 0.7,
+                      enabled: true,
+                      capabilities: defaultCli.capabilities ?? ["json"],
+                    },
+                  ]);
+                }
+                setAddId("");
+                return;
+              }
               const cfg = LLM_PROVIDERS.find((c) => c.id === id);
               if (cfg) {
                 const slotId = nextProviderSlotId(chain, cfg.id);
@@ -1212,7 +1243,12 @@ export default function SettingsPage() {
             }}
             options={[
               { value: "", label: "Add a provider…" },
-              ...LLM_PROVIDERS.map((c) => ({
+              {
+                value: "__cli__",
+                label: "Coding CLI (subscription)",
+                hint: "Uses your local claude, codex, agy, or opencode login.",
+              },
+              ...LLM_PROVIDERS.filter((c) => c.kind !== "cli").map((c) => ({
                 value: c.id,
                 label: chain.some((provider) => provider.providerId === c.id) ? `${c.label} · add another key` : c.label,
                 hint: c.hint,
@@ -2006,6 +2042,8 @@ interface ProviderTestStatus {
   ok?: boolean;
   latency?: number;
   attempts?: number;
+  version?: string | null;
+  loggedIn?: boolean | null;
   error?: string;
 }
 
@@ -2218,6 +2256,77 @@ function ProviderRow({
         </div>
       </div>
 
+      {p.kind === "cli" ? (
+        <div className="mt-2 space-y-2">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[1.1fr_1.4fr_0.8fr_auto]">
+            <Select
+              value={p.providerId}
+              onChange={(nextCliId) => {
+                const cfg = LLM_PROVIDERS.find((c) => c.id === nextCliId && c.kind === "cli");
+                if (cfg) onPatch({ providerId: cfg.id, label: cfg.label, kind: "cli", apiKey: "", baseURL: undefined });
+              }}
+              options={LLM_PROVIDERS.filter((c) => c.kind === "cli").map((c) => ({
+                value: c.id,
+                label: c.label,
+              }))}
+              placeholder="Choose a CLI"
+              ariaLabel={`${p.label} CLI`}
+              className="w-full"
+            />
+            <input
+              className={cn(miniField, "w-full")}
+              value={p.model}
+              placeholder="model id (optional)"
+              title="Optional model id"
+              aria-label={`${p.label} model`}
+              onChange={(e) => onPatch({ model: e.target.value })}
+            />
+            <input
+              className={cn(miniField, "w-full")}
+              type="number"
+              min={1}
+              max={600}
+              value={p.timeoutMs !== undefined ? Math.round(p.timeoutMs / 1000) : ""}
+              placeholder="120s timeout"
+              title="Timeout in seconds"
+              aria-label={`${p.label} timeout seconds`}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const seconds = Number(raw);
+                onPatch({
+                  timeoutMs: raw && Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * 1000) : undefined,
+                });
+              }}
+            />
+            <div className="flex items-center gap-2">
+              <button
+                onClick={onTest}
+                disabled={status?.testing}
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2.5 py-1.5 text-[10px] font-bold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
+              >
+                {status?.testing ? <RefreshCw className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
+                Test
+              </button>
+              <div className="min-w-0 flex-1 truncate text-[10px] text-dim">
+                {status?.testing ? (
+                  "probing…"
+                ) : status?.ok ? (
+                  <span className="text-[var(--chartreuse)]">
+                    ok{status.version ? ` · ${status.version}` : ""}{status.loggedIn === null ? " (login not checked)" : ""} · {status.latency ?? "?"}ms
+                  </span>
+                ) : status?.error ? (
+                  <span className="text-[var(--coral)]">{status.error}</span>
+                ) : (
+                  "untested"
+                )}
+              </div>
+            </div>
+          </div>
+          <p className="text-[10px] text-dim">
+            Uses the CLI&apos;s own login. In Docker, log in once inside the container (see docs/DEPLOYMENT.md).
+          </p>
+        </div>
+      ) : (
       <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_1.6fr_auto]">
         <div className="min-w-0">
           {models?.length ? (
@@ -2288,6 +2397,7 @@ function ProviderRow({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

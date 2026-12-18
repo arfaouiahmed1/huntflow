@@ -99,10 +99,22 @@ Copy `.env.example` and set only the providers in use. Do not commit `.env`.
 
 - `HUNTFLOW_AGENT_TOKEN` authenticates web-to-agent requests.
 - `HUNTFLOW_CRAWL_CONCURRENCY` limits optional agent concurrency.
+- `HUNTFLOW_CLI_TIMEOUT_MS` sets the default hard timeout in milliseconds for CLI subscription providers (default `120000`, clamped to `1000`–`600000`).
 - Provider API keys enable their corresponding LLM or embedding routes.
 - Cloudinary variables opt agent screenshots into external storage.
 
 Application-level provider settings may also be stored through the UI. Those local secrets are not encrypted at rest in the current product.
+
+## CLI subscription providers (optional)
+
+HUNTFLOW can route model calls through the unmodified official vendor CLIs (`claude`, `codex`, `agy`, `opencode`) configured as `Coding CLI (subscription)` entries in **Settings → Agents**.
+
+- **Host mode:** Run Next.js directly on your machine. Each CLI keeps and uses its own existing login; HUNTFLOW never reads, copies, parses, or forwards credential files.
+- **Container mode:** Log in once inside the web container with each CLI's own login command, storing the CLI's config directory in its own named Docker volume so logins persist across restarts. **Never copy a host login into a container.** Codex refresh tokens rotate, so two environments sharing one `auth.json` log each other out.
+- **Terms:** Anthropic's terms forbid using subscription tokens outside its own tools, which is why HUNTFLOW only spawns the official unmodified CLI and never calls vendor APIs with subscription tokens.
+- **Runtime guardrails:** Each call runs with `shell: false`, an allowlisted binary resolved from `PATH`, a fixed argument list with the prompt sent on `stdin`, a fresh empty temporary working directory, a stripped environment (`PATH`, `HOME`, `LANG`, `TERM`, plus that CLI's own config directory variables), a hard timeout killing the process group, capped output (2 MB per stream), and a concurrency limit of 2 per CLI.
+- **Cost ledger:** CLI calls run on a subscription, not per-token billing, so cost is unknown (`null`) rather than estimated. Because `usage_log.cost_est` is `NOT NULL`, rows store `0`.
+- **Flag verification:** flags were checked against each CLI's `--help` on 2026-12-19: `claude` 2.1.353 (including a real call and `claude auth status`), `codex` 0.179.0, `agy` 1.6.1, `opencode` v2.6.4. Prompt delivery on stdin for `agy` and `opencode` has not been confirmed with a live model call. `claude` runs with its tools, global settings, MCP servers and slash commands switched off, so a call costs a few thousand tokens instead of loading your whole personal setup; `--bare` is not used because it skips the subscription login.
 
 ## Health checks
 

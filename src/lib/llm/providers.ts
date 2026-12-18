@@ -24,7 +24,7 @@ export const LLM_PROVIDERS: LLMProviderConfig[] = [
     needsKey: false,
     website: "ollama.ai",
     hint: "100% offline, zero token cost private local inference.",
-    capabilities: ["json", "cheap"],
+    capabilities: ["json", "embeddings", "cheap"],
   },
   {
     id: "openrouter",
@@ -161,17 +161,6 @@ export const LLM_PROVIDERS: LLMProviderConfig[] = [
     website: "build.nvidia.com",
     hint: "NVIDIA-hosted open models via NIM.",
     capabilities: ["json", "long-context", "vision"],
-  },
-  {
-    id: "ollama",
-    label: "Ollama (local)",
-    kind: "openai",
-    baseURL: "http://localhost:11434/v1",
-    defaultModel: "llama3.2",
-    needsKey: false,
-    website: "ollama.com",
-    hint: "Free, private, runs on your machine.",
-    capabilities: ["json", "embeddings", "cheap"],
   },
   {
     id: "custom",

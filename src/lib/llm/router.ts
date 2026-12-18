@@ -1,5 +1,6 @@
 import {
   getProvider,
+  LLM_PROVIDERS,
   LLMProvider,
   LLMSettings,
   llmSettingsFrom,
@@ -33,7 +34,7 @@ export function trackNodeUsage(
   node: string,
   usage: { promptTokens: number; completionTokens: number; latencyMs: number; provider: string },
 ): void {
-  const costEst = estimateCost(usage.provider, usage.promptTokens, usage.completionTokens);
+  const costEst = estimateCost(usage.provider, usage.promptTokens, usage.completionTokens) ?? 0;
   const record: NodeUsageRecord = {
     nodeName: node,
     promptTokens: usage.promptTokens,
@@ -250,7 +251,10 @@ export function resolveChain(llmSettings?: LLMSettings | null): LLMProvider[] {
     seen.add(p.id);
   }
 
-  if (llmSettings?.apiKey || llmSettings?.providerId === "ollama") {
+  const legacyCfg = llmSettings?.providerId
+    ? LLM_PROVIDERS.find((p) => p.id === llmSettings.providerId)
+    : undefined;
+  if (llmSettings && (llmSettings.apiKey || (legacyCfg && !getProvider(legacyCfg.id).needsKey))) {
     const id = llmSettings.providerId || "openrouter";
     if (!seen.has(id)) {
       chain.push(toLLMProvider(llmSettings));
@@ -277,7 +281,7 @@ export function resolveChainForAgent(agent: string, llmSettings?: LLMSettings | 
 }
 
 /** Find the first provider capable of the request that isn't cooling down. */
-function eligible(chain: LLMProvider[], needsJson: boolean): LLMProvider[] {
+export function eligible(chain: LLMProvider[], needsJson: boolean): LLMProvider[] {
   const now = Date.now();
   return chain.filter((p) => {
     if (!p.enabled) return false;
@@ -292,14 +296,14 @@ function eligible(chain: LLMProvider[], needsJson: boolean): LLMProvider[] {
   });
 }
 
-function recordFailure(providerId: string) {
+export function recordFailure(providerId: string) {
   const c = CIRCUIT[providerId] ?? { failures: 0, cooldownUntil: 0 };
   c.failures += 1;
   if (c.failures >= MAX_FAILURES) c.cooldownUntil = Date.now() + COOLDOWN_MS;
   CIRCUIT[providerId] = c;
 }
 
-function recordSuccess(providerId: string) {
+export function recordSuccess(providerId: string) {
   CIRCUIT[providerId] = { failures: 0, cooldownUntil: 0 };
 }
 
@@ -345,7 +349,7 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
           promptTokens,
           completionTokens,
           latencyMs: Date.now() - started,
-          costEst: estimateCost(provider.id, promptTokens, completionTokens),
+          costEst: estimateCost(provider.providerId || provider.id, promptTokens, completionTokens) ?? 0,
         });
         return { text, providerId: provider.id, model: settings.model, attempts: attempts.length };
       } catch (err) {

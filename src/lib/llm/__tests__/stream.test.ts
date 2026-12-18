@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { generateTextStream, extractDelta } from "../stream";
 import { LLMError } from "../client";
 import { invalidateLLMRouterCache } from "../router";
-import { settingsRepo } from "@/lib/db";
+import { estimateCost } from "../costs";
+import { settingsRepo, usageRepo } from "@/lib/db";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -113,5 +114,154 @@ describe("generateTextStream failure behaviour", () => {
     );
     await vi.advanceTimersByTimeAsync(61_000);
     expect(await settled).toMatchObject({ code: "TIMEOUT" });
+  });
+});
+
+describe("generateTextStream router integration", () => {
+  it("honors persisted agent routes and logs ok usage keyed by canonical providerId", async () => {
+    settingsRepo.set(
+      "llm_providers",
+      JSON.stringify([
+        {
+          id: "openai-primary",
+          providerId: "openai",
+          label: "OpenAI",
+          kind: "openai",
+          apiKey: "k-openai",
+          model: "gpt-4o-mini",
+          baseURL: "https://api.openai.com/v1",
+          temperature: 0.7,
+          enabled: true,
+          capabilities: ["json"],
+        },
+        {
+          id: "anthropic-slot",
+          providerId: "anthropic",
+          label: "Anthropic 2",
+          kind: "anthropic",
+          apiKey: "k-anthropic",
+          model: "claude-default",
+          baseURL: "https://api.anthropic.com/v1",
+          temperature: 0.7,
+          enabled: true,
+          capabilities: ["json"],
+        },
+      ]),
+    );
+    settingsRepo.set(
+      "llm_agent_routes",
+      JSON.stringify([
+        {
+          agent: "stream-routed-agent",
+          providerSlotId: "anthropic-slot",
+          model: "claude-route-override",
+        },
+      ]),
+    );
+    invalidateLLMRouterCache();
+    const fetchMock = vi.fn().mockResolvedValue(
+      sse(['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi there"}}\n\n']),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const out = await collect(generateTextStream(undefined, "sys", "usr", "stream-routed-agent"));
+      expect(out).toEqual(["Hi there"]);
+      expect(String(fetchMock.mock.calls[0][0])).toContain("api.anthropic.com");
+      const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+      expect(body.model).toBe("claude-route-override");
+
+      const entry = usageRepo.recent(1)[0];
+      expect(entry).toMatchObject({
+        agent: "stream-routed-agent",
+        kind: "completion",
+        provider: "anthropic-slot",
+        model: "claude-route-override",
+        status: "ok",
+      });
+      expect(entry.promptTokens).toBeGreaterThan(0);
+      expect(entry.completionTokens).toBeGreaterThan(0);
+      expect(entry.costEst).toBeCloseTo(
+        estimateCost("anthropic", entry.promptTokens, entry.completionTokens)!,
+        8,
+      );
+    } finally {
+      settingsRepo.set("llm_providers", "[]");
+      settingsRepo.set("llm_agent_routes", "[]");
+      invalidateLLMRouterCache();
+    }
+  });
+
+  it("opens the shared circuit breaker after failures, skips cooling providers, and logs errors", async () => {
+    settingsRepo.set(
+      "llm_providers",
+      JSON.stringify([
+        {
+          id: "groq-cb-slot",
+          providerId: "groq",
+          label: "Groq flaky",
+          kind: "openai",
+          apiKey: "k-groq",
+          model: "llama-3.3-70b-versatile",
+          baseURL: "https://api.groq.com/openai/v1",
+          temperature: 0.7,
+          enabled: true,
+          capabilities: ["json"],
+        },
+        {
+          id: "ollama-cb-fallback",
+          providerId: "ollama",
+          label: "Ollama fallback",
+          kind: "openai",
+          apiKey: "",
+          model: "qwen2.5-coder:7b",
+          baseURL: "http://127.0.0.1:11434/v1",
+          temperature: 0.7,
+          enabled: true,
+          capabilities: ["json", "embeddings", "cheap"],
+        },
+      ]),
+    );
+    settingsRepo.set("llm_agent_routes", "[]");
+    invalidateLLMRouterCache();
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes("api.groq.com")) {
+        return new Response("down", { status: 503 });
+      }
+      return sse(['data: {"choices":[{"delta":{"content":"fallback ok"}}]}\n\n']);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      for (let i = 0; i < 3; i++) {
+        await expect(collect(generateTextStream(undefined, "s", "u", "stream-cb-test"))).rejects.toMatchObject({
+          code: "HTTP_503",
+        });
+        const errEntry = usageRepo.recent(1)[0];
+        expect(errEntry).toMatchObject({
+          agent: "stream-cb-test",
+          provider: "groq-cb-slot",
+          status: "error",
+        });
+      }
+
+      const out = await collect(generateTextStream(undefined, "s", "u", "stream-cb-test"));
+      expect(out).toEqual(["fallback ok"]);
+      expect(String(fetchMock.mock.calls[3][0])).toContain("127.0.0.1:11434");
+
+      const okEntry = usageRepo.recent(1)[0];
+      expect(okEntry).toMatchObject({
+        agent: "stream-cb-test",
+        provider: "ollama-cb-fallback",
+        model: "qwen2.5-coder:7b",
+        status: "ok",
+        costEst: 0,
+      });
+    } finally {
+      settingsRepo.set("llm_providers", "[]");
+      settingsRepo.set("llm_agent_routes", "[]");
+      invalidateLLMRouterCache();
+    }
   });
 });

@@ -267,7 +267,15 @@ export function cleanAutoApplyLogs(v: unknown): AutoApplyLog[] {
 
 export const APPLY_AGENT_STATUSES = ["applied", "manual_required", "failed", "skipped"] as const;
 
-export const ASSISTANT_TOOLS = ["pipeline_summary", "search_jobs", "search_vault", "remember", "access_email"] as const;
+export const ASSISTANT_TOOLS = [
+  "pipeline_summary",
+  "search_jobs",
+  "search_vault",
+  "remember",
+  "access_email",
+  "company_intel",
+  "salary_intel",
+] as const;
 
 /* ------------------------------ resume builder ------------------------------ */
 

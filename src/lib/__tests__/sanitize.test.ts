@@ -15,6 +15,7 @@ import {
   cleanPipelineReport,
   cleanAutoApplyLogs,
   cleanAssistantDecision,
+  ASSISTANT_TOOLS,
 } from "@/lib/llm/sanitize";
 
 describe("primitives", () => {
@@ -221,6 +222,37 @@ describe("cleanAssistantDecision", () => {
       tool: "remember",
       args: { content: "note" },
       note: "n",
+    });
+  });
+
+  it("accepts company_intel and salary_intel router outputs", () => {
+    expect(ASSISTANT_TOOLS).toContain("company_intel");
+    expect(ASSISTANT_TOOLS).toContain("salary_intel");
+    expect(
+      cleanAssistantDecision({
+        action: "tool",
+        tool: "company_intel",
+        args: { company: "Acme" },
+        note: "employer review",
+      }),
+    ).toEqual({
+      action: "tool",
+      tool: "company_intel",
+      args: { company: "Acme" },
+      note: "employer review",
+    });
+    expect(
+      cleanAssistantDecision({
+        action: "tool",
+        tool: "salary_intel",
+        args: { company: "Acme" },
+        note: "market comp estimate",
+      }),
+    ).toEqual({
+      action: "tool",
+      tool: "salary_intel",
+      args: { company: "Acme" },
+      note: "market comp estimate",
     });
   });
 

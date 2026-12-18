@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
         return Response.json({ error: "This provider has no API key yet." }, { status: 400 });
       }
       chain = [{ ...target, model: body.model || body.provider?.model || target.model }];
-    } else if (chain.every((p) => !p.apiKey && p.id !== "ollama")) {
+    } else if (chain.every((p) => !p.apiKey && getProvider(p.providerId || p.id).needsKey)) {
       return Response.json({ error: "No API keys configured — add a provider key first." }, { status: 400 });
     }
 

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { callLLM, callLLMJSON } from "../router";
+import { callLLM, callLLMJSON, resolveChain, invalidateLLMRouterCache } from "../router";
 import { LLMError, callProvider } from "../client";
 import { toLLMProvider } from "../providers";
+import { estimateCost } from "../costs";
+import { settingsRepo, usageRepo } from "@/lib/db";
 
 vi.mock("../client", async (orig) => ({
   ...(await orig<typeof import("../client")>()),
@@ -16,6 +18,9 @@ const chain = [
 
 beforeEach(() => {
   mockCall.mockReset();
+  settingsRepo.set("llm_providers", "[]");
+  settingsRepo.set("llm_agent_routes", "[]");
+  invalidateLLMRouterCache();
 });
 
 describe("callLLM provider fallthrough", () => {
@@ -42,5 +47,50 @@ describe("callLLM provider fallthrough", () => {
       callLLM({ system: "s", user: "u", agent: "t-404" }, [toLLMProvider({ providerId: "deepseek", apiKey: "k", model: "m" })]),
     ).rejects.toThrow("no such model");
     expect(mockCall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("resolveChain keyless providers", () => {
+  it("includes keyless custom providers and excludes empty, unknown, or key-required providers without keys", () => {
+    const customChain = resolveChain({
+      providerId: "custom",
+      apiKey: "",
+      model: "local-vllm",
+      baseURL: "http://127.0.0.1:8000/v1",
+    });
+    expect(customChain).toHaveLength(1);
+    expect(customChain[0]).toMatchObject({ id: "custom", providerId: "custom", baseURL: "http://127.0.0.1:8000/v1" });
+
+    expect(resolveChain({ providerId: "", apiKey: "", model: "m" })).toEqual([]);
+    expect(resolveChain({ providerId: "ghost", apiKey: "", model: "m" })).toEqual([]);
+    expect(resolveChain({ providerId: "openai", apiKey: "", model: "gpt-4o-mini" })).toEqual([]);
+  });
+});
+
+describe("callLLM usage cost keying", () => {
+  it("estimates cost using canonical providerId rather than slot id", async () => {
+    mockCall.mockResolvedValue("ok");
+
+    await callLLM({ system: "s", user: "u", agent: "t-cost-ollama-slot" }, [
+      { ...toLLMProvider({ providerId: "ollama", apiKey: "", model: "qwen2.5-coder:7b" }), id: "ollama-2" },
+    ]);
+    const ollamaEntry = usageRepo.recent(1)[0];
+    expect(ollamaEntry).toMatchObject({ provider: "ollama-2", costEst: 0 });
+
+    await callLLM({ system: "s", user: "u", agent: "t-cost-anthropic-slot" }, [
+      { ...toLLMProvider({ providerId: "anthropic", apiKey: "k", model: "claude-sonnet-4-5" }), id: "anthropic-2" },
+    ]);
+    const anthropicEntry = usageRepo.recent(1)[0];
+    const expectedAnthropic = estimateCost("anthropic", anthropicEntry.promptTokens, anthropicEntry.completionTokens);
+    const fallbackCost = estimateCost("anthropic-2", anthropicEntry.promptTokens, anthropicEntry.completionTokens);
+    expect(anthropicEntry.provider).toBe("anthropic-2");
+    expect(anthropicEntry.costEst).toBeCloseTo(expectedAnthropic!, 8);
+    expect(anthropicEntry.costEst).toBeGreaterThan(fallbackCost!);
+
+    await callLLM({ system: "s", user: "u", agent: "t-cost-cerebras-slot" }, [
+      { ...toLLMProvider({ providerId: "cerebras", apiKey: "k", model: "llama-3.3-70b" }), id: "cerebras-2" },
+    ]);
+    const cerebrasEntry = usageRepo.recent(1)[0];
+    expect(cerebrasEntry).toMatchObject({ provider: "cerebras-2", costEst: 0 });
   });
 });

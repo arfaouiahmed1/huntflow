@@ -4,7 +4,7 @@ import {
   listOllamaModels,
   RECOMMENDED_LOCAL_MODELS,
 } from "../providers/localOllama";
-import { getProvider } from "../providers";
+import { getProvider, LLM_PROVIDERS } from "../providers";
 
 describe("Local Offline Ollama Provider", () => {
   it("provides recommended local models including Qwen 2.5 Coder and Llama 3.2", () => {
@@ -19,6 +19,13 @@ describe("Local Offline Ollama Provider", () => {
     expect(ollama.id).toBe("ollama");
     expect(ollama.needsKey).toBe(false);
     expect(ollama.baseURL).toBe("http://127.0.0.1:11434/v1");
+    expect(ollama.capabilities).toEqual(expect.arrayContaining(["json", "embeddings", "cheap"]));
+  });
+
+  it("defines each provider id once in LLM_PROVIDERS", () => {
+    const ids = LLM_PROVIDERS.map((p) => p.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.filter((id) => id === "ollama")).toHaveLength(1);
   });
 
   it("handles offline state gracefully without crashing", async () => {

@@ -12,27 +12,32 @@ export const runtime = "nodejs";
 
 const WORKER_SEEN_KEY = "worker_seen_at";
 
+/** Automation crawls through the same route as the Jobs page, so ingest and dedupe are identical. */
+async function runCrawl(body: object) {
+  const res = await crawlPost(
+    new NextRequest("http://localhost/api/crawl", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...body, wait: true }),
+    }),
+  );
+  const data = (await res.json()) as { success?: boolean; offline?: boolean; error?: string; count?: number; queued?: number };
+  if (data.offline) throw new Error("The crawler sidecar is not running.");
+  if (!res.ok || data.success !== true) throw new Error(data.error ?? `Crawl failed (${res.status})`);
+  return { found: data.count ?? 0, queued: data.queued ?? 0 };
+}
+
 const deps: TaskDeps = {
-  async crawl(search) {
+  crawl(search) {
     const query = JSON.parse(search.queryJson || "{}") as { keyword?: string; facets?: object };
-    const res = await crawlPost(
-      new NextRequest("http://localhost/api/crawl", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channel: search.channel,
-          keyword: query.keyword?.trim() || "developer",
-          filters: query.facets ?? {},
-          saveSearchId: search.id,
-          wait: true,
-        }),
-      }),
-    );
-    const data = (await res.json()) as { success?: boolean; offline?: boolean; error?: string; count?: number; queued?: number };
-    if (data.offline) throw new Error("The crawler sidecar is not running.");
-    if (!res.ok || data.success !== true) throw new Error(data.error ?? `Crawl failed (${res.status})`);
-    return { found: data.count ?? 0, queued: data.queued ?? 0 };
+    return runCrawl({
+      channel: search.channel,
+      keyword: query.keyword?.trim() || "developer",
+      filters: query.facets ?? {},
+      saveSearchId: search.id,
+    });
   },
+  crawlBoards: (targetBoards) => runCrawl({ channel: "ats", targetBoards }),
 };
 
 export async function GET() {

@@ -9,6 +9,7 @@ import {
   savedSearchesRepo,
   settingsRepo,
 } from "@/lib/db";
+import { boardsFromJobs, type AtsBoard } from "@/lib/ats/boards";
 import { selectDueItems } from "@/lib/dueItems";
 import { selectDueSearches } from "@/lib/crawler/workerPolicy";
 import { syncImapInbox } from "@/lib/mail/imapSync";
@@ -24,6 +25,8 @@ export interface CrawlOutcome {
 export interface TaskDeps {
   /** Runs one saved search. Supplied by the API route that owns crawling. */
   crawl(search: { id: string; channel: string; queryJson: string }): Promise<CrawlOutcome>;
+  /** Reads company job boards directly. */
+  crawlBoards(boards: AtsBoard[]): Promise<CrawlOutcome>;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -42,6 +45,28 @@ async function crawl(deps: TaskDeps): Promise<string> {
     });
   }
   return `“${next.name}”: ${found} found, ${queued} new.`;
+}
+
+// The sidecar reads boards one after another inside one request, so a run stays small.
+const BOARDS_PER_RUN = 10;
+
+/** Follows the companies behind saved jobs, a few per run, so no list of company names is maintained. */
+async function boards(deps: TaskDeps): Promise<string> {
+  const all = boardsFromJobs(jobsRepo.list());
+  if (all.length === 0) return "No saved job links to a company board yet.";
+  const start = Number(metaRepo.get("boards_cursor") || 0) % all.length;
+  const batch = [...all.slice(start), ...all.slice(0, start)].slice(0, BOARDS_PER_RUN);
+  const { queued, found } = await deps.crawlBoards(batch);
+  metaRepo.set("boards_cursor", String((start + batch.length) % all.length));
+  if (queued > 0) {
+    notificationsRepo.add({
+      title: `${plural(queued, "new role")} at companies you follow`,
+      message: "Waiting in your job inbox.",
+      kind: "success",
+      link: "/jobs",
+    });
+  }
+  return `${batch.length} of ${plural(all.length, "company board")}: ${found} found, ${queued} new.`;
 }
 
 async function mail(): Promise<string> {
@@ -147,6 +172,8 @@ export function runTask(task: TaskId, config: AutomationConfig, deps: TaskDeps):
   switch (task) {
     case "crawl":
       return crawl(deps);
+    case "boards":
+      return boards(deps);
     case "mail":
       return mail();
     case "followups":

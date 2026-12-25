@@ -1,6 +1,6 @@
 /** What runs on its own, how often, and the limits on the one task that costs money. */
 
-export const TASK_IDS = ["crawl", "mail", "followups", "prepare"] as const;
+export const TASK_IDS = ["crawl", "boards", "mail", "followups", "prepare"] as const;
 export type TaskId = (typeof TASK_IDS)[number];
 
 export interface TaskConfig {
@@ -10,6 +10,7 @@ export interface TaskConfig {
 
 export interface AutomationConfig {
   crawl: TaskConfig;
+  boards: TaskConfig;
   mail: TaskConfig;
   followups: TaskConfig;
   prepare: TaskConfig & { perDay: number; minMatch: number };
@@ -19,6 +20,7 @@ export const AUTOMATION_SETTING_KEY = "automation";
 
 export const DEFAULT_AUTOMATION: AutomationConfig = {
   crawl: { enabled: true, everyMinutes: 15 },
+  boards: { enabled: true, everyMinutes: 6 * 60 },
   mail: { enabled: true, everyMinutes: 15 },
   followups: { enabled: true, everyMinutes: 60 },
   // Off until switched on: it is the only task that spends on a model.

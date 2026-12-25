@@ -20,6 +20,7 @@ interface Overview {
 
 const TASKS: { id: TaskId; name: string; what: string }[] = [
   { id: "crawl", name: "Find jobs", what: "Runs your saved searches and puts new roles in the inbox." },
+  { id: "boards", name: "Follow companies", what: "Reads the job boards of companies behind the roles you saved." },
   { id: "mail", name: "Read mail", what: "Matches recruiter replies to your applications." },
   { id: "followups", name: "Remind me", what: "Announces follow-ups, reminders and interviews when they fall due." },
   { id: "prepare", name: "Draft applications", what: "Writes the letter for your best matches. You review every one; nothing is sent." },

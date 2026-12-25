@@ -34,6 +34,11 @@ const POLL_SECONDS = Math.min(Math.max(Number(process.env.HUNTFLOW_WORKER_POLL_S
 const CONCURRENCY = Math.min(Math.max(Math.floor(Number(process.env.HUNTFLOW_WORKER_CONCURRENCY || 1)), 1), 4);
 const LIMIT = Math.min(Math.max(Math.floor(Number(process.env.HUNTFLOW_WORKER_LIMIT || 50)), 1), 200);
 const DRY_RUN = process.env.HUNTFLOW_WORKER_DRY_RUN === "1";
+const AGENT_TOKEN = (process.env.HUNTFLOW_AGENT_TOKEN || "").trim();
+
+function workerHeaders(extra = {}) {
+  return AGENT_TOKEN ? { ...extra, "X-Huntflow-Token": AGENT_TOKEN } : { ...extra };
+}
 
 const CHANNELS = new Set(["ats", "aggregator", "regional", "community", "directory", "all"]);
 
@@ -78,7 +83,10 @@ function parseQuery(queryJson) {
 export async function runOnce() {
   let statusRes;
   try {
-    statusRes = await fetch(`${WEB_URL}/api/worker/status`, { cache: "no-store" });
+    statusRes = await fetch(`${WEB_URL}/api/worker/status`, {
+      cache: "no-store",
+      headers: workerHeaders(),
+    });
   } catch (err) {
     warn(`status poll failed (web down?): ${err.message}`);
     return;
@@ -109,7 +117,7 @@ export async function runOnce() {
   try {
     crawlRes = await fetch(`${WEB_URL}/api/crawl`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: workerHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         channel,
         keyword,

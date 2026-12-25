@@ -108,54 +108,83 @@ export function extractEmploymentType(text: string): EmploymentType | null {
   return "full_time";
 }
 
+const NON_SALARY_UNIT_RE = /\b(?:years?|yrs?|months?|weeks?|days?|hours?|people|employees|engineers|users|customers|requests|million|billion|countries|offices)\b/i;
+const TEAM_OF_BEFORE_RE = /\bteam\s+of\s*$/i;
+const SALARY_CONTEXT_RE = /\b(?:salary|compensation|pay|base|ote|remuneration|annual|yearly|per\s+year|annum)\b|\/\s*(?:yr|year)\b/i;
+
 export function extractSalary(rawText: string): { min: number | null; max: number | null; currency: string | null } {
   if (!rawText) return { min: null, max: null, currency: null };
 
-  const currencyMatch = rawText.match(/(\$|€|£|CAD|USD|EUR|GBP|AUD|CHF|TND)/i);
-  let currency: string | null = null;
-  if (currencyMatch) {
-    const sym = currencyMatch[0].toUpperCase();
-    if (sym === "$") currency = "USD";
-    else if (sym === "€") currency = "EUR";
-    else if (sym === "£") currency = "GBP";
-    else currency = sym;
-  }
+  const currencyToken = (text: string): string | null => {
+    const match = text.match(/(\$|€|£|CAD|USD|EUR|GBP|AUD|CHF|TND|AED)/i);
+    if (!match) return null;
+    const sym = match[0].toUpperCase();
+    if (sym === "$") return "USD";
+    if (sym === "€") return "EUR";
+    if (sym === "£") return "GBP";
+    return sym;
+  };
 
-  // Look for range e.g. $140,000 - $180,000 or 120k - 160k
-  const rangeMatch = rawText.match(/(?:[\$€£]|USD|EUR|GBP)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})k?\s*(?:-|to|–)\s*(?:[\$€£]|USD|EUR|GBP)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})k?/i);
-  if (rangeMatch && rangeMatch[1] && rangeMatch[2]) {
+  const isValidWindow = (matchText: string, index: number): boolean => {
+    const hasCurrency = Boolean(currencyToken(matchText));
+    const hasK = /k\b/i.test(matchText);
+    const before = rawText.slice(Math.max(0, index - 40), index);
+    const after = rawText.slice(index + matchText.length, index + matchText.length + 25);
+    if (!hasCurrency && (TEAM_OF_BEFORE_RE.test(before) || NON_SALARY_UNIT_RE.test(after))) return false;
+    return hasCurrency || hasK || SALARY_CONTEXT_RE.test(before) || SALARY_CONTEXT_RE.test(after);
+  };
+
+  const rangeRe = /(?:[\$€£]|\b(?:USD|EUR|GBP|CAD|AUD|CHF|TND|AED)\b)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})(k)?\s*(?:-|to|–)\s*(?:[\$€£]|\b(?:USD|EUR|GBP|CAD|AUD|CHF|TND|AED)\b)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})(k)?/gi;
+  let rangeMatch: RegExpExecArray | null;
+  while ((rangeMatch = rangeRe.exec(rawText)) !== null) {
+    const matched = rangeMatch[0];
+    if (!isValidWindow(matched, rangeMatch.index)) continue;
     let rawMin = Number(rangeMatch[1].replace(/,/g, ""));
-    let rawMax = Number(rangeMatch[2].replace(/,/g, ""));
-
-    if (rawMin < 1000) rawMin *= 1000;
-    if (rawMax < 1000) rawMax *= 1000;
-
-    return { min: rawMin, max: rawMax, currency: currency || "USD" };
-  }
-
-  const singleMatch = rawText.match(/(?:[\$€£]|USD|EUR|GBP)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})k?/i);
-  if (singleMatch && singleMatch[1]) {
-    let rawVal = Number(singleMatch[1].replace(/,/g, ""));
-    if (rawVal > 20 && rawVal < 1000) rawVal *= 1000;
-    if (rawVal >= 10000) {
-      return { min: rawVal, max: null, currency: currency || "USD" };
+    let rawMax = Number(rangeMatch[3].replace(/,/g, ""));
+    const hasK = Boolean(rangeMatch[2] || rangeMatch[4]);
+    const hasCurrency = Boolean(currencyToken(matched));
+    if (!hasCurrency && !hasK && rawMin < 1000 && rawMax < 1000) continue;
+    if (hasK && rawMin < 1000) rawMin *= 1000;
+    else if (hasCurrency && rawMin >= 20 && rawMin < 1000) rawMin *= 1000;
+    if (hasK && rawMax < 1000) rawMax *= 1000;
+    else if (hasCurrency && rawMax >= 20 && rawMax < 1000) rawMax *= 1000;
+    if (rawMin >= 10000 || rawMax >= 10000) {
+      return { min: rawMin, max: rawMax, currency: currencyToken(matched) || currencyToken(rawText) || "USD" };
     }
   }
 
-  return { min: null, max: null, currency };
+  const singleRe = /(?:[\$€£]|\b(?:USD|EUR|GBP|CAD|AUD|CHF|TND|AED)\b)?\s*(\d{2,3}(?:,\d{3})*|\d{2,3})(k)?/gi;
+  let singleMatch: RegExpExecArray | null;
+  while ((singleMatch = singleRe.exec(rawText)) !== null) {
+    const matched = singleMatch[0];
+    if (!isValidWindow(matched, singleMatch.index)) continue;
+    let rawVal = Number(singleMatch[1].replace(/,/g, ""));
+    const hasK = Boolean(singleMatch[2]);
+    const hasCurrency = Boolean(currencyToken(matched));
+    if (!hasCurrency && !hasK && rawVal < 1000) continue;
+    if ((hasK || hasCurrency) && rawVal > 20 && rawVal < 1000) rawVal *= 1000;
+    if (rawVal >= 10000) {
+      return { min: rawVal, max: null, currency: currencyToken(matched) || currencyToken(rawText) || "USD" };
+    }
+  }
+
+  return { min: null, max: null, currency: currencyToken(rawText) };
 }
 
 export function extractVisaSignal(text: string): VisaSignal {
   const lower = text.toLowerCase();
+  // Negative statements must win over positive substrings like "visa sponsorship".
+  if (
+    /\b(no\s+(?:visa\s+)?sponsorship|unable\s+to\s+sponsor|cannot\s+(?:provide|offer)\s+(?:visa\s+)?sponsorship|not\s+(?:able|eligible)\s+to\s+sponsor|does\s+not\s+sponsor|without\s+(?:visa\s+)?sponsorship|us\s+citizens?\s+only|must\s+be\s+authorized\s+to\s+work\s+without)\b/i.test(
+      lower
+    )
+  ) {
+    return "unknown";
+  }
   if (
     /\b(visa\s+sponsorship|sponsorship\s+available|will\s+sponsor|sponsors\s+visas?|relocation\s+assistance|visa\s+provided)\b/i.test(lower)
   ) {
     return "explicit";
-  }
-  if (
-    /\b(no\s+sponsorship|unable\s+to\s+sponsor|us\s+citizen\s+only|must\s+be\s+authorized\s+to\s+work\s+without\s+sponsorship)\b/i.test(lower)
-  ) {
-    return "unknown";
   }
   return "unknown";
 }
@@ -164,7 +193,9 @@ export function extractTechTags(text: string): string[] {
   const found = new Set<string>();
   for (const tag of TECH_TAXONOMY) {
     const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`\\b${escaped}\\b`, "i");
+    const lead = tag.startsWith(".") ? "(?:^|(?<=[\\s,;/()\\[\\]{}:-]|asp))" : "(?<![a-z0-9_+#.])";
+    const trail = "(?![a-z0-9_+#]|\\.[a-z0-9_+#])";
+    const regex = new RegExp(`${lead}${escaped}${trail}`, "i");
     if (regex.test(text)) {
       found.add(tag === "Golang" ? "Go" : tag);
     }

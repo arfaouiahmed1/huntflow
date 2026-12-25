@@ -214,7 +214,8 @@ export function texToText(tex: string): string {
     .replace(/\\\[[^\]]*\]/g, " ")
     .replace(/\\\\/g, " ")
     .replace(/\\(?:hspace|vspace|hrule|rule|vfill)(?:\{[^}]*\})?/g, " ")
-    .replace(/\\[a-zA-Z]+\*?(?=[\s{}\\\[\]])/g, " ")
+    .replace(/\\pdfgentounicode\s*=\s*\d+/g, " ")
+    .replace(/\\[a-zA-Z]+\*?(?=[\s{}\\\[\]=]|$)/g, " ")
     .replace(/[{}]/g, " ")
     .replace(/\s+/g, " ")
     .trim();

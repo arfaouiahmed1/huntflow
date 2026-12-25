@@ -19,16 +19,48 @@ export class PdfError extends Error {
 
 export type LatexEngine = "pdflatex" | "xelatex" | "lualatex";
 
-/** Locate a TeX engine on PATH (pdflatex preferred; xelatex/lualatex fallback). */
-export async function findEngine(): Promise<string> {
-  for (const name of ["pdflatex", "xelatex", "lualatex"]) {
-    const candidates =
-      process.platform === "win32"
-        ? [name, `${name}.exe`]
-        : [name];
+const MAX_CONCURRENT_COMPILES = 2;
+const MAX_BUILDS = 32;
+const engineCache = new Map<string, string>();
+let activeCompiles = 0;
+const compileWaiters: Array<() => void> = [];
+
+async function withCompileSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeCompiles >= MAX_CONCURRENT_COMPILES) {
+    await new Promise<void>((resolve) => compileWaiters.push(resolve));
+  }
+  activeCompiles += 1;
+  try {
+    return await fn();
+  } finally {
+    activeCompiles -= 1;
+    const next = compileWaiters.shift();
+    if (next) next();
+  }
+}
+
+function prefersUnicodeEngine(tex: string): boolean {
+  return /[\u0600-\u06FF]/.test(tex) || /\\usepackage(?:\[[^\]]*\])?\{(?:fontspec|polyglossia)\}/.test(tex);
+}
+
+/** Locate a TeX engine on PATH (pdflatex preferred unless preferred order overrides). */
+export async function findEngine(preferred?: LatexEngine | LatexEngine[]): Promise<string> {
+  const defaultOrder: LatexEngine[] = ["pdflatex", "xelatex", "lualatex"];
+  const order: LatexEngine[] = Array.isArray(preferred)
+    ? preferred
+    : preferred
+      ? [preferred, ...defaultOrder.filter((e) => e !== preferred)]
+      : defaultOrder;
+  const cacheKey = order.join(",");
+  const cached = engineCache.get(cacheKey);
+  if (cached) return cached;
+
+  for (const name of order) {
+    const candidates = process.platform === "win32" ? [name, `${name}.exe`] : [name];
     for (const c of candidates) {
       try {
         await exec(c, ["--version"], { timeout: 10_000 });
+        engineCache.set(cacheKey, c);
         return c;
       } catch {
         /* try next */
@@ -42,15 +74,19 @@ export async function findEngine(): Promise<string> {
 
 async function runRuns(engine: string, dir: string, runs: 1 | 2) {
   const args = [
+    "-no-shell-escape",
     "-interaction=nonstopmode",
     "-halt-on-error",
     "-file-line-error",
     "-output-directory=" + dir,
     join(dir, "doc.tex"),
   ];
+  const env = { ...process.env, openin_any: "p", openout_any: "p", TEXMFOUTPUT: dir };
   for (let i = 0; i < runs; i++) {
     try {
       await exec(engine, args, {
+        cwd: dir,
+        env,
         timeout: 60_000,
         maxBuffer: 10 * 1024 * 1024,
       });
@@ -79,17 +115,22 @@ export async function compileLatex(
   tex: string,
   options: { engine?: LatexEngine; runs?: 1 | 2 } = {}
 ): Promise<Buffer> {
-  const engine = options.engine ?? "pdflatex";
-  const runs = options.runs ?? 2;
+  return withCompileSlot(async () => {
+    const engine = options.engine
+      ?? (prefersUnicodeEngine(tex)
+        ? await findEngine(["xelatex", "lualatex", "pdflatex"]).catch(() => "xelatex")
+        : await findEngine().catch(() => "pdflatex"));
+    const runs = options.runs ?? 2;
 
-  const dir = await mkdtemp(join(tmpdir(), "huntflow-tex-"));
-  try {
-    await writeFile(join(dir, "doc.tex"), tex, "utf8");
-    await runRuns(engine, dir, runs);
-    return await readFile(join(dir, "doc.pdf"));
-  } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
+    const dir = await mkdtemp(join(tmpdir(), "huntflow-tex-"));
+    try {
+      await writeFile(join(dir, "doc.tex"), tex, "utf8");
+      await runRuns(engine, dir, runs);
+      return await readFile(join(dir, "doc.pdf"));
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  });
 }
 
 async function readLogTail(dir: string): Promise<string> {
@@ -115,64 +156,75 @@ export async function compileWithSynctex(
   tex: string,
   options: { engine?: LatexEngine; runs?: 1 | 2 } = {}
 ): Promise<CompileWithSynctexResult> {
-  const engine = options.engine ?? "pdflatex";
-  const runs = options.runs ?? 2;
+  return withCompileSlot(async () => {
+    const engine = options.engine
+      ?? (prefersUnicodeEngine(tex)
+        ? await findEngine(["xelatex", "lualatex", "pdflatex"]).catch(() => "xelatex")
+        : await findEngine().catch(() => "pdflatex"));
+    const runs = options.runs ?? 2;
 
-  const dir = await mkdtemp(join(tmpdir(), "huntflow-sync-"));
-  const token = crypto.randomUUID();
+    const dir = await mkdtemp(join(tmpdir(), "huntflow-sync-"));
+    const token = crypto.randomUUID();
 
-  try {
-    await writeFile(join(dir, "doc.tex"), tex, "utf8");
+    try {
+      await writeFile(join(dir, "doc.tex"), tex, "utf8");
 
-    const args = [
-      "-interaction=nonstopmode",
-      "-halt-on-error",
-      "-file-line-error",
-      "-synctex=1",
-      "-output-directory=" + dir,
-      join(dir, "doc.tex"),
-    ];
-    for (let i = 0; i < runs; i++) {
-      try {
-        await exec(engine, args, {
-          timeout: 60_000,
-          maxBuffer: 10 * 1024 * 1024,
-        });
-      } catch (e) {
-        const err = e as { stdout?: string; stderr?: string; message?: string };
-        const logTail = await readLogTail(dir);
-        const tail = buildPdfErrorMessage(err.stdout || "", err.stderr || "", logTail, err.message || "LaTeX compilation failed");
-        throw new PdfError(`LaTeX compilation failed (run ${i + 1}).`, tail);
+      const args = [
+        "-no-shell-escape",
+        "-interaction=nonstopmode",
+        "-halt-on-error",
+        "-file-line-error",
+        "-synctex=1",
+        "-output-directory=" + dir,
+        join(dir, "doc.tex"),
+      ];
+      const env = { ...process.env, openin_any: "p", openout_any: "p", TEXMFOUTPUT: dir };
+      for (let i = 0; i < runs; i++) {
+        try {
+          await exec(engine, args, {
+            cwd: dir,
+            env,
+            timeout: 60_000,
+            maxBuffer: 10 * 1024 * 1024,
+          });
+        } catch (e) {
+          const err = e as { stdout?: string; stderr?: string; message?: string };
+          const logTail = await readLogTail(dir);
+          const tail = buildPdfErrorMessage(err.stdout || "", err.stderr || "", logTail, err.message || "LaTeX compilation failed");
+          throw new PdfError(`LaTeX compilation failed (run ${i + 1}).`, tail);
+        }
       }
-    }
 
-    const logTail = await readLogTail(dir);
-    const compactLog = logTail.replace(/\s+/g, " ").replace(/con trol/i, "control");
-    if (/Undefined|Missing.*brace|LaTeX Error|Emergency stop|Fatal error/i.test(compactLog)) {
-      throw new PdfError("LaTeX compilation failed (log contains errors).", logTail);
-    }
-    const pdf = await readFile(join(dir, "doc.pdf"));
-    cacheBuild(token, dir);
-    return { pdf, token, logTail };
-  } catch (e) {
-    if (e instanceof PdfError && !e.logTail) {
       const logTail = await readLogTail(dir);
-      if (logTail) (e as PdfError & { logTail: string }).logTail = logTail;
+      const compactLog = logTail.replace(/\r?\n/g, "\n").replace(/con\s+trol/i, "control");
+      if (/(?:^! |Undefined control sequence|Missing .*brace|LaTeX Error|Emergency stop|Fatal error)/im.test(compactLog)) {
+        throw new PdfError("LaTeX compilation failed (log contains errors).", logTail);
+      }
+      const pdf = await readFile(join(dir, "doc.pdf"));
+      cacheBuild(token, dir);
+      return { pdf, token, logTail };
+    } catch (e) {
+      if (e instanceof PdfError && !e.logTail) {
+        const logTail = await readLogTail(dir);
+        if (logTail) (e as PdfError & { logTail: string }).logTail = logTail;
+      }
+      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      throw e;
     }
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-    throw e;
-  }
+  });
 }
 
-/** Parse a latexmk/pdflatex log tail into structured error lines (for SSE). */
+/** Parse a latexmk/pdflatex log tail into structured fatal error lines (for SSE). */
 export function parseLatexLog(logTail: string): string[] {
   if (!logTail) return [];
   const compact = logTail.replace(/\s+/g, " ").replace(/con trol/i, "control");
-  if (/Undefined/i.test(compact)) return [compact.match(/Undefined[^.!]*[.!]?/i)?.[0]?.trim() || "Undefined control sequence"].slice(0, 20);
+  if (/Undefined control sequence/i.test(compact)) {
+    return [compact.match(/Undefined control sequence[^.!]*[.!]?/i)?.[0]?.trim() || "Undefined control sequence"].slice(0, 20);
+  }
   return logTail
     .split("\n")
     .map((l) => l.trim())
-    .filter((l) => /! |^l\.\d+|Error|Undefined|Missing|Runaway|File ended|Fatal/i.test(l))
+    .filter((l) => /! |^l\.\d+|LaTeX Error|Undefined control sequence|Missing .*brace|Runaway argument|File ended while scanning|Emergency stop|Fatal error/i.test(l))
     .slice(0, 20);
 }
 
@@ -187,7 +239,10 @@ interface BuildEntry {
   expiresAt: number;
 }
 
-const buildCache = new Map<string, BuildEntry>();
+const globalForBuilds = globalThis as typeof globalThis & {
+  __huntflowBuildCache?: Map<string, BuildEntry>;
+};
+const buildCache = (globalForBuilds.__huntflowBuildCache ??= new Map<string, BuildEntry>());
 const BUILD_TTL_MS = 10 * 60 * 1000; // 10 minutes
 let sweepTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -207,6 +262,13 @@ function sweep() {
 }
 
 function cacheBuild(token: string, dir: string) {
+  while (buildCache.size >= MAX_BUILDS) {
+    const oldestKey = buildCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldest = buildCache.get(oldestKey);
+    buildCache.delete(oldestKey);
+    if (oldest) rm(oldest.dir, { recursive: true, force: true }).catch(() => {});
+  }
   const base = join(dir, "doc");
   buildCache.set(token, {
     dir,
@@ -222,9 +284,12 @@ export function getBuild(token: string): BuildEntry | null {
   if (!entry) return null;
   if (entry.expiresAt < Date.now()) {
     buildCache.delete(token);
+    rm(entry.dir, { recursive: true, force: true }).catch(() => {});
     return null;
   }
-  entry.expiresAt = Date.now() + BUILD_TTL_MS; // touch
+  entry.expiresAt = Date.now() + BUILD_TTL_MS; // touch and bump LRU order
+  buildCache.delete(token);
+  buildCache.set(token, entry);
   return entry;
 }
 

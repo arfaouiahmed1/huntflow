@@ -16,6 +16,8 @@
 \setlist{nosep, leftmargin=1.1em, topsep=0.1em}
 \usepackage{xcolor}
 \usepackage{parskip}
+\ifdefined\pdfgentounicode\input{glyphtounicode}\pdfgentounicode=1\fi
+\usepackage[hidelinks]{hyperref}
 \setlength{\parindent}{0pt}
 \definecolor{sidebg}{HTML}{0F172A}
 \definecolor{sidefg}{HTML}{E2E8F0}
@@ -46,6 +48,11 @@
   \colorbox{sidebg}{%
     \begin{minipage}[t][\dimexpr\textheight-2\fboxsep-0.6pt\relax][t]{\dimexpr\linewidth-2\fboxsep\relax}%
       \color{sidefg}%
+      \renewcommand{\resumeentry}[4]{%
+        {\bfseries\color{sidefg} ##1}\hfill{\color{sideaccent}##3}\\[0.04em]
+        {\small\color{sidefg} ##2}\\[0.1em]
+        ##4
+      }%
       \raggedright
       {\Large\bfseries {{NAME}}}\par
       \vspace{0.2em}%

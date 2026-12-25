@@ -58,6 +58,7 @@ const CrawlRequestSchema = z.object({
   limit: z.number().optional(),
   concurrency: z.number().optional(),
   saveSearchId: z.string().optional(),
+  runId: z.string().regex(/^[a-zA-Z0-9_-]{6,64}$/).optional(),
 });
 
 export interface CrawlJobLike {
@@ -197,7 +198,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { channel: rawChannel, category, query, keyword: kwParam, filters, sourceIds: rawSourceIds, targetBoards, limit: rawLimit, concurrency: rawConcurrency, saveSearchId } = parseResult.data;
+    const { channel: rawChannel, category, query, keyword: kwParam, filters, sourceIds: rawSourceIds, targetBoards, limit: rawLimit, concurrency: rawConcurrency, saveSearchId, runId: requestedRunId } = parseResult.data;
     let channel = rawChannel || "all";
     if (!rawChannel && category) {
       if (category === "posts") channel = "community";
@@ -205,14 +206,14 @@ export async function POST(req: NextRequest) {
       else channel = "all";
     }
     const profile = loadProfile();
-    const effectiveKeyword = kwParam || query || profile.targetTitle?.trim().split(/\s+/)[0] || "developer";
+    const effectiveKeyword = kwParam || query || profile.targetTitle?.trim() || "software engineer";
     const effectiveConcurrency = Math.min(Math.max(rawConcurrency || getStoredConcurrency(), 1), 16);
     const limit = Math.min(Math.max(rawLimit || 50, 1), 200);
     const sourceIds = Array.isArray(rawSourceIds)
       ? rawSourceIds.filter((id: unknown): id is string => typeof id === "string" && id.length > 0).slice(0, 50)
       : undefined;
 
-    const runId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const runId = requestedRunId || `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     let sidecarRunId: string | null = null;
     crawlerRunsRepo.create({
       id: runId,
@@ -242,6 +243,7 @@ export async function POST(req: NextRequest) {
           concurrency: effectiveConcurrency,
           capture_screenshot: true,
           source_ids: sourceIds,
+          run_id: runId,
         };
 
     const failCrawl = (
@@ -360,7 +362,7 @@ export async function POST(req: NextRequest) {
       if (k) seen.add(k);
       if (j.canonicalKey) seen.add(j.canonicalKey);
     }
-    for (const q of discoveryQueueRepo.list({ statuses: ["new", "seen", "saved", "dismissed"], limit: 100000 })) {
+    for (const q of discoveryQueueRepo.listAll({ statuses: ["new", "seen", "saved", "dismissed"] })) {
       if (q.canonicalKey) seen.add(q.canonicalKey);
       try {
         const payload = JSON.parse(q.payloadJson) as { url?: string; title?: string; company?: string };
@@ -445,31 +447,33 @@ export async function POST(req: NextRequest) {
         techTags: norm.techTags,
         sourceConfidence: norm.sourceConfidence,
       };
+      candidates.push(jobApp);
+    }
+
+    // 4. Bucketed Deduplication before scoring so merged fields are ranked once
+    const uniqueJobs = collapseDuplicateJobs(candidates);
+    for (const jobApp of uniqueJobs) {
       const jobLike = {
         title: jobApp.title,
         company: jobApp.company,
         location: jobApp.location,
+        salary: jobApp.salary,
         jobDescription: jobApp.jobDescription,
       } as JobApplication;
-      const analysis = matchFallback(jobLike, profile);
-      jobApp.skillsGap = analysis;
+      jobApp.skillsGap = matchFallback(jobLike, profile);
 
-      // Rank candidate against profile
       const ranked = rankCandidate(jobApp as unknown as CanonicalJobCandidate, {
         targetTitle: profile.targetTitle,
         skills: profile.skills,
         preferredWorkModes: profile.location?.toLowerCase().includes("remote") ? ["remote"] : ["remote", "onsite"],
         minSalary: filters?.salaryMin,
+        currency: filters?.salaryCurrency,
       });
 
       jobApp.matchScore = ranked.score;
       jobApp.rankingBreakdown = ranked.rankingBreakdown;
       jobApp.fitCategory = ranked.score >= 75 ? "direct_fit" : "tailored_fit";
-      candidates.push(jobApp);
     }
-
-    // 4. Bucketed Deduplication
-    const uniqueJobs = collapseDuplicateJobs(candidates);
     uniqueJobs.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
 
     // 5. Queue top candidates in the Discovery Inbox — never straight to tracker.
@@ -504,6 +508,12 @@ export async function POST(req: NextRequest) {
       acceptedCount: uniqueJobs.length,
       duplicateCount: Math.max(0, candidates.length - uniqueJobs.length),
     });
+
+    try {
+      crawlerJobsStagingRepo.deleteByRun(runId);
+    } catch {
+      /* non-fatal cleanup */
+    }
 
     if (saveSearchId) {
       savedSearchesRepo.recordRun(saveSearchId);

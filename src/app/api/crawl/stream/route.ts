@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
       try {
         while (!req.signal.aborted) {
           if (controller.desiredSize === null) break;
-          if (polls++ > 110) break;
+          if (polls++ > 450) break;
           try {
             const up = await fetch(`${AGENT_BASE_URL}/activity?since=${cursor}`, {
               headers: agentHeaders(), cache: "no-store", signal: AbortSignal.timeout(4_000),

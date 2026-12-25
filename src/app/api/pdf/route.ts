@@ -54,14 +54,11 @@ function texForTemplate(
 
   if (resolved && templateMeta(resolved)) {
     if (isResumeKind) {
-      // Seed a structured ResumeContent from profile, fold tailored markdown into summary.
-      // Preserve existing structured sections (experience/skills) from profile, but surface
-      // the tailored body as summary so LLM-tailored bullets remain visible.
+      if (/^#{1,3}\s+/m.test(content)) {
+        return buildDocumentTex("tailoredResume", profile, job, content);
+      }
       const base = contentFromProfile(profile, "resume");
-      const tail = content.trim();
-      // If content looks like full resume markdown (contains section headers), keep as summary fallback,
-      // otherwise embed as summary. Structured sections stay from profile — same as Studio preview.
-      base.summary = tail.slice(0, 4000);
+      base.summary = content.trim().slice(0, 4000);
       return renderTemplate(resolved, base);
     }
     if (isLetterKind) {
@@ -101,12 +98,14 @@ export async function POST(req: NextRequest) {
     const engine = await resolveEngine();
     const pdf = await compileLatex(tex, { engine: engine === "xelatex" ? "xelatex" : engine === "lualatex" ? "lualatex" : "pdflatex" });
 
-    const fileName = `${profile.name.replace(/\s+/g, "_")}_${docType}.pdf`;
+    const rawName = `${profile.name.replace(/\s+/g, "_")}_${docType}.pdf`;
+    const asciiName = rawName.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "");
+    const encodedName = encodeURIComponent(rawName);
     return new Response(new Uint8Array(pdf), {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${fileName}"`,
+        "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`,
         "Content-Length": String(pdf.length),
       },
     });

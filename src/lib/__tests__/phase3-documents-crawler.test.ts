@@ -4,7 +4,6 @@ import { escapeLatex, mdToLatex } from "@/lib/pdf/sanitize";
 import { parseLatexLog } from "@/lib/pdf/compileLatex";
 import { renderTypstResume } from "@/lib/pdf/typstRenderer";
 import { checkApiRequest } from "@/lib/requestGuard";
-import { settingsRepo } from "@/lib/db";
 import { POST as POST_TYPST } from "@/app/api/resume/compile-typst/route";
 import { POST as POST_RESUME_AGENT } from "@/app/api/resume/agent/route";
 import * as resumeAgentMod from "@/agents/resumeAgent";

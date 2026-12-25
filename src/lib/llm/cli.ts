@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,7 +14,11 @@ export const CLI_CONCURRENCY_LIMIT = 2;
 
 const KILL_GRACE_MS = 1_000;
 const MAX_ERROR_LEN = 240;
-const BASE_ENV_KEYS = ["PATH", "HOME", "LANG", "TERM"] as const;
+// The second row is what Windows programs need to find the user's login and temp folders.
+const BASE_ENV_KEYS = [
+  "PATH", "HOME", "LANG", "TERM",
+  "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP",
+] as const;
 
 const NOT_LOGGED_IN_RE =
   /\bnot logged in\b|\bnot authenticated\b|\bunauthenticated\b|\blogin required\b|\bsign in required\b|\bno active session\b|\bauthentication required\b|\bplease (?:run\b[^.\n]{0,30}\blogin|sign in|log in)\b|\binvalid api key\b|\bmissing credentials\b/i;
@@ -38,6 +42,8 @@ interface CliSpec {
   readonly binary: CliProviderId;
   readonly envKeys: readonly string[];
   buildArgs(model?: string): string[];
+  /** Wraps the prompt for CLIs that do not take plain text on stdin. */
+  formatStdin?(prompt: string): string;
 }
 
 /**
@@ -94,18 +100,20 @@ const CLI_SPECS: Record<CliProviderId, CliSpec> = {
       return args;
     },
   },
-  // Flags verified against `agy --help` (1.6.1); stdin prompt delivery in print mode
-  // could not be verified without running a live model call.
-  // agy has no flag to disable all tools; --sandbox, --mode plan, and --disable-slash-commands
-  // restrict execution, and --no-server avoids attaching to a shared user session server.
+  // Verified with live calls on agy 1.6.4. `-p` takes the prompt as its value, so it is
+  // left empty and the prompt goes to stdin as one stream-json message, never in argv.
+  // agy has no flag to disable its tools; --sandbox, --mode plan and the empty temp cwd
+  // limit them. Do NOT pass --dangerously-skip-permissions.
   agy: {
     binary: "agy",
     envKeys: ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"],
     buildArgs(model?: string) {
       const args = [
-        "-p",
+        "-p=",
+        "--input-format",
+        "stream-json",
         "--output-format",
-        "json",
+        "stream-json",
         "--disable-slash-commands",
         "--no-server",
         "--sandbox",
@@ -114,6 +122,9 @@ const CLI_SPECS: Record<CliProviderId, CliSpec> = {
       ];
       if (model) args.push("--model", model);
       return args;
+    },
+    formatStdin(prompt: string) {
+      return `${JSON.stringify({ event: "user", message: { role: "user", content: prompt } })}\n`;
     },
   },
   // Flags verified against `opencode run --help` (v2.6.4); stdin prompt delivery
@@ -202,6 +213,33 @@ export function clearCliBinaryCache(): void {
   binaryCache.clear();
 }
 
+async function isRunnableFile(file: string): Promise<boolean> {
+  try {
+    await fs.promises.access(file, fs.constants.X_OK);
+    return (await fs.promises.stat(file)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The .exe or Node script behind a forwarding .cmd shim (WinGet alias or npm global). */
+async function resolveCmdShim(shim: string, pathDirs: string[]): Promise<string | null> {
+  const body = await fs.promises.readFile(shim, "utf8").catch(() => "");
+  const here = path.dirname(shim);
+  const script = /"%(?:~dp0|dp0%)\\?([^"%]+\.[cm]?js)"\s+%\*/.exec(body)?.[1];
+  if (script) {
+    const file = path.join(here, script);
+    return (await isRunnableFile(file)) ? file : null;
+  }
+  const exe = /^@?"?([^"\r\n%]+\.exe)"?\s+%\*/m.exec(body)?.[1];
+  if (!exe) return null;
+  const candidates = path.isAbsolute(exe) ? [exe] : [here, ...pathDirs].map((dir) => path.join(dir, exe));
+  for (const file of candidates) {
+    if (await isRunnableFile(file)) return file;
+  }
+  return null;
+}
+
 export async function resolveCliBinary(
   cliId: CliProviderId,
   options: { refresh?: boolean } = {},
@@ -213,16 +251,16 @@ export async function resolveCliBinary(
     return binaryCache.get(cacheKey) ?? null;
   }
   const dirs = pathValue.split(path.delimiter).filter((dir) => dir.length > 0 && path.isAbsolute(dir));
+  // Windows cannot spawn a .cmd without a shell, so a shim is followed to what it runs.
+  const names = process.platform === "win32" ? [`${spec.binary}.exe`, `${spec.binary}.cmd`] : [spec.binary];
   for (const dir of dirs) {
-    const candidate = path.join(dir, spec.binary);
-    try {
-      await fs.promises.access(candidate, fs.constants.X_OK);
-      const stat = await fs.promises.stat(candidate);
-      if (!stat.isFile()) continue;
+    for (const name of names) {
+      let candidate: string | null = path.join(dir, name);
+      if (!(await isRunnableFile(candidate))) continue;
+      if (name.endsWith(".cmd")) candidate = await resolveCmdShim(candidate, dirs);
+      if (!candidate) continue;
       binaryCache.set(cacheKey, candidate);
       return candidate;
-    } catch {
-      /* keep searching PATH */
     }
   }
   binaryCache.set(cacheKey, null);
@@ -231,6 +269,11 @@ export async function resolveCliBinary(
 
 function killProcessGroup(pid: number | undefined, signal: NodeJS.Signals): void {
   if (!pid) return;
+  if (process.platform === "win32") {
+    // Windows has no process groups to signal; /T takes the children with it.
+    execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
+    return;
+  }
   try {
     process.kill(-pid, signal);
   } catch {
@@ -282,11 +325,13 @@ export async function runSafeCliProcess(opts: SafeExecOptions): Promise<SafeExec
 
       let child;
       try {
-        child = spawn(binaryPath, args, {
+        const isScript = /\.[cm]?js$/.test(binaryPath);
+        child = spawn(isScript ? process.execPath : binaryPath, isScript ? [binaryPath, ...args] : args, {
           cwd: tempDir,
           env: env as NodeJS.ProcessEnv,
           shell: false,
-          detached: true,
+          detached: process.platform !== "win32",
+          windowsHide: true,
           stdio: ["pipe", "pipe", "pipe"],
         });
       } catch (err) {
@@ -588,11 +633,19 @@ export function parseCliOutput(cliId: CliProviderId, stdout: string): CliCallRes
   }
 
   if (cliId === "agy") {
-    // Exact JSON output shape could not be verified without running a live model call.
+    // stream-json ends with {"event":"result","result":{...}}; a single object is read as is.
     let parsed: unknown;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
+    for (const line of trimmed.split(/\r?\n/).reverse()) {
+      try {
+        const event: unknown = JSON.parse(line);
+        const wrapper = asObject(event);
+        parsed = wrapper?.event === "result" ? wrapper.result : event;
+      } catch {
+        continue;
+      }
+      break;
+    }
+    if (parsed === undefined) {
       throw new LLMError("agy returned unparsable JSON output", cliId, "CLI_PARSE_ERROR");
     }
     const obj = asObject(parsed);
@@ -603,8 +656,9 @@ export function parseCliOutput(cliId: CliProviderId, stdout: string): CliCallRes
       [obj.result, obj.response, obj.text, obj.content].find(
         (candidate): candidate is string => typeof candidate === "string" && candidate.trim().length > 0,
       ) ?? "";
-    if (obj.is_error === true) {
-      throw classifyCliErrorText(cliId, text || "CLI reported an error");
+    if (obj.is_error === true || obj.status === "ERROR") {
+      const reason = typeof obj.error === "string" ? obj.error : text;
+      throw classifyCliErrorText(cliId, reason || "CLI reported an error");
     }
     if (!text) {
       throw new LLMError("agy JSON output contained no reply text", cliId, "CLI_PARSE_ERROR");
@@ -722,7 +776,7 @@ export async function callCliProvider(
       cliId,
       binaryPath,
       args,
-      stdin: prompt,
+      stdin: spec.formatStdin?.(prompt) ?? prompt,
       timeoutMs,
       maxOutputBytes: CLI_MAX_OUTPUT_BYTES,
     });

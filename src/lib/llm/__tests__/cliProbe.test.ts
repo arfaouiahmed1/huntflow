@@ -36,6 +36,9 @@ function queueMockProcess(stdout: string, stderr = "", code: number | null = 0) 
   });
 }
 
+/** Windows finds programs by extension. */
+const exe = (id: string) => (process.platform === "win32" ? `${id}.exe` : id);
+
 let binDir = "";
 const originalPath = process.env.PATH;
 
@@ -44,7 +47,7 @@ beforeEach(() => {
   clearCliBinaryCache();
   binDir = fs.mkdtempSync(path.join(os.tmpdir(), "huntflow-probe-bin-"));
   for (const id of CLI_PROVIDER_IDS) {
-    fs.writeFileSync(path.join(binDir, id), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(binDir, exe(id)), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   }
   process.env.PATH = binDir;
 });
@@ -84,7 +87,7 @@ describe("probeCli", () => {
     await expect(probeCli("codex")).resolves.toEqual({
       cli: "codex",
       installed: true,
-      path: path.join(binDir, "codex"),
+      path: path.join(binDir, exe("codex")),
       version: "codex-cli 0.179.0",
       loggedIn: true,
     });
@@ -94,7 +97,7 @@ describe("probeCli", () => {
     await expect(probeCli("codex")).resolves.toEqual({
       cli: "codex",
       installed: true,
-      path: path.join(binDir, "codex"),
+      path: path.join(binDir, exe("codex")),
       version: "codex-cli 0.179.0",
       loggedIn: false,
     });
@@ -106,7 +109,7 @@ describe("probeCli", () => {
     await expect(probeCli("agy")).resolves.toEqual({
       cli: "agy",
       installed: true,
-      path: path.join(binDir, "agy"),
+      path: path.join(binDir, exe("agy")),
       version: "1.6.1",
       loggedIn: true,
     });
@@ -116,7 +119,7 @@ describe("probeCli", () => {
     await expect(probeCli("agy")).resolves.toEqual({
       cli: "agy",
       installed: true,
-      path: path.join(binDir, "agy"),
+      path: path.join(binDir, exe("agy")),
       version: "1.6.1",
       loggedIn: false,
     });
@@ -129,7 +132,7 @@ describe("probeCli", () => {
     expect(loggedInResult).toEqual({
       cli: "opencode",
       installed: true,
-      path: path.join(binDir, "opencode"),
+      path: path.join(binDir, exe("opencode")),
       version: "opencode v2.6.4",
       loggedIn: true,
     });
@@ -147,7 +150,7 @@ describe("probeCli", () => {
     expect(loggedInResult).toEqual({
       cli: "claude",
       installed: true,
-      path: path.join(binDir, "claude"),
+      path: path.join(binDir, exe("claude")),
       version: "2.1.353 (Claude Code)",
       loggedIn: true,
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useMemo, useState, useCallback } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { cn } from "@/lib/utils";
 import {
   Globe,
@@ -29,13 +29,26 @@ import { useToast } from "@/components/ui/Toaster";
 
 export type { BoardLiveStatus } from "@/lib/boardUpdate";
 
+export type BoardCardStatus = BoardLiveStatus | "skipped";
+
+export interface BoardLiveSourceResult {
+  id: string;
+  name?: string;
+  status: "success" | "warning" | "failed" | "skipped";
+  found?: number;
+  matched?: number;
+  error?: string | null;
+  screenshot?: string;
+  cloudinary?: string;
+}
+
 export interface BoardLiveCardProps extends React.HTMLAttributes<HTMLDivElement> {
   id: string;
   name: string;
   category: string;
   boardType: "static" | "stealth" | "posts";
   url?: string;
-  status: BoardLiveStatus;
+  status: BoardCardStatus;
   found: number;
   matched: number;
   error?: string | null;
@@ -63,6 +76,8 @@ export interface BoardLiveGridProps {
   concurrency: number;
   /** Optional filter — when provided only these ids render as live cards. */
   selectedIds?: Set<string>;
+  /** Optional polled per-source results to keep card states aligned with the server. */
+  sourceResults?: BoardLiveSourceResult[];
   className?: string;
 }
 
@@ -74,7 +89,7 @@ function clampConcurrency(n: number): number {
   return Math.min(16, Math.max(1, Math.floor(n) || 1));
 }
 
-function statusMeta(status: BoardLiveStatus) {
+function statusMeta(status: BoardCardStatus) {
   switch (status) {
     case "running":
       return {
@@ -89,6 +104,13 @@ function statusMeta(status: BoardLiveStatus) {
         icon: CheckCircle2,
         iconClass: "text-[var(--chartreuse)]",
         badge: "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]",
+      };
+    case "skipped":
+      return {
+        label: "Skipped",
+        icon: AlertTriangle,
+        iconClass: "text-[var(--amber)]",
+        badge: "border-[var(--amber)]/40 bg-[var(--amber)]/10 text-[var(--amber)]",
       };
     case "failed":
     case "error":
@@ -170,7 +192,11 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
           "group relative flex flex-col overflow-hidden rounded-2xl border bg-[var(--ink-card)]/80 p-4 shadow-sm transition-all duration-300 outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ink-card)] focus-visible:border-[var(--chartreuse)]/50",
           status === "running" && "border-[var(--amber)]/30 shadow-[0_0_0_1px_color-mix(in_srgb,var(--amber)_15%,transparent)]",
           status === "success" && "border-[var(--chartreuse)]/25",
-          status === "failed" || status === "error" ? "border-[var(--coral)]/30" : "border-[var(--line)]",
+          status === "failed" || status === "error"
+            ? "border-[var(--coral)]/30"
+            : status === "skipped"
+              ? "border-[var(--amber)]/25 opacity-90"
+              : "border-[var(--line)]",
           status === "idle" && "opacity-80",
           className
         )}
@@ -348,9 +374,12 @@ BoardLiveCard.displayName = "BoardLiveCard";
  * BoardLiveGrid — SSE consumer, no remount per event
  * ------------------------------------------------------------------ */
 
-export function BoardLiveGrid({ runId, sources, concurrency, selectedIds, className }: BoardLiveGridProps) {
+type BoardCardState = Omit<BoardLiveState, "status"> & { status: BoardCardStatus };
+
+export function BoardLiveGrid({ runId, sources, concurrency, selectedIds, sourceResults, className }: BoardLiveGridProps) {
   const { error: toastError } = useToast();
   const clampedConcurrency = clampConcurrency(concurrency);
+  const lastRunIdRef = useRef<string | null>(null);
 
   // Keep stable keys: only sources that are selected (or all if no filter) render.
   const displaySources = useMemo(() => {
@@ -365,13 +394,13 @@ export function BoardLiveGrid({ runId, sources, concurrency, selectedIds, classN
   }, [sources]);
 
   // Per-board live state — keyed by source id, stable across SSE events (no remount).
-  const [live, setLive] = useState<Record<string, BoardLiveState>>({});
+  const [live, setLive] = useState<Record<string, BoardCardState>>({});
 
   // When sources change or runId resets, prime idle states without wiping running on same runId.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setLive((prev) => {
-      const next: Record<string, BoardLiveState> = { ...prev };
+      const next: Record<string, BoardCardState> = { ...prev };
       let changed = false;
       for (const s of displaySources) {
         if (!next[s.id]) {
@@ -390,32 +419,75 @@ export function BoardLiveGrid({ runId, sources, concurrency, selectedIds, classN
     });
   }, [displaySources, sourceById]);
 
-  // When a new runId appears, mark selected boards as running (flip idle→running).
+  // When a new runId appears, mark selected boards as running once (do not reset on parent re-renders).
   useEffect(() => {
-    if (!runId) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!runId || lastRunIdRef.current === runId) return;
+    lastRunIdRef.current = runId;
     setLive((prev) => {
-      const next = { ...prev };
+      const next: Record<string, BoardCardState> = { ...prev };
       for (const s of displaySources) {
         const cur = next[s.id];
         next[s.id] = {
           status: "running",
-          found: cur?.found ?? 0,
-          matched: cur?.matched ?? 0,
+          found: 0,
+          matched: 0,
           error: null,
           workerId: cur?.workerId ?? null,
           message: `Starting ${s.name}…`,
-          screenshotUrl: cur?.screenshotUrl ?? null,
-          cloudinaryUrl: cur?.cloudinaryUrl ?? null,
+          screenshotUrl: null,
+          cloudinaryUrl: null,
         };
       }
       return next;
     });
   }, [runId, displaySources]);
 
+  // Reconcile polled per-source results into card state so skipped/failed reasons always show.
+  useEffect(() => {
+    if (!sourceResults || sourceResults.length === 0) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setLive((prev) => {
+      let changed = false;
+      const next: Record<string, BoardCardState> = { ...prev };
+      for (const sr of sourceResults) {
+        if (!sr.id) continue;
+        const status: BoardCardStatus = sr.status === "warning" ? "failed" : sr.status;
+        const cur = next[sr.id];
+        const nextFound = typeof sr.found === "number" ? sr.found : cur?.found ?? 0;
+        const nextMatched = typeof sr.matched === "number" ? sr.matched : cur?.matched ?? 0;
+        const nextError = sr.error ?? null;
+        const nextShot = sr.screenshot ?? cur?.screenshotUrl ?? null;
+        const nextCloud = sr.cloudinary ?? cur?.cloudinaryUrl ?? null;
+        if (
+          cur &&
+          cur.status === status &&
+          cur.found === nextFound &&
+          cur.matched === nextMatched &&
+          (cur.error ?? null) === nextError &&
+          (cur.screenshotUrl ?? null) === nextShot &&
+          (cur.cloudinaryUrl ?? null) === nextCloud
+        ) {
+          continue;
+        }
+        next[sr.id] = {
+          status,
+          found: nextFound,
+          matched: nextMatched,
+          error: nextError,
+          workerId: cur?.workerId ?? null,
+          message: status === "skipped" ? null : cur?.message ?? null,
+          screenshotUrl: nextShot,
+          cloudinaryUrl: nextCloud,
+        };
+        changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [sourceResults]);
+
   const applyBoardUpdate = useCallback(
     (raw: BoardUpdateEvent) => {
-      setLive((prev) => reduceBoardUpdate(prev, raw, { sources, displaySources }));
+      setLive((prev) => reduceBoardUpdate(prev as Record<string, BoardLiveState>, raw, { sources, displaySources }));
     },
     [sources, displaySources]
   );

@@ -14,6 +14,11 @@ const PRICES: Record<string, { in: number; out: number } | null> = {
   fireworks: null,
   perplexity: null,
   nvidia: null,
+  // Subscription CLIs are not billed per token; return null instead of guessing.
+  claude: null,
+  codex: null,
+  agy: null,
+  opencode: null,
 };
 
 const FALLBACK = { in: 0.25, out: 1.0 };

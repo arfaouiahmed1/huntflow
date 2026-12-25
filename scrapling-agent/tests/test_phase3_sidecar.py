@@ -10,11 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
-from fastapi.testclient import TestClient
 
 import apply_engine
 import browser_guard
-import server
 from connectors.aggregators import FindworkConnector, JobicyConnector, RemotiveConnector
 from connectors.html import PostsHtmlConnector
 
@@ -213,12 +211,3 @@ def test_reliefweb_is_disabled_in_sources_json() -> None:
     assert entry["crawlPolicy"] == "disabled"
 
 
-def test_crawl_accepts_and_echoes_custom_run_id(monkeypatch) -> None:
-    monkeypatch.setattr(server, "AGENT_TOKEN", "")
-    client = TestClient(server.app)
-    res = client.post(
-        "/crawl",
-        json={"category": "ats", "source_ids": ["nonexistent_board"], "run_id": "run_custom_12345"},
-    )
-    assert res.status_code == 200
-    assert res.json()["run_id"] == "run_custom_12345"

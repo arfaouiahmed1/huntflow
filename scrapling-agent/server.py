@@ -93,6 +93,28 @@ _activity: list[dict[str, Any]] = []       # bounded event log (client-facing)
 _activity_seq = 0
 _runs: dict[str, dict[str, Any]] = {}      # run_id -> summary
 _active_runs: dict[str, dict[str, Any]] = {}  # concurrent active runs: run_id -> summary
+_crawl_runs: dict[str, dict[str, Any]] = {}  # run_id -> crawl status, per-source results, finished jobs
+
+
+def _evict_finished_runs_locked(keep_run_id: Optional[str] = None) -> None:
+    """Drop oldest finished runs by numeric timestamp so active runs survive."""
+    while len(_runs) > 40:
+        finished_ids = [
+            k for k, r in _runs.items()
+            if r.get("status") != "running" and k != keep_run_id
+        ]
+        if not finished_ids:
+            break
+        oldest = min(
+            finished_ids,
+            key=lambda k: (
+                float(_runs[k].get("finished_ts") or _runs[k].get("started_ts") or 0.0),
+                k,
+            ),
+        )
+        del _runs[oldest]
+        _active_runs.pop(oldest, None)
+        _crawl_runs.pop(oldest, None)
 
 
 def record(run_id: str, message: str, kind: str = "info", data: Optional[dict[str, Any]] = None) -> None:
@@ -142,11 +164,7 @@ def start_run(
         }
         _runs[run_id] = summary
         _active_runs[run_id] = summary
-        if len(_runs) > 40:
-            oldest = sorted(_runs, key=lambda k: _runs[k]["started"])[0]
-            del _runs[oldest]
-            if oldest in _active_runs:
-                del _active_runs[oldest]
+        _evict_finished_runs_locked(keep_run_id=run_id)
     record(run_id, f"🚀 {label or kind} dispatched for {url}", "info", data)
     return run_id
 
@@ -161,6 +179,7 @@ def end_run(run_id: str, status: str, message: str, data: Optional[dict[str, Any
             run["finished_ts"] = time.time()
         if run_id in _active_runs:
             del _active_runs[run_id]
+        _evict_finished_runs_locked(keep_run_id=run_id)
     event_kind = "success" if status in ("success", "applied") else "error" if status == "failed" else "warning"
     record(run_id, message, event_kind, data)
     prune_agent_runs(RUN_DIR)
@@ -849,7 +868,6 @@ class CrawlRequest(BaseModel):
     concurrency: Optional[int] = None
     capture_screenshot: bool = False
     source_ids: Optional[list[str]] = None
-    run_id: Optional[str] = None
 
 
 def _load_crawl_sources() -> tuple[Path, dict[str, Any]]:
@@ -1223,37 +1241,79 @@ def _matches_category(board: dict[str, Any], requested: str) -> bool:
     return False
 
 
-@app.post("/crawl")
-def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
-    max_workers = max(1, min(req.concurrency or config.max_concurrency, 16))
-    run_id = start_run(
-        "crawl",
-        f"category={req.category}",
-        f"Parallel Crawl ({req.category}, {max_workers} workers)",
-        run_id=req.run_id,
-    )
-    try:
-        _sources_file, sources_data = _load_crawl_sources()
-    except Exception as e:  # noqa: BLE001
-        err_msg = f"Failed to load sources: {e}"
-        end_run(run_id, "failed", err_msg)
-        return JSONResponse(
-            status_code=500,
-            content={
-                "run_id": run_id,
-                "status": "failed",
-                "error": err_msg,
-                "detail": err_msg,
-                "jobs": [],
-                "count": 0,
-                "concurrency": max_workers,
-                "boards_crawled": 0,
-                "source_results": [],
-            },
-        )
+def _summarize_crawl_counts(source_results: list[dict[str, Any]], planned_sources: int) -> dict[str, int]:
+    return {
+        "planned": planned_sources,
+        "completed": len(source_results),
+        "success": sum(1 for item in source_results if item.get("status") == "success"),
+        "failed": sum(1 for item in source_results if item.get("status") == "failed"),
+        "skipped": sum(1 for item in source_results if item.get("status") == "skipped"),
+        "found": sum(int(item.get("found") or 0) for item in source_results),
+        "matched": sum(int(item.get("matched") or 0) for item in source_results),
+    }
 
+
+def _init_crawl_run(run_id: str, max_workers: int, planned_sources: int) -> None:
+    with _activity_lock:
+        _crawl_runs[run_id] = {
+            "run_id": run_id,
+            "status": "running",
+            "planned_sources": planned_sources,
+            "concurrency": max_workers,
+            "boards_crawled": 0,
+            "count": 0,
+            "counts": _summarize_crawl_counts([], planned_sources),
+            "source_results": [],
+            "jobs": None,
+            "error": None,
+        }
+
+
+def _record_crawl_source_result(run_id: str, entry: dict[str, Any]) -> None:
+    with _activity_lock:
+        run = _crawl_runs.get(run_id)
+        if not run:
+            return
+        results: list[dict[str, Any]] = run["source_results"]
+        entry_id = entry.get("id")
+        replaced = False
+        if entry_id:
+            for idx, existing in enumerate(results):
+                if existing.get("id") == entry_id:
+                    results[idx] = dict(entry)
+                    replaced = True
+                    break
+        if not replaced:
+            results.append(dict(entry))
+        counts = _summarize_crawl_counts(results, run["planned_sources"])
+        run["counts"] = counts
+        run["boards_crawled"] = counts["success"] + counts["failed"]
+
+
+def _finalize_crawl_run(run_id: str, payload: dict[str, Any]) -> None:
+    with _activity_lock:
+        run = _crawl_runs.get(run_id)
+        if not run:
+            return
+        source_results = [dict(item) for item in (payload.get("source_results") or [])]
+        jobs = list(payload.get("jobs") or [])
+        counts = _summarize_crawl_counts(source_results, run["planned_sources"])
+        run["status"] = str(payload.get("status") or "failed")
+        run["source_results"] = source_results
+        run["jobs"] = jobs
+        run["count"] = int(payload.get("count") if payload.get("count") is not None else len(jobs))
+        run["counts"] = counts
+        run["boards_crawled"] = int(
+            payload.get("boards_crawled")
+            if payload.get("boards_crawled") is not None
+            else counts["success"] + counts["failed"]
+        )
+        run["error"] = str(payload["error"]) if payload.get("error") else None
+
+
+def _prepare_crawl(req: CrawlRequest, max_workers: int) -> tuple[int, list[dict[str, Any]]]:
+    _sources_file, sources_data = _load_crawl_sources()
     limit = max(1, min(req.limit, 150))
-    # Collect board tasks
     all_sources = _iter_sources(sources_data)
     tasks: list[dict[str, Any]] = []
     for raw_board in all_sources:
@@ -1272,10 +1332,19 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
     selected_ids = {source_id for source_id in (req.source_ids or []) if source_id}
     if req.source_ids is not None:
         tasks = [board for board in tasks if board.get("id") in selected_ids]
+    return limit, tasks
 
+
+def _run_crawl_core(
+    run_id: str,
+    req: CrawlRequest,
+    tasks: list[dict[str, Any]],
+    max_workers: int,
+    limit: int,
+) -> tuple[int, dict[str, Any]]:
     if not tasks:
         end_run(run_id, "success", "No matching board sources configured")
-        return {
+        return 200, {
             "run_id": run_id,
             "status": "success",
             "jobs": [],
@@ -1409,7 +1478,7 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
             board_name = board.get("name") or board.get("id") or ""
             record(run_id, f"⏭ Skipped {board_name}: {skip_reason}", "warning",
                    data=board_event(board, "skipped", error=skip_reason))
-            source_results.append({
+            entry = {
                 "id": board.get("id", ""),
                 "name": board.get("name", board.get("id", "")),
                 "category": board.get("category", ""),
@@ -1417,7 +1486,9 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
                 "found": 0,
                 "matched": 0,
                 "error": skip_reason,
-            })
+            }
+            source_results.append(entry)
+            _record_crawl_source_result(run_id, entry)
             continue
         run_tasks.append(board)
 
@@ -1446,10 +1517,11 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
                     elif run_shots["screenshot"]:
                         result_entry["screenshot"] = run_shots["screenshot"]
                     source_results.append(result_entry)
+                    _record_crawl_source_result(run_id, result_entry)
                 except Exception as e:  # noqa: BLE001
                     record(run_id, f"⚠ Worker exception on {board.get('name')}: {e}", "warning",
                            data=board_event(board, "failed", error=str(e)))
-                    source_results.append({
+                    result_entry = {
                         "id": board.get("id", ""),
                         "name": board.get("name", board.get("id", "")),
                         "category": board.get("category", ""),
@@ -1457,7 +1529,9 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
                         "found": 0,
                         "matched": 0,
                         "error": str(e),
-                    })
+                    }
+                    source_results.append(result_entry)
+                    _record_crawl_source_result(run_id, result_entry)
 
     # Limit and deduplicate
     seen_urls = set()
@@ -1492,20 +1566,17 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
             "error": first_err,
         }
         end_run(run_id, "failed", f"✕ Crawl failed across {boards_crawled} board(s): {first_err}", data=end_data)
-        return JSONResponse(
-            status_code=502,
-            content={
-                "run_id": run_id,
-                "status": "failed",
-                "error": first_err,
-                "detail": first_err,
-                "jobs": [],
-                "count": 0,
-                "concurrency": max_workers,
-                "boards_crawled": boards_crawled,
-                "source_results": sorted_results,
-            },
-        )
+        return 502, {
+            "run_id": run_id,
+            "status": "failed",
+            "error": first_err,
+            "detail": first_err,
+            "jobs": [],
+            "count": 0,
+            "concurrency": max_workers,
+            "boards_crawled": boards_crawled,
+            "source_results": sorted_results,
+        }
 
     if failed_count > 0:
         run_status = "partial"
@@ -1532,7 +1603,7 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
     elif run_shots["screenshot"]:
         end_data["screenshot"] = run_shots["screenshot"]
     end_run(run_id, run_status, end_msg, data=end_data)
-    return {
+    return 200, {
         "run_id": run_id,
         "status": run_status,
         "jobs": unique_jobs,
@@ -1541,6 +1612,122 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
         "boards_crawled": boards_crawled,
         "source_results": sorted_results,
     }
+
+
+def _run_crawl_background(
+    run_id: str,
+    req: CrawlRequest,
+    tasks: list[dict[str, Any]],
+    max_workers: int,
+    limit: int,
+) -> None:
+    try:
+        _http_status, payload = _run_crawl_core(run_id, req, tasks, max_workers, limit)
+    except Exception as e:  # noqa: BLE001
+        err_msg = str(e) or type(e).__name__
+        log.exception("Background crawl %s crashed", run_id)
+        with _activity_lock:
+            existing = _crawl_runs.get(run_id)
+            existing_results = [dict(r) for r in existing["source_results"]] if existing else []
+        payload = {
+            "run_id": run_id,
+            "status": "failed",
+            "error": err_msg,
+            "detail": err_msg,
+            "jobs": [],
+            "count": 0,
+            "concurrency": max_workers,
+            "boards_crawled": sum(1 for r in existing_results if r.get("status") in ("success", "failed")),
+            "source_results": existing_results,
+        }
+        end_run(run_id, "failed", f"✕ Crawl crashed: {err_msg}", data={"type": "run", "status": "failed", "error": err_msg})
+    with _activity_lock:
+        still_running = _runs.get(run_id, {}).get("status") == "running"
+    if still_running:
+        final_status = str(payload.get("status") or "failed")
+        end_run(run_id, final_status, f"Crawl finished with status {final_status}", data={"type": "run", "status": final_status})
+    _finalize_crawl_run(run_id, payload)
+
+
+def _crawl_load_error_response(run_id: str, max_workers: int, exc: Exception) -> JSONResponse:
+    err_msg = f"Failed to load sources: {exc}"
+    end_run(run_id, "failed", err_msg)
+    return JSONResponse(
+        status_code=500,
+        content={
+            "run_id": run_id,
+            "status": "failed",
+            "error": err_msg,
+            "detail": err_msg,
+            "jobs": [],
+            "count": 0,
+            "concurrency": max_workers,
+            "boards_crawled": 0,
+            "source_results": [],
+        },
+    )
+
+
+@app.post("/crawl")
+def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
+    max_workers = max(1, min(req.concurrency or config.max_concurrency, 16))
+    run_id = start_run("crawl", f"category={req.category}", f"Parallel Crawl ({req.category}, {max_workers} workers)")
+    try:
+        limit, tasks = _prepare_crawl(req, max_workers)
+    except Exception as e:  # noqa: BLE001
+        return _crawl_load_error_response(run_id, max_workers, e)
+    status_code, payload = _run_crawl_core(run_id, req, tasks, max_workers, limit)
+    if status_code != 200:
+        return JSONResponse(status_code=status_code, content=payload)
+    return payload
+
+
+@app.post("/crawl/start", status_code=202)
+def crawl_start(req: CrawlRequest, _auth: None = Depends(require_token)):
+    max_workers = max(1, min(req.concurrency or config.max_concurrency, 16))
+    run_id = start_run("crawl", f"category={req.category}", f"Parallel Crawl ({req.category}, {max_workers} workers)")
+    try:
+        limit, tasks = _prepare_crawl(req, max_workers)
+    except Exception as e:  # noqa: BLE001
+        return _crawl_load_error_response(run_id, max_workers, e)
+    _init_crawl_run(run_id, max_workers, len(tasks))
+    worker = threading.Thread(
+        target=_run_crawl_background,
+        args=(run_id, req, tasks, max_workers, limit),
+        daemon=True,
+        name=f"crawl-{run_id}",
+    )
+    worker.start()
+    return {
+        "run_id": run_id,
+        "status": "running",
+        "planned_sources": len(tasks),
+        "concurrency": max_workers,
+    }
+
+
+@app.get("/crawl/runs/{run_id}")
+def crawl_run_status(run_id: str, _auth: None = Depends(require_token)):
+    with _activity_lock:
+        entry = _crawl_runs.get(run_id)
+        if not entry:
+            err_msg = f"Unknown crawl run '{run_id}'"
+            return JSONResponse(status_code=404, content={"error": err_msg, "detail": err_msg})
+        snapshot: dict[str, Any] = {
+            "run_id": entry["run_id"],
+            "status": entry["status"],
+            "planned_sources": entry["planned_sources"],
+            "concurrency": entry["concurrency"],
+            "boards_crawled": entry["boards_crawled"],
+            "count": entry["count"],
+            "counts": dict(entry["counts"]),
+            "source_results": [dict(r) for r in entry["source_results"]],
+            "jobs": list(entry["jobs"]) if entry["jobs"] is not None else None,
+        }
+        if entry.get("error"):
+            snapshot["error"] = entry["error"]
+            snapshot["detail"] = entry["error"]
+    return snapshot
 
 
 # ---------------------------------------------------------------------------
@@ -1650,7 +1837,7 @@ def activity(
     """Poll endpoint for the live agent console with multi-worker telemetry."""
     with _activity_lock:
         events = [e for e in _activity if e["id"] > since][-200:]
-        runs = sorted(_runs.values(), key=lambda r: r["started"], reverse=True)
+        runs = sorted(_runs.values(), key=lambda r: float(r.get("started_ts") or 0.0), reverse=True)
         active_list = [dict(r) for r in _active_runs.values()]
         active = active_list[0] if active_list else None
     return {

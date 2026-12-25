@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LayoutGrid,
@@ -35,7 +35,9 @@ interface CrawlSourceResult {
   status: "success" | "warning" | "failed" | "skipped";
   found?: number;
   matched?: number;
-  error?: string;
+  error?: string | null;
+  screenshot?: string;
+  cloudinary?: string;
 }
 
 interface CrawlSummary {
@@ -49,17 +51,51 @@ interface CrawlSummary {
   sources: CrawlSourceResult[];
 }
 
+interface CrawlCounts {
+  planned: number;
+  completed: number;
+  success: number;
+  failed: number;
+  skipped: number;
+  found: number;
+  matched: number;
+}
+
 interface CrawlApiResponse {
   success?: boolean;
   offline?: boolean;
   error?: string;
   runId?: string | null;
+  status?: string;
+  plannedSources?: number;
   count?: number;
   queued?: number;
+  counts?: CrawlCounts;
   jobs?: JobApplication[];
   concurrency?: number;
   boardsCrawled?: number;
   sourceResults?: CrawlSourceResult[];
+}
+
+interface ActiveCrawlMeta {
+  runId: string;
+  startedAt: string;
+  keyword: string;
+  concurrency: number;
+  plannedSources: number;
+}
+
+function sourceLabel(source: CrawlSourceResult): string {
+  return source.name || source.source_name || source.id || source.source_id || "source";
+}
+
+function formatSourceReasons(list: CrawlSourceResult[]): string {
+  return list
+    .map((source) => {
+      const label = sourceLabel(source);
+      return source.error ? `${label}: ${source.error}` : label;
+    })
+    .join("; ");
 }
 interface CrawlNotice {
   tone: "success" | "info" | "warning" | "error";
@@ -105,6 +141,9 @@ export default function JobsPage() {
   const [sources, setSources] = useState<CrawlerSourcePublic[]>([]);
   const [lastCrawl, setLastCrawl] = useState<CrawlSummary | null>(null);
   const [liveRunId, setLiveRunId] = useState<string | null>(null);
+  const [liveSourceResults, setLiveSourceResults] = useState<CrawlSourceResult[]>([]);
+  const [activeConcurrency, setActiveConcurrency] = useState<number>(1);
+  const activeRunRef = useRef<ActiveCrawlMeta | null>(null);
   const [crawlNotice, setCrawlNotice] = useState<CrawlNotice | null>(null);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [reviewJob, setReviewJob] = useState<JobApplication | null>(null);
@@ -154,21 +193,102 @@ export default function JobsPage() {
     [queueKey, error]
   );
 
+  const finishCrawl = useCallback(
+    async (data: CrawlApiResponse, meta: ActiveCrawlMeta) => {
+      const sourceResults = data.sourceResults || [];
+      const count = Number(data.count || 0);
+      const boardsCrawled = Number(data.boardsCrawled || 0);
+      const failedSources = sourceResults.filter((source) => source.status === "failed" || source.status === "warning");
+      const skippedSources = sourceResults.filter((source) => source.status === "skipped");
+
+      setLiveSourceResults(sourceResults);
+      setLastCrawl({
+        runId: data.runId || meta.runId || null,
+        startedAt: meta.startedAt,
+        finishedAt: new Date().toISOString(),
+        boardsCrawled,
+        found: count,
+        keyword: meta.keyword,
+        concurrency: Number(data.concurrency || meta.concurrency),
+        sources: sourceResults,
+      });
+
+      if (data.offline) {
+        setOffline(true);
+        const message = data.error || "Start the local crawler agent and retry discovery.";
+        setCrawlNotice({ tone: "error", title: "Crawler agent unavailable", detail: message });
+        error(message);
+        return;
+      }
+
+      if (data.status === "failed" || data.success === false) {
+        const detail =
+          data.error ||
+          (failedSources.length
+            ? formatSourceReasons(failedSources)
+            : "All enabled sources failed.");
+        setCrawlNotice({ tone: "error", title: "Discovery failed", detail });
+        error(detail);
+        return;
+      }
+
+      setOffline(false);
+      await fetchInbox();
+      if (count > 0) {
+        const queued = Number(data.queued ?? count);
+        if (failedSources.length > 0) {
+          const detail = `Queued ${queued} role${queued === 1 ? "" : "s"} from ${boardsCrawled} source${boardsCrawled === 1 ? "" : "s"} for “${meta.keyword}”. Failed: ${formatSourceReasons(failedSources)}.`;
+          setCrawlNotice({
+            tone: "warning",
+            title: `Discovery partial — ${queued} role${queued === 1 ? "" : "s"} queued (${failedSources.length} source${failedSources.length === 1 ? "" : "s"} failed)`,
+            detail,
+          });
+          warn(detail);
+        } else {
+          setCrawlNotice({
+            tone: "success",
+            title: `Discovery complete — ${queued} role${queued === 1 ? "" : "s"} queued in the inbox`,
+            detail: `Searched ${boardsCrawled} enabled sources for “${meta.keyword}”. Swipe right to save keepers to Your Applications.`,
+          });
+          success(`Queued ${queued} fresh job opportunit${queued === 1 ? "y" : "ies"} in the Discovery Inbox.`);
+        }
+        void persistNotification({
+          title: failedSources.length > 0 ? "Crawl completed with errors" : "Crawl complete",
+          message: `Found ${count} fresh roles for "${meta.keyword}"`,
+          kind: failedSources.length > 0 ? "warning" : "success",
+          link: "/jobs",
+        });
+        // OS-level ping only when enabled in Settings → Workspace (never prompts from here).
+        void sendDesktopNotification("HUNTFLOW crawl complete", `Found ${count} fresh roles for "${meta.keyword}"`);
+      } else {
+        const problemSources = failedSources.length > 0 ? failedSources : skippedSources;
+        const detail = problemSources.length
+          ? `${problemSources.length} source${problemSources.length === 1 ? "" : "s"} ${failedSources.length > 0 ? "reported errors" : "were skipped"}: ${formatSourceReasons(problemSources)}.`
+          : `No enabled source returned a role matching “${meta.keyword}”.`;
+        setCrawlNotice({ tone: problemSources.length ? "warning" : "info", title: "Discovery finished with no matches", detail });
+        warn(detail);
+      }
+      void refreshData();
+    },
+    [error, fetchInbox, refreshData, success, warn]
+  );
+
   const runCrawl = useCallback(async () => {
     const startedAt = new Date().toISOString();
     const searchTerm = keyword.trim() || "developer";
-    const clientRunId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const concurrency = cloudinarySettings.concurrency || 1;
     setCrawling(true);
     setOffline(false);
-    setLiveRunId(clientRunId);
+    setLiveRunId(null);
+    setLiveSourceResults([]);
+    setActiveConcurrency(concurrency);
+    activeRunRef.current = null;
     setCrawlNotice(null);
     try {
-      const concurrency = cloudinarySettings.concurrency || 1;
       const res = await fetch("/api/crawl", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          runId: clientRunId,
           channel: channel === "without_whiteboards" ? "ats" : channel,
           keyword: searchTerm,
           filters: {
@@ -183,68 +303,119 @@ export default function JobsPage() {
       if (!data) throw new Error(`Crawler returned an empty response (HTTP ${res.status}).`);
       if (!res.ok) throw new Error(data.error || `Crawl failed (HTTP ${res.status}).`);
 
-      const sourceResults = data.sourceResults || [];
-      const count = Number(data.count || 0);
-      const failedSources = sourceResults.filter((source) => source.status === "failed" || source.status === "warning");
-      setLastCrawl({
-        runId: data.runId || null,
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        boardsCrawled: Number(data.boardsCrawled || 0),
-        found: count,
-        keyword: searchTerm,
-        concurrency: Number(data.concurrency || concurrency),
-        sources: sourceResults,
-      });
-      if (data.runId) setLiveRunId(data.runId);
-
       if (data.offline) {
         setOffline(true);
         const message = data.error || "Start the local crawler agent and retry discovery.";
         setCrawlNotice({ tone: "error", title: "Crawler agent unavailable", detail: message });
         error(message);
+        setCrawling(false);
         return;
       }
 
-      setOffline(false);
-      await fetchInbox();
-      if (count > 0) {
-        const queued = Number(data.queued ?? count);
-        setCrawlNotice({
-          tone: "success",
-          title: `Discovery complete — ${queued} role${queued === 1 ? "" : "s"} queued in the inbox`,
-          detail: `Searched ${data.boardsCrawled || 0} enabled sources for “${searchTerm}”. Swipe right to save keepers to Your Applications.`,
-        });
-        success(`Queued ${queued} fresh job opportunit${queued === 1 ? "y" : "ies"} in the Discovery Inbox.`);
-        void persistNotification({
-          title: "Crawl complete",
-          message: `Found ${count} fresh roles for "${searchTerm}"`,
-          kind: "success",
-          link: "/jobs",
-        });
-        // OS-level ping only when enabled in Settings → Workspace (never prompts from here).
-        void sendDesktopNotification("HUNTFLOW crawl complete", `Found ${count} fresh roles for "${searchTerm}"`);
-      } else {
-        const sourceNames = failedSources
-          .slice(0, 3)
-          .map((source) => source.name || source.source_name || source.id || source.source_id || "source")
-          .join(", ");
-        const detail = failedSources.length
-          ? `${failedSources.length} source${failedSources.length === 1 ? "" : "s"} reported an error${failedSources.length === 1 ? "" : "s"}${sourceNames ? `: ${sourceNames}` : ""}.`
-          : `No enabled source returned a role matching “${searchTerm}”.`;
-        setCrawlNotice({ tone: failedSources.length ? "warning" : "info", title: "Discovery finished with no matches", detail });
-        warn(detail);
+      if ((res.status === 202 || data.status === "running") && data.runId) {
+        const nextConcurrency = Number(data.concurrency || concurrency);
+        activeRunRef.current = {
+          runId: data.runId,
+          startedAt,
+          keyword: searchTerm,
+          concurrency: nextConcurrency,
+          plannedSources: Number(data.plannedSources || 0),
+        };
+        setActiveConcurrency(nextConcurrency);
+        setLiveRunId(data.runId);
+        return;
       }
-      void refreshData();
+
+      await finishCrawl(data, {
+        runId: data.runId || "",
+        startedAt,
+        keyword: searchTerm,
+        concurrency: Number(data.concurrency || concurrency),
+        plannedSources: Number(data.plannedSources || data.boardsCrawled || 0),
+      });
+      setCrawling(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Crawl failed — agent offline.";
       setCrawlNotice({ tone: "error", title: "Discovery failed", detail: message });
       error(message);
-      setOffline(true);
-    } finally {
+      if (err instanceof TypeError) setOffline(true);
       setCrawling(false);
     }
-  }, [channel, facets, keyword, crawlLimit, cloudinarySettings.concurrency, success, error, warn, refreshData, fetchInbox]);
+  }, [channel, facets, keyword, crawlLimit, cloudinarySettings.concurrency, error, finishCrawl]);
+
+  useEffect(() => {
+    if (!crawling || !liveRunId) return;
+    let cancelled = false;
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/crawl/runs/${encodeURIComponent(liveRunId)}`, { cache: "no-store" });
+        const data = await readJsonResponse<CrawlApiResponse>(res);
+        if (cancelled) return;
+
+        if (Array.isArray(data?.sourceResults)) {
+          setLiveSourceResults(data.sourceResults);
+        }
+
+        const meta = activeRunRef.current ?? {
+          runId: liveRunId,
+          startedAt: new Date().toISOString(),
+          keyword: keyword.trim() || "developer",
+          concurrency: activeConcurrency,
+          plannedSources: Number(data?.plannedSources || 0),
+        };
+
+        if (!res.ok) {
+          const message = data?.error || `Crawl status check failed (HTTP ${res.status}).`;
+          activeRunRef.current = null;
+          setLastCrawl({
+            runId: liveRunId,
+            startedAt: meta.startedAt,
+            finishedAt: new Date().toISOString(),
+            boardsCrawled: Number(data?.boardsCrawled || 0),
+            found: 0,
+            keyword: meta.keyword,
+            concurrency: Number(data?.concurrency || meta.concurrency),
+            sources: data?.sourceResults || [],
+          });
+          setCrawlNotice({ tone: "error", title: "Discovery failed", detail: message });
+          error(message);
+          if (data?.offline) setOffline(true);
+          setCrawling(false);
+          return;
+        }
+
+        if (!data || data.status === "running") {
+          timeoutId = setTimeout(() => {
+            void poll();
+          }, 2000);
+          return;
+        }
+
+        activeRunRef.current = null;
+        await finishCrawl(data, meta);
+        if (!cancelled) setCrawling(false);
+      } catch (err) {
+        if (cancelled) return;
+        const message = err instanceof Error ? err.message : "Failed to check crawl status.";
+        activeRunRef.current = null;
+        setCrawlNotice({ tone: "error", title: "Discovery failed", detail: message });
+        error(message);
+        if (err instanceof TypeError) setOffline(true);
+        setCrawling(false);
+      }
+    };
+
+    timeoutId = setTimeout(() => {
+      void poll();
+    }, 2000);
+
+    return () => {
+      cancelled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [crawling, liveRunId, activeConcurrency, keyword, error, finishCrawl]);
 
   const handleToggleSource = useCallback(async (id: string, enabled: boolean) => {
     try {
@@ -539,6 +710,24 @@ export default function JobsPage() {
     });
   }, [jobs, facets]);
 
+  const liveSources = useMemo(
+    () =>
+      sources.map((s: CrawlerSourcePublic) => ({
+        id: s.id,
+        name: s.name,
+        category: s.channel,
+        type: "static" as const,
+        url: s.attribution?.url || "",
+        enabledByDefault: s.enabled,
+      })),
+    [sources]
+  );
+
+  const enabledSourceIds = useMemo(
+    () => new Set(sources.filter((s: CrawlerSourcePublic) => s.enabled).map((s: CrawlerSourcePublic) => s.id)),
+    [sources]
+  );
+
   const hasZeroFilterResult = jobs.length > 0 && visibleJobs.length === 0;
 
   return (
@@ -607,16 +796,26 @@ export default function JobsPage() {
                   Last run: {lastCrawl.keyword} · {lastCrawl.boardsCrawled} sources · {lastCrawl.found} roles · {lastCrawl.concurrency} worker{lastCrawl.concurrency === 1 ? "" : "s"}
                 </p>
               )}
-              {lastCrawl?.sources.some((source) => source.status === "failed" || source.status === "warning") && (
+              {lastCrawl?.sources.some((source) => source.status === "failed" || source.status === "warning" || source.status === "skipped") && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {lastCrawl.sources
-                    .filter((source) => source.status === "failed" || source.status === "warning")
-                    .slice(0, 4)
-                    .map((source) => (
-                      <span key={source.id || source.source_id || source.name || source.source_name} className="rounded-full border border-[var(--coral)]/20 bg-[var(--coral)]/10 px-2 py-0.5 text-[10px] text-[var(--coral)]">
-                        {source.name || source.source_name || source.id || source.source_id || "Source"}
-                      </span>
-                    ))}
+                    .filter((source) => source.status === "failed" || source.status === "warning" || source.status === "skipped")
+                    .map((source) => {
+                      const isSkipped = source.status === "skipped";
+                      return (
+                        <span
+                          key={`${source.status}-${source.id || source.source_id || source.name || source.source_name}`}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                            isSkipped
+                              ? "border-[var(--amber)]/25 bg-[var(--amber)]/10 text-[var(--amber)]"
+                              : "border-[var(--coral)]/20 bg-[var(--coral)]/10 text-[var(--coral)]"
+                          }`}
+                        >
+                          {sourceLabel(source)}
+                          {source.error ? `: ${source.error}` : ""}
+                        </span>
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -632,10 +831,20 @@ export default function JobsPage() {
             <span className="font-mono text-[10px] text-dim">run {liveRunId ?? "active"}</span>
           </div>
           <BoardLiveGrid
-            runId={liveRunId}
-            sources={sources.map((s: CrawlerSourcePublic) => ({ id: s.id, name: s.name, category: s.channel, type: "static" as const, url: s.attribution?.url || "", enabledByDefault: s.enabled }))}
-            concurrency={workerCount}
-            selectedIds={new Set(sources.filter((s: CrawlerSourcePublic) => s.enabled).map((s: CrawlerSourcePublic) => s.id))}
+            runId={liveRunId ?? lastCrawl?.runId ?? null}
+            sources={liveSources}
+            concurrency={activeConcurrency}
+            selectedIds={enabledSourceIds}
+            sourceResults={liveSourceResults.filter((s): s is CrawlSourceResult & { id: string } => Boolean(s.id)).map((s) => ({
+              id: s.id,
+              name: s.name,
+              status: s.status,
+              found: s.found,
+              matched: s.matched,
+              error: s.error,
+              screenshot: s.screenshot,
+              cloudinary: s.cloudinary,
+            }))}
           />
         </section>
       )}

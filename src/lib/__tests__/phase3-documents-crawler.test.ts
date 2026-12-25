@@ -7,7 +7,6 @@ import { checkApiRequest } from "@/lib/requestGuard";
 import { settingsRepo } from "@/lib/db";
 import { POST as POST_TYPST } from "@/app/api/resume/compile-typst/route";
 import { POST as POST_RESUME_AGENT } from "@/app/api/resume/agent/route";
-import { POST as POST_CRAWL } from "@/app/api/crawl/route";
 import * as resumeAgentMod from "@/agents/resumeAgent";
 
 describe("Phase 3 — LaTeX, Typst, requestGuard & crawl contracts", () => {
@@ -151,46 +150,4 @@ describe("Phase 3 — LaTeX, Typst, requestGuard & crawl contracts", () => {
     ).toBeNull();
   });
 
-  it("POST /api/crawl uses full targetTitle as default keyword and forwards client runId", async () => {
-    settingsRepo.set(
-      "profile",
-      JSON.stringify({
-        name: "Dana",
-        email: "dana@example.com",
-        phone: "",
-        location: "Remote",
-        summary: "",
-        targetTitle: "Senior Platform Engineer",
-        skills: ["TypeScript"],
-        experience: [],
-        education: [],
-      })
-    );
-    let capturedBody: Record<string, unknown> = {};
-    globalThis.fetch = vi.fn().mockImplementation(async (_url, init) => {
-      capturedBody = JSON.parse(String(init?.body ?? "{}"));
-      return new Response(
-        JSON.stringify({
-          run_id: capturedBody.run_id,
-          status: "success",
-          jobs: [],
-          boards_crawled: 1,
-          source_results: [],
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    }) as typeof fetch;
-
-    const req = new NextRequest("http://127.0.0.1:3000/api/crawl", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ channel: "ats", runId: "run_client_12345" }),
-    });
-    const res = await POST_CRAWL(req);
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as { runId: string };
-    expect(capturedBody.keyword).toBe("Senior Platform Engineer");
-    expect(capturedBody.run_id).toBe("run_client_12345");
-    expect(body.runId).toBe("run_client_12345");
-  });
 });

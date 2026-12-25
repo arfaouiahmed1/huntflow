@@ -1,5 +1,6 @@
 import { LLM_PROVIDERS, LLMProvider, LLMProviderConfig, LLMSettings, ProviderKind, llmSettingsFrom } from "./providers";
 import { LLMError } from "./client";
+import { callCliProvider } from "./cli";
 import { eligible, recordFailure, recordSuccess, resolveChainForAgent } from "./router";
 import { estimateCost } from "./costs";
 import { countTokens, countTokensOf } from "./tokens";
@@ -48,6 +49,9 @@ function firstUsableProvider(settings: LLMSettings | null | undefined, agent: st
 }
 
 function requestUrl(kind: ProviderKind, settings: LLMSettings): string {
+  if (kind === "cli") {
+    throw new LLMError("CLI providers do not support HTTP streaming", settings.providerId, "CLI_FAILED");
+  }
   const provider = LLM_PROVIDERS.find((c) => c.id === settings.providerId);
   if (!provider) throw new LLMError(`Unknown provider "${settings.providerId}"`, settings.providerId, "UNKNOWN_PROVIDER");
   const baseURL = (settings.baseURL || provider.baseURL || "").replace(/\/$/, "");
@@ -104,6 +108,7 @@ function requestBody(kind: ProviderKind, settings: LLMSettings, system: string, 
 
 /** Extract the text delta from one parsed SSE frame for the given provider kind. */
 export function extractDelta(kind: ProviderKind, frame: unknown): string {
+  if (kind === "cli") return "";
   if (typeof frame !== "object" || frame === null) return "";
   const obj = frame as Record<string, unknown>;
   if (kind === "openai") {
@@ -175,6 +180,44 @@ export async function* generateTextStream(
   }
   const { provider, cfg } = usable;
   const providerSettings = llmSettingsFrom(provider);
+
+  if (cfg.kind === "cli") {
+    try {
+      const cliRes = await callCliProvider(provider.providerId || provider.id, system, user, {
+        model: providerSettings.model || undefined,
+        timeoutMs: providerSettings.timeoutMs,
+      });
+      recordSuccess(provider.id);
+      usageRepo.log({
+        agent,
+        kind: "completion",
+        provider: provider.id,
+        model: providerSettings.model,
+        status: "ok",
+        promptTokens: cliRes.usage?.promptTokens ?? 0,
+        completionTokens: cliRes.usage?.completionTokens ?? 0,
+        latencyMs: Date.now() - started,
+        costEst: 0,
+      });
+      yield cliRes.text;
+      return;
+    } catch (err) {
+      recordFailure(provider.id);
+      usageRepo.log({
+        agent,
+        kind: "completion",
+        provider: provider.id,
+        model: providerSettings.model,
+        status: "error",
+        promptTokens: 0,
+        completionTokens: 0,
+        latencyMs: Date.now() - started,
+        costEst: 0,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+  }
 
   const controller = new AbortController();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;

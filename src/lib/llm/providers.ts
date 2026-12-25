@@ -1,4 +1,11 @@
-export type ProviderKind = "openai" | "anthropic" | "gemini";
+export type ProviderKind = "openai" | "anthropic" | "gemini" | "cli";
+
+export const CLI_PROVIDER_IDS = ["claude", "codex", "agy", "opencode"] as const;
+export type CliProviderId = (typeof CLI_PROVIDER_IDS)[number];
+
+export function isCliProviderId(id: string | undefined): id is CliProviderId {
+  return typeof id === "string" && (CLI_PROVIDER_IDS as readonly string[]).includes(id);
+}
 
 export type ProviderCapability = "json" | "embeddings" | "long-context" | "cheap" | "vision";
 
@@ -163,6 +170,46 @@ export const LLM_PROVIDERS: LLMProviderConfig[] = [
     capabilities: ["json", "long-context", "vision"],
   },
   {
+    id: "claude",
+    label: "Claude Code CLI",
+    kind: "cli",
+    defaultModel: "",
+    needsKey: false,
+    website: "claude.ai",
+    hint: "Uses your local Claude Code login (subscription).",
+    capabilities: ["json"],
+  },
+  {
+    id: "codex",
+    label: "Codex CLI",
+    kind: "cli",
+    defaultModel: "",
+    needsKey: false,
+    website: "openai.com/codex",
+    hint: "Uses your local Codex CLI login (subscription).",
+    capabilities: ["json"],
+  },
+  {
+    id: "agy",
+    label: "Antigravity CLI (agy)",
+    kind: "cli",
+    defaultModel: "",
+    needsKey: false,
+    website: "",
+    hint: "Uses your local Antigravity CLI login (subscription).",
+    capabilities: ["json"],
+  },
+  {
+    id: "opencode",
+    label: "OpenCode CLI",
+    kind: "cli",
+    defaultModel: "",
+    needsKey: false,
+    website: "opencode.ai",
+    hint: "Uses your local OpenCode login (subscription).",
+    capabilities: ["json"],
+  },
+  {
     id: "custom",
     label: "Custom (OpenAI-compatible)",
     kind: "openai",
@@ -186,6 +233,7 @@ export interface LLMSettings {
   model: string;
   baseURL?: string;
   temperature?: number;
+  timeoutMs?: number;
 }
 
 /** One entry in the prioritized multi-provider chain. */
@@ -235,15 +283,17 @@ export function prioritizeProviderChain(
 
 export function toLLMProvider(settings: LLMSettings, enabled = true): LLMProvider {
   const cfg = getProvider(settings.providerId);
+  const isCli = cfg.kind === "cli";
   return {
     id: cfg.id,
     label: cfg.label,
     kind: cfg.kind,
     providerId: cfg.id,
-    apiKey: settings.apiKey,
+    apiKey: isCli ? "" : settings.apiKey,
     model: settings.model || cfg.defaultModel,
-    baseURL: settings.baseURL || cfg.baseURL,
+    baseURL: isCli ? undefined : (settings.baseURL || cfg.baseURL),
     temperature: settings.temperature ?? 0.7,
+    ...(settings.timeoutMs !== undefined ? { timeoutMs: settings.timeoutMs } : {}),
     enabled,
     capabilities: cfg.capabilities ?? [],
   };
@@ -256,6 +306,7 @@ export function llmSettingsFrom(provider: LLMProvider): LLMSettings {
     model: provider.model,
     baseURL: provider.baseURL,
     temperature: provider.temperature,
+    ...(provider.timeoutMs !== undefined ? { timeoutMs: provider.timeoutMs } : {}),
   };
 }
 

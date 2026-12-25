@@ -9,6 +9,7 @@ import {
   prioritizeProviderChain,
 } from "./providers";
 import { LLMError, callProviderDetailed, extractJson, LLMResult } from "./client";
+import { callCliProvider } from "./cli";
 import { settingsRepo, usageRepo } from "@/lib/db";
 import { budgetFor } from "./context";
 import { estimateCost } from "./costs";
@@ -308,6 +309,15 @@ export function recordSuccess(providerId: string) {
 }
 
 const JSON_HINT = "\n\nRespond with valid JSON only — no markdown fences, no commentary.";
+const CLI_NON_RETRYABLE_CODES = new Set([
+  "CLI_NOT_INSTALLED",
+  "CLI_NOT_LOGGED_IN",
+  "CLI_TIMEOUT",
+  "CLI_OUTPUT_TOO_LARGE",
+  "CLI_FAILED",
+  "CLI_PARSE_ERROR",
+  "UNKNOWN_PROVIDER",
+]);
 
 export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Promise<LLMResult> {
   const { system, user, json = false, maxOutput, agent = "generate" } = req;
@@ -334,25 +344,43 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
 
     for (let attempt = 0; attempt < PER_PROVIDER_ATTEMPTS; attempt++) {
       try {
-        const res = await callProviderDetailed(cfg.kind, settings, sys, user, json, currentMaxOutput);
-        if (res.truncated && !retriedTruncation && currentMaxOutput < 8192) {
-          currentMaxOutput = Math.min(currentMaxOutput * 2, 8192);
-          retriedTruncation = true;
-          attempt -= 1;
-          continue;
+        let text: string;
+        let promptTokens: number;
+        let completionTokens: number;
+        let cliUsage: LLMResult["usage"];
+        const canonicalId = provider.providerId || provider.id;
+        if (cfg.kind === "cli") {
+          const cliResult = await callCliProvider(canonicalId, sys, user, {
+            model: settings.model || undefined,
+            timeoutMs: settings.timeoutMs,
+          });
+          text = cliResult.text;
+          cliUsage = cliResult.usage;
+          // Never estimate tokens for CLI providers; store 0 only to satisfy NOT NULL columns.
+          promptTokens = cliResult.usage?.promptTokens ?? 0;
+          completionTokens = cliResult.usage?.completionTokens ?? 0;
+        } else {
+          const res = await callProviderDetailed(cfg.kind, settings, sys, user, json, currentMaxOutput);
+          if (res.truncated && !retriedTruncation && currentMaxOutput < 8192) {
+            currentMaxOutput = Math.min(currentMaxOutput * 2, 8192);
+            retriedTruncation = true;
+            attempt -= 1;
+            continue;
+          }
+          if (res.truncated && json) {
+            throw new LLMError("Model output truncated at token limit", provider.id, "TRUNCATED");
+          }
+          text = res.text;
+          promptTokens = countTokensOf([
+            { role: "system", content: sys },
+            { role: "user", content: user },
+          ]);
+          completionTokens = countTokens(text);
         }
-        if (res.truncated && json) {
-          throw new LLMError("Model output truncated at token limit", provider.id, "TRUNCATED");
-        }
-        const text = res.text;
         // A prose reply in JSON mode is a provider failure: throws PARSE_ERROR before success is recorded.
         if (json) extractJson(text);
         recordSuccess(provider.id);
-        const promptTokens = countTokensOf([
-          { role: "system", content: sys },
-          { role: "user", content: user },
-        ]);
-        const completionTokens = countTokens(text);
+        const estimatedCost = estimateCost(canonicalId, promptTokens, completionTokens);
         usageRepo.log({
           agent,
           kind: "completion",
@@ -362,13 +390,24 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
           promptTokens,
           completionTokens,
           latencyMs: Date.now() - started,
-          costEst: estimateCost(provider.providerId || provider.id, promptTokens, completionTokens) ?? 0,
+          costEst: estimatedCost ?? 0,
         });
-        return { text, providerId: provider.id, model: settings.model, attempts: attempts.length };
+        return {
+          text,
+          providerId: provider.id,
+          model: settings.model,
+          attempts: attempts.length,
+          ...(cfg.kind === "cli" ? { usage: cliUsage ?? null, costEst: null } : {}),
+        };
       } catch (err) {
         lastError = err;
         attempts.push(provider.id);
         const code = err instanceof LLMError ? err.code : undefined;
+
+        if (code && CLI_NON_RETRYABLE_CODES.has(code)) {
+          recordFailure(provider.id);
+          break;
+        }
 
         if (code === "HTTP_429" || code === "HTTP_408") {
           // rate limit / timeout — backoff + jitter, retry same provider
@@ -412,14 +451,19 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
     }
   }
 
+  const allCli =
+    providers.length > 0 &&
+    providers.every((p) => getProvider(p.providerId || p.id).kind === "cli");
   usageRepo.log({
     agent,
     kind: "completion",
     status: "error",
-    promptTokens: countTokensOf([
-      { role: "system", content: system },
-      { role: "user", content: user },
-    ]),
+    promptTokens: allCli
+      ? 0
+      : countTokensOf([
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ]),
     completionTokens: 0,
     latencyMs: Date.now() - started,
     costEst: 0,

@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 from typing import Any, Optional
 import httpx
 
@@ -702,3 +704,144 @@ class USAJobsConnector:
             )
 
         return ConnectorPage(items=items, content_hash=compute_content_hash(data), status="success")
+
+
+def _repair_mojibake(text: str) -> str:
+    """Undo UTF-8 that was decoded as Latin-1 upstream; leave healthy text alone."""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
+class _FeedConnector:
+    """One GET of a public feed, with ETag reuse. Subclasses only parse the body."""
+
+    url: str
+
+    async def discover(self, target: str, client: httpx.AsyncClient) -> list[DiscoveredSource]:
+        return []
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        return {}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        raise NotImplementedError
+
+    async def fetch_page(
+        self,
+        source: dict[str, Any],
+        state: dict[str, Any],
+        query: Optional[dict[str, Any]],
+        client: httpx.AsyncClient,
+    ) -> ConnectorPage:
+        headers = {"User-Agent": "huntflow-job-feed"}
+        if state.get("etag"):
+            headers["If-None-Match"] = state["etag"]
+        try:
+            resp = await client.get(self.url, params=self.params(query), headers=headers, timeout=15.0)
+            if resp.status_code == 304:
+                return ConnectorPage(items=[], status="not_modified", etag=state.get("etag"))
+            if resp.status_code != 200:
+                return ConnectorPage(items=[], status="error", error_message=f"HTTP {resp.status_code}")
+            items = self.parse(resp)
+        except Exception as e:
+            return ConnectorPage(items=[], status="error", error_message=str(e))
+        return ConnectorPage(
+            items=items,
+            etag=resp.headers.get("ETag"),
+            content_hash=compute_content_hash([i.external_id for i in items]),
+            is_complete=True,
+            status="success",
+        )
+
+
+class RemoteOKConnector(_FeedConnector):
+    """https://remoteok.com/api. Terms: link to the job on Remote OK and name it as the source."""
+
+    url = "https://remoteok.com/api"
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json():
+            # The first element is the legal notice, not a job.
+            if not isinstance(j, dict) or not j.get("id") or not j.get("position"):
+                continue
+            title = _repair_mojibake(j["position"])
+            company = _repair_mojibake(j.get("company") or "Unknown Company")
+            low, high = j.get("salary_min"), j.get("salary_max")
+            items.append(
+                ConnectorItem(
+                    external_id=str(j["id"]),
+                    title=title,
+                    company=company,
+                    location=_repair_mojibake(j.get("location") or "Remote"),
+                    url=j.get("url", ""),
+                    description=clean_html(_repair_mojibake(j.get("description", ""))) or f"{title} at {company}",
+                    posted_at=j.get("date"),
+                    salary=f"USD {low:,} - {high:,}" if low and high else None,
+                    tags=j.get("tags") or [],
+                )
+            )
+        return items
+
+
+class WeWorkRemotelyConnector(_FeedConnector):
+    """Public RSS feed. Terms: attribute the links back to We Work Remotely."""
+
+    url = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for node in ET.fromstring(resp.content).iter("item"):
+            link = (node.findtext("link") or "").strip()
+            heading = (node.findtext("title") or "").strip()
+            if not link or not heading:
+                continue
+            company, sep, title = heading.partition(": ")
+            if not sep:
+                company, title = "Unknown Company", heading
+            published = node.findtext("pubDate")
+            items.append(
+                ConnectorItem(
+                    external_id=link.rstrip("/").rsplit("/", 1)[-1],
+                    title=title,
+                    company=company,
+                    location=(node.findtext("region") or "Remote").strip(),
+                    url=link,
+                    description=clean_html(node.findtext("description") or "") or heading,
+                    posted_at=parsedate_to_datetime(published).isoformat() if published else None,
+                    tags=[t for t in [node.findtext("category")] if t],
+                )
+            )
+        return items
+
+
+class JobTechConnector(_FeedConnector):
+    """Sweden's Public Employment Service (Platsbanken), an open government API."""
+
+    url = "https://jobsearch.api.jobtechdev.se/search"
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        keyword = (query or {}).get("keyword") or "developer"
+        return {"q": keyword, "limit": 100, "sort": "pubdate-desc"}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json().get("hits", []):
+            title = j.get("headline") or "Untitled Role"
+            company = (j.get("employer") or {}).get("name") or "Unknown Company"
+            address = j.get("workplace_address") or {}
+            place = ", ".join(p for p in (address.get("municipality"), address.get("country")) if p)
+            items.append(
+                ConnectorItem(
+                    external_id=str(j.get("id", "")),
+                    title=title,
+                    company=company,
+                    location=place or "Sweden",
+                    url=j.get("webpage_url", ""),
+                    description=clean_html((j.get("description") or {}).get("text", "")) or f"{title} at {company}",
+                    posted_at=j.get("publication_date"),
+                )
+            )
+        return items

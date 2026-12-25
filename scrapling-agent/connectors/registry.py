@@ -27,6 +27,9 @@ from connectors.aggregators import (
     JoobleConnector,
     FindworkConnector,
     USAJobsConnector,
+    RemoteOKConnector,
+    WeWorkRemotelyConnector,
+    JobTechConnector,
 )
 from connectors.html import (
     StaticHtmlConnector,
@@ -61,6 +64,9 @@ _CONNECTORS: dict[str, Connector] = {
     "jooble": JoobleConnector(),
     "findwork": FindworkConnector(),
     "usajobs": USAJobsConnector(),
+    "remoteok": RemoteOKConnector(),
+    "weworkremotely": WeWorkRemotelyConnector(),
+    "jobtech": JobTechConnector(),
     # HTML / Regional
     "html_static": StaticHtmlConnector(),
     "html_stealth": StealthHtmlConnector(),

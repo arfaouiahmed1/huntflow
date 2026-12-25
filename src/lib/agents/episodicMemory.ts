@@ -58,6 +58,12 @@ function persist(): void {
   }
 }
 
+/** Clear the in-memory outcomes cache (e.g., after DB reset or backup restore). */
+export function resetEpisodicMemoryCache(): void {
+  inMemoryOutcomes = [];
+  hydrated = false;
+}
+
 /**
  * Record an application stage outcome or interview debrief.
  */

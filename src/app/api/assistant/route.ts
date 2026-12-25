@@ -90,6 +90,7 @@ export async function POST(req: NextRequest) {
             steps: result.steps,
             usedTools: result.usedTools,
             llm: result.llm,
+            ...(result.pendingEmailDrafts?.length ? { pendingEmailDrafts: result.pendingEmailDrafts } : {}),
           });
         } catch (err) {
           // Mid-stream failure: surface it as an `error` frame (same shape the

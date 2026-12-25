@@ -6,11 +6,13 @@ import { buildSharedContext } from "@/lib/agents/context";
 import { searchVault } from "@/lib/vault";
 import { resolveChain, callLLM } from "@/lib/llm/router";
 import { initialProfile } from "@/lib/initialData";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-const SYSTEM = `You are HUNTFLOW vault assistant. You answer strictly from the provided vault evidence and shared context. Cite every claim as docName#chunkIndex [model]. If evidence is missing, say so. Never invent skills or companies.`;
+const SYSTEM = `You are HUNTFLOW vault assistant. You answer strictly from the provided vault evidence and shared context. Cite every claim as docName#chunkIndex [model]. If evidence is missing, say so. Never invent skills or companies.\n\n${UNTRUSTED_DATA_INSTRUCTION}`;
 
 export async function POST(req: NextRequest) {
   try {
@@ -56,15 +58,18 @@ export async function POST(req: NextRequest) {
     });
 
     const vaultBlock = hits.length
-      ? hits
-          .map(
-            (h) =>
-              `- ${h.text.slice(0, 280).replace(/\s+/g, " ").trim()} [${h.docName}#${h.chunkIndex} ${h.model} ${(h.score * 100).toFixed(0)}% ${h.strategy}]`
-          )
-          .join("\n")
+      ? wrapUntrustedData(
+          "vault",
+          hits
+            .map(
+              (h) =>
+                `- ${sanitizeJobDescription(h.text.slice(0, 280).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model} ${(h.score * 100).toFixed(0)}% ${h.strategy}]`
+            )
+            .join("\n")
+        )
       : "no vault hits";
 
-    const user = [`## SHARED CONTEXT (v2)\n${shared.context}`, `## VAULT EVIDENCE\n${vaultBlock}`, `## USER QUERY\n${query}`, `TASK: Answer the query in 2-4 sentences, then list citations as docName#chunkIndex. If no evidence, state "No supporting passage found."`].join(
+    const user = [`## SHARED CONTEXT (v2)\n${wrapUntrustedData("shared_context", shared.context)}`, `## VAULT EVIDENCE\n${vaultBlock}`, `## USER QUERY\n${query}`, `TASK: Answer the query in 2-4 sentences, then list citations as docName#chunkIndex. If no evidence, state "No supporting passage found."`].join(
       "\n\n"
     );
 

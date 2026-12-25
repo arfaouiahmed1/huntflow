@@ -9,11 +9,24 @@
  * result through `onEvent` — so callers never have to branch.
  */
 
+export interface PendingEmailDraftPreview {
+  id: string;
+  to: string;
+  subject: string;
+  body: string;
+  createdAt?: string;
+  status?: "pending" | "sent" | "cancelled";
+}
+
 export interface ActionHandlers {
   onReasoning?: (note: string) => void;
   onToolCall?: (tool: string, detail: string) => void;
   onToken?: (delta: string) => void;
-  onDone?: (result: { reply: string; steps?: { kind: string; label: string; detail: string }[] }) => void;
+  onDone?: (result: {
+    reply: string;
+    steps?: { kind: string; label: string; detail: string }[];
+    pendingEmailDrafts?: PendingEmailDraftPreview[];
+  }) => void;
   onError?: (message: string) => void;
 }
 
@@ -80,12 +93,19 @@ export async function consumeAssistant(
   if (!contentType.includes("text/event-stream")) {
     const data = await res.json();
     if (!res.ok) {
-      onEvent?.onError?.(data?.error ?? `HTTP ${res.status}`);
+      const errMsg =
+        typeof data?.error === "string"
+          ? data.error
+          : typeof data?.error?.message === "string"
+            ? data.error.message
+            : `HTTP ${res.status}`;
+      onEvent?.onError?.(errMsg);
       return;
     }
     onEvent?.onDone?.({
       reply: data.reply,
       steps: data.steps,
+      pendingEmailDrafts: Array.isArray(data.pendingEmailDrafts) ? data.pendingEmailDrafts : undefined,
     });
     return;
   }
@@ -156,6 +176,9 @@ function handleEvent(ev: { event: string; data: string }, onEvent?: ActionHandle
       onEvent?.onDone?.({
         reply: String(typed.reply ?? ""),
         steps: Array.isArray(typed.steps) ? (typed.steps as { kind: string; label: string; detail: string }[]) : undefined,
+        pendingEmailDrafts: Array.isArray(typed.pendingEmailDrafts)
+          ? (typed.pendingEmailDrafts as PendingEmailDraftPreview[])
+          : undefined,
       });
       break;
     case "error":

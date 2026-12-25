@@ -11,11 +11,15 @@ import { settingsRepo } from "@/lib/db";
 import { providerWithKey, makeJob } from "./fixtures";
 import type { UserProfile } from "@/types";
 
-vi.mock("@/lib/llm/router", () => ({
-  callLLM: vi.fn(),
-  callLLMJSON: vi.fn(),
-  resolveChain: vi.fn(),
-}));
+vi.mock("@/lib/llm/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/router")>();
+  return {
+    ...actual,
+    callLLM: vi.fn(),
+    callLLMJSON: vi.fn(),
+    resolveChain: vi.fn(),
+  };
+});
 
 vi.mock("@/lib/llm/client", () => ({
   generateJSON: vi.fn(),

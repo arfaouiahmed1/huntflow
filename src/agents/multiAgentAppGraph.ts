@@ -132,11 +132,6 @@ async function companyIntelNode(state: typeof MultiAgentState.State) {
     logs.push({ timestamp: ts(), message: `🏢 ATS platform identified: ${(res.atsType || "generic").toUpperCase()}`, type: "info" });
     logs.push({
       timestamp: ts(),
-      message: `Reasoning: treating ${(res.atsType || "generic").toUpperCase()} as the application system shapes field mapping later — generic parsers get conservative, single-column inputs.`,
-      type: "reasoning",
-    });
-    logs.push({
-      timestamp: ts(),
       message: res.research.sources.length
         ? `🔗 Company research captured ${res.research.sources.length} source(s) and ${res.research.news.length} recent news item(s).`
         : "⚠ No external company sources were verified; only posting-derived signals will be used.",
@@ -190,11 +185,6 @@ async function regionalNormsNode(state: typeof MultiAgentState.State) {
       type: "warning",
     });
   }
-  logs.push({
-    timestamp: ts(),
-    message: `Reasoning: template ${res.rules.recommendedTemplate} chosen because ${res.rules.name} conventions for ${region} dictate photo rules, length, and date formats the compiler must respect.`,
-    type: "reasoning",
-  });
   logs.push({ timestamp: ts(), message: `📋 Formatting rules set for ${res.rules.name} (Template: ${res.rules.recommendedTemplate})`, type: "info" });
   return {
     profile: freshProfile,
@@ -292,11 +282,6 @@ async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
     if (res.llmReasoning) {
       logs.push({ timestamp: ts(), message: `🧠 LLM reasoning: ${String(res.llmReasoning).slice(0, 200)}`, type: "reasoning" });
     }
-    logs.push({
-      timestamp: ts(),
-      message: `Reasoning: kept ${res.matchingSkills.length} evidence-backed skills up top and flagged ${res.missingSkills.length} gaps instead of inventing claims — template ${res.recommendedTemplate} stays within ${state.targetRegion} norms.`,
-      type: "reasoning",
-    });
     logs.push({ timestamp: ts(), message: `📄 Region template respected: ${res.recommendedTemplate} (${state.targetRegion})`, type: "info" });
   } else {
     logs.push({
@@ -315,9 +300,18 @@ async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
   };
 }
 
+function truncateAtWordBoundary(text: string, maxLen: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(" ");
+  return (lastSpace > Math.floor(maxLen * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 async function letterTailorNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const llmProfile = llmProfileFor(state, freshProfile);
+  const cleanSummary = (llmProfile?.summary || "").replace(/\[REDACTED[^\]]*\]/gi, "").replace(/\s+/g, " ").trim();
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "✉️ Agent #6 (LetterTailor) formatting motivational / cover letter etiquette...", type: "info" });
   logs.push({ timestamp: ts(), message: `🔍 LetterTailor researching company ${state.job.company} + regional etiquette ${state.targetRegion} via sidecar /scrape...`, type: "info" });
@@ -328,7 +322,10 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
     jobDescription: state.job.jobDescription,
     region: state.targetRegion,
     kind: "cover_letter",
+    userSkills: llmProfile?.skills || [],
+    summary: truncateAtWordBoundary(cleanSummary, 400),
   })) as Awaited<ReturnType<typeof executeLetterTailorTool>> & {
+    body?: string;
     llmUsed?: boolean;
     llmReasoning?: string | null;
     meta?: { searchPerformed?: boolean; sourcesCount?: number; source?: string };
@@ -341,27 +338,25 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
   if (res.llmUsed) {
     logs.push({ timestamp: ts(), message: `🤖 LLM tailored salutation/closing for ${state.targetRegion} — ${res.salutation} … ${res.closing} (company sources: ${res.companyResearch?.sourcesCount ?? res.meta?.sourcesCount ?? 0})`, type: "info" });
     if (res.llmReasoning) logs.push({ timestamp: ts(), message: `🧠 LLM reasoning: ${String(res.llmReasoning).slice(0, 200)}`, type: "reasoning" });
-    logs.push({
-      timestamp: ts(),
-      message: `Reasoning: opening with "${res.salutation}" and closing "${res.closing}" because ${state.targetRegion} cover-letter etiquette expects this register; clichés are stripped to keep the letter human.`,
-      type: "reasoning",
-    });
   } else {
     logs.push({ timestamp: ts(), message: `⚙️ LLM unavailable — fallback salutation/closing for ${state.targetRegion} (${res.salutation} … ${res.closing})`, type: "warning" });
   }
 
-  // Guardrail: ensure pitch stays grounded — prefer matchingSkills, fallback to verified profile skills before generic filler
+  // Guardrail: prefer LLM-grounded body when available, else word-boundary profile fallback.
+  const llmBody = typeof res.body === "string" ? res.body.replace(/\[REDACTED[^\]]*\]/gi, "").trim() : "";
   const profileSkills = (llmProfile?.skills || []).slice(0, 3).join(", ");
   const topSkills = state.matchingSkills.length ? state.matchingSkills.slice(0, 3).join(", ") : profileSkills;
-  const summary = llmProfile?.summary?.slice(0, 180) || "";
+  const summarySnippet = truncateAtWordBoundary(cleanSummary, 180);
   const groundedSkillClause = topSkills ? `maps directly to my experience with ${topSkills}` : `aligns with my background as ${llmProfile?.targetTitle || state.job.title}`;
-  const pitch = topSkills
-    ? `${res.salutation} The ${state.job.title} role at ${state.job.company} ${groundedSkillClause}. ${
-        summary ? summary.trim() + " " : ""
-      }I would welcome the chance to talk through how I can help. ${res.closing}`
-    : `${res.salutation} ${
-        summary || `As a ${llmProfile?.targetTitle || state.job.title} professional,`
-      } I would welcome the chance to discuss the ${state.job.title} role at ${state.job.company}. ${res.closing}`;
+  const pitch = llmBody
+    ? `${res.salutation}\n\n${llmBody}\n\n${res.closing}`
+    : topSkills
+      ? `${res.salutation} The ${state.job.title} role at ${state.job.company} ${groundedSkillClause}. ${
+          summarySnippet ? summarySnippet + " " : ""
+        }I would welcome the chance to talk through how I can help. ${res.closing}`
+      : `${res.salutation} ${
+          summarySnippet || `As a ${llmProfile?.targetTitle || state.job.title} professional,`
+        } I would welcome the chance to discuss the ${state.job.title} role at ${state.job.company}. ${res.closing}`;
 
   logs.push({ timestamp: ts(), message: `✉️ Cover letter drafted using ${res.letterKind} convention (${state.targetRegion}) — kind=cover_letter contract preserved.`, type: "info" });
 
@@ -395,11 +390,6 @@ async function interviewPrepNode(state: typeof MultiAgentState.State) {
   if (res.llmUsed) {
     logs.push({ timestamp: ts(), message: `🤖 LLM generated ${res.focusTopics.length} STAR topics grounded in JD + companyResearch ${res.meta?.sourcesCount ?? 0} sources (via sidecar search)`, type: "info" });
     if (res.llmReasoning) logs.push({ timestamp: ts(), message: `🧠 LLM reasoning: ${String(res.llmReasoning).slice(0, 200)}`, type: "reasoning" });
-    logs.push({
-      timestamp: ts(),
-      message: `Reasoning: picked topics "${res.focusTopics.slice(0, 3).join('", "')}" because they map to the JD's seniority signals and the company's current focus, so practice time targets the most likely questions.`,
-      type: "reasoning",
-    });
   } else {
     logs.push({ timestamp: ts(), message: `⚙️ LLM unavailable — fallback ${res.focusTopics.length} STAR topics (company-specific when research exists) via sidecar search + JD terms`, type: "warning" });
   }
@@ -425,8 +415,8 @@ async function salaryIntelNode(state: typeof MultiAgentState.State) {
   if (routing.shouldSkipSalaryLlm && routing.extractedSalary) {
     logs.push({
       timestamp: ts(),
-      message: `Reasoning: adaptive routing detected explicit salary in posting (${routing.extractedSalary}) — skipped estimation LLM.`,
-      type: "reasoning",
+      message: `Explicit salary detected in posting (${routing.extractedSalary}) — skipped estimation LLM.`,
+      type: "info",
     });
     return {
       profile: freshProfile,
@@ -449,10 +439,11 @@ async function salaryIntelNode(state: typeof MultiAgentState.State) {
     });
     return { profile: freshProfile, salaryEstimate: "", logs };
   }
+  const salarySource = (res as { meta?: { source?: string } }).meta?.source || (res.confidence ? `confidence: ${res.confidence}` : "unspecified");
   logs.push({
     timestamp: ts(),
-    message: `Reasoning: anchored the range at ${res.estimatedRange} from ${state.targetRegion} market data for ${state.job.title}${(state.job as { location?: string }).location ? ` in ${(state.job as { location?: string }).location}` : ""} — seniority signals in the JD shift the band more than company prestige.`,
-    type: "reasoning",
+    message: `Salary range recorded: ${res.estimatedRange} (${state.targetRegion}, ${salarySource}).`,
+    type: "info",
   });
   return {
     profile: freshProfile,
@@ -475,8 +466,8 @@ async function outreachEmailNode(state: typeof MultiAgentState.State) {
 
   logs.push({
     timestamp: ts(),
-    message: `Reasoning: subject "${res.suggestedSubject}" leads with the role, not a sales hook — recruiter inboxes filter vague connect requests, specificity survives triage.`,
-    type: "reasoning",
+    message: `Outreach subject drafted: "${res.suggestedSubject}".`,
+    type: "info",
   });
 
   return {
@@ -492,13 +483,22 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
   const logs: AutoApplyLog[] = [];
   logs.push({ timestamp: ts(), message: "📊 Agent #10 (ATSAudit) running deterministic ATS parsing rules...", type: "info" });
   const formatResume = (profile: UserProfile) => {
+    const sections: string[] = [];
+    const headerLine = [profile.name, profile.targetTitle, profile.email, profile.phone, profile.location]
+      .filter(Boolean)
+      .join(" | ");
+    if (headerLine) sections.push(headerLine);
+    if (profile.summary?.trim()) sections.push(`Summary\n${profile.summary.trim()}`);
+    if (profile.skills?.length) sections.push(`Skills\n${profile.skills.join(", ")}`);
     const exp = (profile.experience ?? [])
       .map((e) => `${e.role} @ ${e.company} (${e.duration})${e.bulletPoints?.length ? "\n" + e.bulletPoints.join("\n") : ""}`)
       .join("\n");
+    if (exp) sections.push(`Experience\n${exp}`);
     const edu = (profile.education ?? [])
       .map((e) => `${e.degree}, ${e.school}${e.year ? ` (${e.year})` : ""}`)
       .join("\n");
-    return [profile.summary, exp, edu].filter(Boolean).join("\n");
+    if (edu) sections.push(`Education\n${edu}`);
+    return sections.join("\n\n");
   };
   const sampleResume = formatResume(freshProfile);
   const sanitizedResume = formatResume(llmProfile);
@@ -523,15 +523,10 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
   logs.push({ timestamp: ts(), message: `✅ ATS Audit Score: ${res.overallScore}% (Keyword match: ${res.keywordMatchRate}%)`, type: "success" });
   logs.push({
     timestamp: ts(),
-    message: `Reasoning: score ${res.overallScore}% is driven mostly by keyword match (${res.keywordMatchRate}%) against a ${state.atsType} parser${compliance.warnings.length ? `; ${compliance.warnings.length} regional compliance warning(s) lower trust in the layout, not the content.` : " with no regional compliance warnings."}`,
-    type: "reasoning",
+    message: `ATS audit summary: ${res.overallScore}% overall, ${res.keywordMatchRate}% keyword match (${state.atsType})${compliance.warnings.length ? `, ${compliance.warnings.length} regional compliance warning(s)` : ""}.`,
+    type: "info",
   });
   logs.push({ timestamp: ts(), message: "⏸ Human review requested — pausing graph for user approval...", type: "warning" });
-  logs.push({
-    timestamp: ts(),
-    message: "Reasoning: fit evidence informs your review, but submission is irreversible, so the graph always parks at the HITL gate for explicit approval.",
-    type: "reasoning",
-  });
   return {
     profile: freshProfile,
     atsScore: res.overallScore,
@@ -577,14 +572,15 @@ async function autoApplyExecutionNode(state: typeof MultiAgentState.State) {
     });
     rebuiltContext = ctx.context;
     logs.push({ timestamp: ts(), message: `🔄 Shared context rebuilt with fresh profile (${resumedProfile.name})`, type: "info" });
-    rememberUnique("fact", `HITL resume — fresh profile ${resumedProfile.name} rebuilt sharedContext (${ctx.tokens} tokens)`, { jobId: state.job.id, source: "hitl-resume", importance: 2 });
   } catch {}
+  const storedJob = jobsRepo.get(state.job.id);
   const pitchToUse = decision.editedPitch ?? state.tailoredPitch;
   if (decision.approved && decision.submit) {
     logs.push({ timestamp: ts(), message: "👤 Human review APPROVED with submission — driving browser agent...", type: "info" });
     const result = await executeApply({
       url: state.job.url,
       profile: resumedProfile,
+      documents: storedJob?.documents,
       pitch: pitchToUse,
       submit: true,
       matchScore: state.atsScore,
@@ -719,6 +715,7 @@ export async function runMultiAgentApp(input: MultiAgentInput) {
     recommendedTemplate: finalState.recommendedTemplate,
     matchingSkills: finalState.matchingSkills,
     missingSkills: finalState.missingSkills,
+    tailoredPitch: finalState.tailoredPitch,
     salaryEstimate: finalState.salaryEstimate,
     outreachSubject: finalState.outreachSubject,
     interviewPrepTopics: finalState.interviewPrepTopics,
@@ -757,7 +754,15 @@ export async function streamMultiAgentApp(
         onEvent({
           kind: "interrupt",
           node: "autoApplyExecution",
-          data: partial,
+          data: {
+            tailoredPitch: finalState.tailoredPitch,
+            atsScore: finalState.atsScore,
+            recommendedTemplate: finalState.recommendedTemplate,
+            matchingSkills: finalState.matchingSkills,
+            missingSkills: finalState.missingSkills,
+            salaryEstimate: finalState.salaryEstimate,
+            interrupt: partial,
+          },
           message: "Human review is required before this application can continue.",
         });
         continue;
@@ -788,6 +793,7 @@ export async function streamMultiAgentApp(
       threadId,
       status: finalState.autoApplyStatus,
       atsScore: finalState.atsScore,
+      tailoredPitch: finalState.tailoredPitch,
       companyResearch: finalState.companyResearch,
       logs: accumulatedLogs,
     },
@@ -854,6 +860,12 @@ export async function resumeMultiAgentApp(
     if (resumeData.jobId !== undefined && (!threadJobId || threadJobId !== resumeData.jobId)) {
       throw new ResumeApprovalError("jobId does not match the job this thread was started for.", 409);
     }
+    if (approved && submit && threadJobId) {
+      const currentJob = jobsRepo.get(threadJobId);
+      if (currentJob?.status === "applied" || currentJob?.autoApplyStatus === "applied") {
+        throw new ResumeApprovalError("This job is already marked as applied.", 409);
+      }
+    }
 
     const fallbackProfile = (() => {
       try {
@@ -874,7 +886,6 @@ export async function resumeMultiAgentApp(
           maxTokens: 4000,
         });
         rebuiltContext = ctx.context;
-        rememberUnique("fact", `resumeMultiAgentApp rebuilt sharedContext for ${trimmedThreadId} with fresh profile ${fallbackProfile.name} (${ctx.tokens} tokens)`, { source: "hitl-resume", importance: 1 });
       } catch {}
     }
 
@@ -1007,6 +1018,7 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
     recommendedTemplate: finalState.recommendedTemplate,
     matchingSkills: finalState.matchingSkills,
     missingSkills: finalState.missingSkills,
+    tailoredPitch: finalState.tailoredPitch,
     salaryEstimate: finalState.salaryEstimate,
     outreachSubject: finalState.outreachSubject,
     interviewPrepTopics: finalState.interviewPrepTopics,

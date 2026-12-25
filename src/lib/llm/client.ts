@@ -20,6 +20,12 @@ export interface LLMResult {
   attempts: number;
 }
 
+export interface ProviderCallResult {
+  text: string;
+  truncated: boolean;
+  finishReason?: string;
+}
+
 const REQUEST_TIMEOUT = 60_000;
 
 function timeoutSignal() {
@@ -90,7 +96,7 @@ async function callOpenAICompatible(
   user: string,
   jsonMode: boolean,
   maxOutput: number
-): Promise<string> {
+): Promise<ProviderCallResult> {
   const provider = getProvider(settings.providerId);
   const baseURL = (settings.baseURL || provider.baseURL || "").replace(/\/$/, "");
   if (!baseURL) throw new LLMError("Custom provider requires a Base URL", provider.id, "NO_BASE_URL");
@@ -122,7 +128,10 @@ async function callOpenAICompatible(
   if (typeof content !== "string" || !content.trim()) {
     throw new LLMError("Empty completion from model", settings.providerId, "EMPTY");
   }
-  return content;
+  const finishReason = typeof data?.choices?.[0]?.finish_reason === "string"
+    ? data.choices[0].finish_reason
+    : undefined;
+  return { text: content, truncated: finishReason === "length", finishReason };
 }
 
 async function callAnthropic(
@@ -131,7 +140,7 @@ async function callAnthropic(
   user: string,
   jsonMode: boolean,
   maxOutput: number
-): Promise<string> {
+): Promise<ProviderCallResult> {
   const provider = getProvider(settings.providerId);
   const baseURL = (settings.baseURL || provider.baseURL || "").replace(/\/$/, "");
 
@@ -158,7 +167,8 @@ async function callAnthropic(
   if (typeof content !== "string" || !content.trim()) {
     throw new LLMError("Empty completion from model", settings.providerId, "EMPTY");
   }
-  return content;
+  const finishReason = typeof data?.stop_reason === "string" ? data.stop_reason : undefined;
+  return { text: content, truncated: finishReason === "max_tokens", finishReason };
 }
 
 async function callGemini(
@@ -167,7 +177,7 @@ async function callGemini(
   user: string,
   jsonMode: boolean,
   maxOutput: number
-): Promise<string> {
+): Promise<ProviderCallResult> {
   const provider = getProvider(settings.providerId);
   const baseURL = (settings.baseURL || provider.baseURL || "").replace(/\/$/, "");
   const model = encodeURIComponent(settings.model);
@@ -199,17 +209,20 @@ async function callGemini(
   if (!content.trim()) {
     throw new LLMError("Empty completion from model", settings.providerId, "EMPTY");
   }
-  return content;
+  const finishReason = typeof data?.candidates?.[0]?.finishReason === "string"
+    ? data.candidates[0].finishReason
+    : undefined;
+  return { text: content, truncated: finishReason === "MAX_TOKENS", finishReason };
 }
 
-export function callProvider(
+export function callProviderDetailed(
   kind: ProviderKind,
   settings: LLMSettings,
   system: string,
   user: string,
   jsonMode: boolean,
   maxOutput: number
-): Promise<string> {
+): Promise<ProviderCallResult> {
   switch (kind) {
     case "anthropic":
       return callAnthropic(settings, system, user, jsonMode, maxOutput);
@@ -218,6 +231,21 @@ export function callProvider(
     default:
       return callOpenAICompatible(settings, system, user, jsonMode, maxOutput);
   }
+}
+
+export async function callProvider(
+  kind: ProviderKind,
+  settings: LLMSettings,
+  system: string,
+  user: string,
+  jsonMode: boolean,
+  maxOutput: number
+): Promise<string> {
+  const res = await callProviderDetailed(kind, settings, system, user, jsonMode, maxOutput);
+  if (jsonMode && res.truncated) {
+    throw new LLMError("Model output truncated at token limit", settings.providerId, "TRUNCATED");
+  }
+  return res.text;
 }
 
 /**

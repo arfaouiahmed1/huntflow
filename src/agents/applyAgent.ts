@@ -4,7 +4,7 @@ import { extractJdTerms, matchFallback } from "@/lib/prompts";
 import { pitchFallback } from "@/lib/prompts/applyAgentPrompts";
 import { PRINCIPLES_BLOCK } from "@/lib/prompts/principles";
 import { LLMSettings } from "@/lib/llm/providers";
-import { callLLM, resolveChain } from "@/lib/llm/router";
+import { callLLM, resolveChain, eligible } from "@/lib/llm/router";
 import { executeApply } from "@/lib/agents/executeApply";
 import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
@@ -129,7 +129,7 @@ async function prepare(state: typeof ApplyState.State) {
     : "";
 
   const chain = resolveChain(state.llmSettings);
-  if (chain.some((p) => p.apiKey)) {
+  if (eligible(chain, false).length > 0) {
     try {
       const res = await callLLM(
         {

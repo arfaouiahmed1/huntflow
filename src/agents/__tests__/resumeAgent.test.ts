@@ -4,10 +4,14 @@ import { callLLMJSON, resolveChain } from "@/lib/llm/router";
 import { testProfile } from "./fixtures";
 import { ResumeContent } from "@/types";
 
-vi.mock("@/lib/llm/router", () => ({
-  callLLMJSON: vi.fn(),
-  resolveChain: vi.fn(),
-}));
+vi.mock("@/lib/llm/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/router")>();
+  return {
+    ...actual,
+    callLLMJSON: vi.fn(),
+    resolveChain: vi.fn(),
+  };
+});
 
 const mockCallLLMJSON = vi.mocked(callLLMJSON);
 const mockResolveChain = vi.mocked(resolveChain);

@@ -4,11 +4,13 @@ import { generateJSON, generateText } from "@/lib/llm/client";
 import { generateTextStream } from "@/lib/llm/stream";
 import { cleanAssistantDecision, CleanAssistantDecision } from "@/lib/llm/sanitize";
 import { buildSharedContext } from "@/lib/agents/context";
-import { remember } from "@/lib/agents/memory";
+import { rememberShort } from "@/lib/agents/memory";
 import { searchVault } from "@/lib/vault";
 import { jobsRepo, emailsRepo, interviewsRepo, remindersRepo, settingsRepo, contactsRepo } from "@/lib/db";
 import { ORCHESTRATOR_TOOLS_PROMPT } from "@/lib/prompts/orchestratorPrompts";
 import { executeCompanyIntelTool, executeSalaryIntelTool } from "@/lib/agents/tools/multiAgentTools";
+import { type RegionCode } from "@/lib/agents/regionalNorms";
+import { MAIL_SOCKET_TIMEOUTS } from "@/lib/mail/settings";
 import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 import {
@@ -57,6 +59,35 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function toolCallKey(tool: string, args: Record<string, string> = {}): string {
+  const sorted: Record<string, string> = {};
+  for (const key of Object.keys(args).sort()) sorted[key] = args[key];
+  return `${tool}:${JSON.stringify(sorted)}`;
+}
+
+function inferRegionFromLocation(location?: string): RegionCode {
+  const loc = (location || "").toLowerCase();
+  if (!loc) return "US";
+  if (/\b(germany|deutschland|berlin|munich|münchen|hamburg|frankfurt|dach)\b/.test(loc)) return "DE";
+  if (/\b(france|paris|lyon|toulouse|marseille)\b/.test(loc)) return "FR";
+  if (/\b(tunisia|tunis|sfax|sousse|tunisie)\b/.test(loc)) return "TN";
+  if (/\b(uk|united kingdom|britain|london|manchester|edinburgh|cambridge)\b/.test(loc)) return "UK";
+  if (/\b(switzerland|zurich|zürich|geneva|basel|lausanne)\b/.test(loc)) return "CH";
+  if (/\b(netherlands|amsterdam|rotterdam|utrecht|holland)\b/.test(loc)) return "NL";
+  if (/\b(spain|madrid|barcelona|valencia)\b/.test(loc)) return "ES";
+  if (/\b(uae|united arab emirates|dubai|abu dhabi)\b/.test(loc)) return "UAE";
+  if (/\b(saudi|riyadh|jeddah|ksa)\b/.test(loc)) return "SA";
+  if (/\b(egypt|cairo|alexandria)\b/.test(loc)) return "EG";
+  if (/\b(canada|toronto|vancouver|montreal|ottawa)\b/.test(loc)) return "CA";
+  if (/\b(australia|sydney|melbourne|brisbane)\b/.test(loc)) return "AU";
+  if (/\b(singapore)\b/.test(loc)) return "SG";
+  if (/\b(japan|tokyo|osaka)\b/.test(loc)) return "JP";
+  if (/\b(india|bangalore|bengaluru|hyderabad|mumbai|delhi)\b/.test(loc)) return "IN";
+  if (/\b(brazil|são paulo|sao paulo|rio)\b/.test(loc)) return "BR";
+  if (/\b(mexico|cdmx|guadalajara)\b/.test(loc)) return "MX";
+  return "US";
+}
+
 const AssistantState = Annotation.Root({
   message: Annotation<string>,
   profile: Annotation<UserProfile>,
@@ -66,7 +97,19 @@ const AssistantState = Annotation.Root({
     reducer: (a, b) => [...(a ?? []), ...(b ?? [])],
     default: () => [],
   }),
-  toolResult: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
+  toolResult: Annotation<string>({
+    reducer: (a, b) => {
+      if (!b) return a ?? "";
+      if (!a) return b;
+      return `${a}\n\n---\n\n${b}`.slice(-6000);
+    },
+    default: () => "",
+  }),
+  lastToolKey: Annotation<string>({ reducer: (_a, b) => b ?? "", default: () => "" }),
+  executedToolKeys: Annotation<string[]>({
+    reducer: (a, b) => [...(a ?? []), ...(b ?? [])],
+    default: () => [],
+  }),
   iteration: Annotation<number>({ reducer: (_a, b) => b, default: () => 0 }),
   pendingTool: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   pendingArgs: Annotation<Record<string, string>>({ reducer: (_a, b) => b, default: () => ({}) }),
@@ -94,7 +137,7 @@ async function route(state: typeof AssistantState.State) {
 
   const user = `USER MESSAGE: ${state.message}
 PREVIOUS CONVERSATION:\n${recent || "—"}
-PREVIOUS TOOL RESULTS (if any):\n${state.toolResult ? wrapUntrustedData("tool_result", state.toolResult.slice(0, 1200)) : "—"}`;
+PREVIOUS TOOL RESULTS (if any):\n${state.toolResult ? wrapUntrustedData("tool_result", state.toolResult.slice(0, 3500)) : "—"}`;
 
   let decision: CleanAssistantDecision | null = null;
   let rawAction: string | undefined;
@@ -130,8 +173,9 @@ PREVIOUS TOOL RESULTS (if any):\n${state.toolResult ? wrapUntrustedData("tool_re
     }
     const tool = decision.tool ?? "";
     if (["pipeline_summary", "search_jobs", "search_vault", "remember", "access_email", "company_intel", "salary_intel"].includes(tool)) {
-      const lastRun = state.steps.filter((s) => s.kind === "tool").at(-1)?.label;
-      if (lastRun === tool && state.toolResult) {
+      const nextArgs = decision.args ?? {};
+      const nextKey = toolCallKey(tool, nextArgs);
+      if (state.lastToolKey === nextKey && state.toolResult) {
         return {
           iteration: iter,
           pendingTool: "",
@@ -142,7 +186,9 @@ PREVIOUS TOOL RESULTS (if any):\n${state.toolResult ? wrapUntrustedData("tool_re
       return {
         iteration: iter,
         pendingTool: tool,
-        pendingArgs: decision.args ?? {},
+        pendingArgs: nextArgs,
+        lastToolKey: nextKey,
+        executedToolKeys: [nextKey],
         steps: [{ kind: "tool" as const, label: tool, detail: decision.note || tool }],
         llmUsed: true,
       };
@@ -222,7 +268,7 @@ async function executeTool(state: typeof AssistantState.State) {
     }
     case "remember": {
       const content = args.content ?? state.message;
-      remember("note", content, { source: "assistant", importance: 1 });
+      rememberShort("note", content, { source: "assistant", importance: 1, daysTTL: 30 });
       return { toolResult: `Remembered: ${content.slice(0, 200)}` };
     }
     case "access_email": {
@@ -282,6 +328,7 @@ async function executeTool(state: typeof AssistantState.State) {
             secure: mailSettings.imapPort === 993,
             auth: { user: mailSettings.imapUser, pass: mailSettings.imapPass },
             logger: false,
+            ...MAIL_SOCKET_TIMEOUTS,
           });
           await client.connect();
           const lock = await client.getMailboxLock("INBOX");
@@ -294,13 +341,16 @@ async function executeTool(state: typeof AssistantState.State) {
               const msg = await client.fetchOne(uid, { envelope: true });
               if (msg && msg.envelope) {
                 subjects.push(`- From: ${msg.envelope.from?.[0]?.address} | Subject: ${msg.envelope.subject}`);
-                await client.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
                 synced++;
               }
             }
           } finally {
-            await lock.release();
-            await client.logout();
+            lock.release();
+            try {
+              await client.logout();
+            } catch {
+              client.close();
+            }
           }
           if (synced === 0) return { toolResult: "No new unseen emails." };
           return { toolResult: `Read ${synced} new emails:\n${wrapUntrustedData("email", subjects.join("\n"))}` };
@@ -331,10 +381,12 @@ async function executeTool(state: typeof AssistantState.State) {
       if (!jd) return { toolResult: `I couldn't find a tracked posting for ${company}. Add that job to your pipeline first.` };
       const cleanJd = sanitizeJobDescription(jd).cleanText;
       const job = [...jobsRepo.list()].reverse().find((j) => j.company.toLowerCase().includes(company.toLowerCase()));
+      const region = inferRegionFromLocation(job?.location || state.profile.location);
       const res = await executeSalaryIntelTool({
         jobTitle: job?.title ?? inferTitle(cleanJd),
         company,
         location: job?.location,
+        region,
         jobDescription: cleanJd,
       });
       return {
@@ -451,6 +503,8 @@ function initialState(input: AssistantInput, shared: { context: string }): typeo
     steps: [],
     iteration: 0,
     toolResult: "",
+    lastToolKey: "",
+    executedToolKeys: [],
     pendingTool: "",
     pendingArgs: {},
     pendingDrafts: [],
@@ -465,9 +519,10 @@ function summarizeResult(
 ): AssistantResult {
   const usedTools = result.steps.filter((s: AssistantStep) => s.kind === "tool").map((s: AssistantStep) => s.label);
   if (usedTools.length && result.llmUsed !== false) {
-    remember("insight", `Assistant handled "${input.message.slice(0, 120)}" using ${usedTools.join(", ")}`, {
+    rememberShort("insight", `Assistant handled "${input.message.slice(0, 120)}" using ${usedTools.join(", ")}`, {
       source: "assistant",
-      importance: 1,
+      importance: 0,
+      daysTTL: 7,
     });
   }
   return {

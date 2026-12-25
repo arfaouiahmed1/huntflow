@@ -5,6 +5,8 @@ import { ResumeContent } from "@/types";
 import { cleanResumeContent } from "@/lib/llm/sanitize";
 import { searchVault } from "@/lib/vault";
 import { renderTemplate } from "@/lib/pdf/resumeTemplates";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export const runtime = "nodejs";
 
@@ -60,6 +62,8 @@ CRITICAL INSTRUCTIONS:
 2. ALWAYS preserve the user's real career history, company names, and degrees while improving phrasing, impact, action verbs, and structure.
 3. Use facts and project details from the VAULT KNOWLEDGE SNIPPETS when relevant.
 4. If the user gives a specific editing instruction (e.g. "Add Docker and Kubernetes", "Rewrite bullet 1", "Make summary more concise"), apply it precisely in "updatedResume" and explain what you did in "reply".
+
+${UNTRUSTED_DATA_INSTRUCTION}
 `;
 
 export async function POST(req: NextRequest) {
@@ -83,16 +87,17 @@ export async function POST(req: NextRequest) {
     try {
       const hits = await searchVault(body.message, 4);
       if (hits && hits.length > 0) {
-        vaultContext = `\n\nVAULT KNOWLEDGE SNIPPETS (User's real documents/certificates/notes):\n${hits
-          .map((h) => `[Source: ${h.docName}] ${h.text}`)
-          .join("\n---\n")}`;
+        const snippetBody = hits
+          .map((h) => `[Source: ${h.docName}] ${sanitizeJobDescription(h.text).cleanText}`)
+          .join("\n---\n");
+        vaultContext = `\n\nVAULT KNOWLEDGE SNIPPETS (User's real documents/certificates/notes):\n${wrapUntrustedData("vault", snippetBody)}`;
       }
     } catch {
       // Vault search is optional enhancement
     }
 
     const targetJobContext = body.targetJob?.title
-      ? `\n\nTARGET JOB CONTEXT:\nTitle: ${body.targetJob.title}\nCompany: ${body.targetJob.company || "N/A"}\nDescription:\n${(body.targetJob.description || "").slice(0, 3000)}`
+      ? `\n\nTARGET JOB CONTEXT:\nTitle: ${body.targetJob.title}\nCompany: ${body.targetJob.company || "N/A"}\nDescription:\n${wrapUntrustedData("job_description", sanitizeJobDescription((body.targetJob.description || "").slice(0, 3000)).cleanText)}`
       : "";
 
     const userPrompt = `CURRENT RESUME CONTENT:
@@ -138,6 +143,6 @@ Please analyze the resume against their vault info and request, execute the requ
       tex,
     });
   } catch (err: unknown) {
-    return routeError(err instanceof Error ? err.message : String(err));
+    return routeError(err);
   }
 }

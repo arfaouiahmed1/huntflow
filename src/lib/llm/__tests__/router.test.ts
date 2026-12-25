@@ -1,15 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { callLLM, callLLMJSON, resolveChain, invalidateLLMRouterCache } from "../router";
-import { LLMError, callProvider } from "../client";
+import { LLMError, callProviderDetailed } from "../client";
 import { toLLMProvider } from "../providers";
 import { estimateCost } from "../costs";
 import { settingsRepo, usageRepo } from "@/lib/db";
 
 vi.mock("../client", async (orig) => ({
   ...(await orig<typeof import("../client")>()),
-  callProvider: vi.fn(),
+  callProviderDetailed: vi.fn(),
 }));
-const mockCall = vi.mocked(callProvider);
+const mockCall = vi.mocked(callProviderDetailed);
 
 const chain = [
   toLLMProvider({ providerId: "openrouter", apiKey: "k1", model: "m1" }),
@@ -25,14 +25,18 @@ beforeEach(() => {
 
 describe("callLLM provider fallthrough", () => {
   it("hops to the next provider when a JSON-mode reply is prose", async () => {
-    mockCall.mockResolvedValueOnce("Sure! Here is my answer in words.").mockResolvedValueOnce('{"ok":true}');
+    mockCall
+      .mockResolvedValueOnce({ text: "Sure! Here is my answer in words.", truncated: false })
+      .mockResolvedValueOnce({ text: '{"ok":true}', truncated: false });
     const out = await callLLMJSON<{ ok: boolean }>({ system: "s", user: "u", agent: "t-json-hop" }, chain);
     expect(out).toEqual({ ok: true });
     expect(mockCall).toHaveBeenCalledTimes(2);
   });
 
   it("does not retry a 400 on the same provider and moves on", async () => {
-    mockCall.mockRejectedValueOnce(new LLMError("bad request", "openrouter", "HTTP_400")).mockResolvedValueOnce("fine");
+    mockCall
+      .mockRejectedValueOnce(new LLMError("bad request", "openrouter", "HTTP_400"))
+      .mockResolvedValueOnce({ text: "fine", truncated: false });
     const res = await callLLM({ system: "s", user: "u", agent: "t-400" }, [
       toLLMProvider({ providerId: "openrouter", apiKey: "k1", model: "m1" }),
       toLLMProvider({ providerId: "gemini", apiKey: "k3", model: "m3" }),
@@ -69,7 +73,7 @@ describe("resolveChain keyless providers", () => {
 
 describe("callLLM usage cost keying", () => {
   it("estimates cost using canonical providerId rather than slot id", async () => {
-    mockCall.mockResolvedValue("ok");
+    mockCall.mockResolvedValue({ text: "ok", truncated: false });
 
     await callLLM({ system: "s", user: "u", agent: "t-cost-ollama-slot" }, [
       { ...toLLMProvider({ providerId: "ollama", apiKey: "", model: "qwen2.5-coder:7b" }), id: "ollama-2" },

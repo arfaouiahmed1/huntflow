@@ -6,6 +6,7 @@
  * never answer the same question twice.
  */
 
+import crypto from "node:crypto";
 import { questionnaireRepo, QuestionnaireItem } from "@/lib/db";
 
 export interface QuestionnaireMatchResult {
@@ -23,7 +24,7 @@ export function detectQuestionCategory(questionText: string): string {
   if (/notice\s*period|start\s*date|availability|how\s*soon/i.test(q)) {
     return "notice_period";
   }
-  if (/visa|sponsorship|require\s*(now|in\s*the\s*future)|h-?1b|opt|stem/i.test(q)) {
+  if (/\b(visa|h-?1b|opt|stem\s*opt|immigration)\b|sponsor(?:ship)?|require\s*(?:now|in\s*the\s*future).*(?:visa|sponsor)/i.test(q)) {
     return "visa_sponsorship";
   }
   if (/salary|compensation|expected\s*(pay|rate|gross|hourly)|remuneration/i.test(q)) {
@@ -104,7 +105,11 @@ export function saveQuestionAnswer(
 ): QuestionnaireItem {
   const cleanQ = questionText.trim();
   const category = categoryOverride || detectQuestionCategory(cleanQ);
-  const key = cleanQ.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 48);
+  const slug = cleanQ.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+  const key =
+    slug.length <= 48
+      ? slug
+      : `${slug.slice(0, 39)}_${crypto.createHash("sha256").update(cleanQ.toLowerCase()).digest("hex").slice(0, 8)}`;
   const id = `q_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
   const item = {

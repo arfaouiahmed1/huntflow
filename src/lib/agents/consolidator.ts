@@ -67,7 +67,7 @@ export async function consolidateMemory(opts: ConsolidateOptions = {}): Promise<
   });
 
   const episodicAll = raw.filter(
-    (m) => (m.kind === "fact" || m.kind === "insight") && !!m.jobId
+    (m) => (m.kind === "fact" || m.kind === "insight") && !!m.jobId && m.source !== "consolidator"
   );
   const episodic = episodicAll.filter((m) => !m.expiresAt || m.expiresAt > nowIso);
 
@@ -225,9 +225,21 @@ export async function consolidateMemory(opts: ConsolidateOptions = {}): Promise<
           // embedding failure is non-fatal; long memory remains
         }
         setConsolidationFingerprint(jobId, fingerprint);
+        // Supersede older consolidated summaries for this job so only the latest stays active.
+        for (const prev of memoryRepo.listLong({ jobId, limit: 500 })) {
+          if (prev.source === "consolidator" && prev.id != null && prev.id !== entry.id) {
+            memoryRepo.delete(prev.id);
+          }
+        }
       } else {
         // deduped — not counted as new; still mark fingerprint so next call is idempotent without LLM
         setConsolidationFingerprint(jobId, fingerprint);
+        // Supersede older consolidated summaries for this job so only the latest stays active.
+        for (const prev of memoryRepo.listLong({ jobId, limit: 500 })) {
+          if (prev.source === "consolidator" && prev.id != null && prev.id !== entry.id) {
+            memoryRepo.delete(prev.id);
+          }
+        }
         details.push({ jobId, created: 0, skipped: true, reason: "deduplicated (normalized)" });
         skipped += 1;
         continue;

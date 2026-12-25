@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Users,
   Plus,
   Search,
   Mail,
@@ -14,7 +13,6 @@ import {
   Briefcase,
   Building2,
   UserPlus,
-  BadgeCheck,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Contact } from "@/types";
@@ -195,22 +193,9 @@ export default function ContactsPanel() {
         </Button>
       </div>
 
-      {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          { label: "People tracked", value: contacts.length, icon: Users, color: "var(--sky)" },
-          { label: "Recruiters & talent leads", value: recruiters, icon: BadgeCheck, color: "var(--chartreuse)" },
-          { label: "High priority", value: highPriority, icon: Star, color: "var(--amber)" },
-        ].map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
-            <Icon className="h-5 w-5" style={{ color }} />
-            <p className="mt-3 font-mono text-3xl font-bold tabular-nums" style={{ color }}>
-              {String(value).padStart(2, "0")}
-            </p>
-            <p className="mt-1 text-xs text-dim">{label}</p>
-          </div>
-        ))}
-      </div>
+      <p className="text-sm text-dim">
+        {contacts.length} people · {recruiters} recruiters and talent leads · {highPriority} high priority
+      </p>
 
       {/* Search + sort */}
       <div className="flex flex-col gap-2 sm:flex-row">

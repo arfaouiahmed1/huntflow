@@ -305,7 +305,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
               );
             })}
           </div>
-          <section className="rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/60 p-6 sm:p-8 shadow-[0_8px_40px_rgba(0,0,0,0.12)]"><div key={tab} className="min-w-0">{renderSubpanel()}</div></section>
+          <section className="rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/60 p-6 sm:p-8"><div key={tab} className="min-w-0">{renderSubpanel()}</div></section>
         </div>
         <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
           <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/60 p-5">

@@ -43,7 +43,6 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import { JobSwipeDeck } from "@/components/crawler/JobSwipeDeck";
 import { EmployerReviewModal } from "@/components/crawler/EmployerReviewModal";
 import { palette } from "@/lib/theme";
-import { buildBoardGuidance, COLUMN_HINTS } from "@/lib/boardGuidance";
 import { matchFallback } from "@/lib/prompts/generationPrompts";
 
 function isLinkedInJobUrl(value: string): boolean {
@@ -56,12 +55,12 @@ function isLinkedInJobUrl(value: string): boolean {
   }
 }
 
-const columns: { id: ApplicationStatus; label: string; accent: string; hint: string }[] = [
-  { id: "wishlist", label: "Wishlist", accent: palette.sky, hint: COLUMN_HINTS.wishlist },
-  { id: "applied", label: "Applied", accent: palette.violet, hint: COLUMN_HINTS.applied },
-  { id: "interviewing", label: "Interviewing", accent: palette.amber, hint: COLUMN_HINTS.interviewing },
-  { id: "offer", label: "Offer", accent: palette.chartreuse, hint: COLUMN_HINTS.offer },
-  { id: "rejected", label: "Rejected", accent: palette.coral, hint: COLUMN_HINTS.rejected },
+const columns: { id: ApplicationStatus; label: string; accent: string }[] = [
+  { id: "wishlist", label: "Wishlist", accent: palette.sky },
+  { id: "applied", label: "Applied", accent: palette.violet },
+  { id: "interviewing", label: "Interviewing", accent: palette.amber },
+  { id: "offer", label: "Offer", accent: palette.chartreuse },
+  { id: "rejected", label: "Rejected", accent: palette.coral },
 ];
 
 type SortKey = "newest" | "oldest" | "match" | "company" | "applied" | "followUp";
@@ -76,7 +75,7 @@ const SORT_OPTIONS: { id: SortKey; label: string }[] = [
 ];
 
 export default function TrackerPage() {
-  const { applications, contacts, dataReady, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, adoptApplications, triggerAutoApply } = useApp();
+  const { applications, contacts, dataReady, profile, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, adoptApplications, triggerAutoApply } = useApp();
   const router = useRouter();
   const openJob = useCallback((id: string) => router.push(`/jobs/${id}`), [router]);
   const { success, error } = useToast();
@@ -86,7 +85,6 @@ export default function TrackerPage() {
   const mounted = true;
   const [view, setView] = useState<"board" | "table" | "deck">(() => getStoredWorkspacePrefs().trackerView);
   const [showAdd, setShowAdd] = useState(false);
-  const [coachingOpen, setCoachingOpen] = useState(false);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<ApplicationStatus | "all">("all");
@@ -410,19 +408,11 @@ export default function TrackerPage() {
     return c;
   }, [applications]);
 
-  const guidance = useMemo(
-    () => buildBoardGuidance(applications, interviews, emails),
-    [applications, interviews, emails]
-  );
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[11px] text-[var(--chartreuse)]">
-            /applications
-          </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">
             Application Tracker
           </h1>
@@ -444,7 +434,7 @@ export default function TrackerPage() {
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink shadow-[var(--glow)] transition-colors hover:bg-chartreuse-bright"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-chartreuse-bright"
           >
             <Plus className="h-4 w-4" /> Track New Job
           </motion.button>
@@ -459,40 +449,6 @@ export default function TrackerPage() {
       {mounted && (
       <>
       <DuePanel />
-      {/* Coaching panel */}
-      <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4">
-        <button
-          type="button"
-          onClick={() => setCoachingOpen((open) => !open)}
-          className="flex w-full items-center gap-3 text-left"
-          aria-expanded={coachingOpen}
-        >
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05]">
-            <Sparkles className="h-4 w-4 text-[var(--chartreuse)]" />
-          </span>
-          <span className="flex-1">
-            <span className="block text-sm font-bold text-[var(--paper)]">Pipeline guidance</span>
-            <span className="block text-[11px] text-dim">Deterministic next-step prompts from the current board · no LLM call</span>
-          </span>
-          <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", coachingOpen && "rotate-180")} />
-        </button>
-        {coachingOpen && (
-        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-2 xl:grid-cols-5">
-          {columns.map((col) => {
-            const g = guidance[col.id];
-            return (
-              <div key={col.id} className="rounded-xl border border-[var(--line)] bg-white/[0.02] p-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: col.accent }} />
-                  <span className="text-[11px] font-bold text-[var(--paper)]">{col.label}</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-dim">{g.summary}</p>
-              </div>
-            );
-          })}
-        </div>
-        )}
-      </section>
       {/* 14-Day Ghosting Radar Alert Banner */}
       {ghostedApplications.length > 0 && (
         <section className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.04] p-4 space-y-3">
@@ -789,8 +745,8 @@ export default function TrackerPage() {
               <Lightbulb className="h-4 w-4 text-[var(--chartreuse)]" />
             </span>
             <div>
-              <p className="text-sm font-bold text-[var(--paper)]">Explain fit — inline assist</p>
-              <p className="text-xs text-dim">LLM assist with vault cite · {explainBudget.maxPrompt}/{explainBudget.maxOutput} tokens · iter {explainIter}/{MAX_ITERATIONS}</p>
+              <p className="text-sm font-bold text-[var(--paper)]">Explain fit</p>
+              <p className="text-xs text-dim">Compares one role with your vault and cites the evidence it used.</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -812,7 +768,7 @@ export default function TrackerPage() {
                 if (job) handleExplainFit(job);
               }}
               disabled={explainLoading || (!explainJobId && !sorted[0] && !applications[0])}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-ink shadow-[var(--glow)] hover:bg-chartreuse-bright disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-ink hover:bg-chartreuse-bright disabled:opacity-40"
             >
               {explainLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSearch className="h-3.5 w-3.5" />}
               Explain fit
@@ -912,7 +868,6 @@ export default function TrackerPage() {
                     {jobs.length}
                   </motion.span>
                 </div>
-                <p className="mb-3 px-0.5 text-xs leading-snug text-dim">{col.hint}</p>
                 <div className="flex flex-col gap-3">
                   {jobs.map((job, i) => (
                     <div key={job.id} className="space-y-1.5">

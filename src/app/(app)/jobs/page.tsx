@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import {
   LayoutGrid,
   CreditCard,
-  Zap,
   Radio,
   FilterX,
   CheckCircle2,
@@ -133,7 +132,6 @@ export default function JobsPage() {
   const [crawling, setCrawling] = useState(false);
   const [offline, setOffline] = useState(false);
   const [checked, setChecked] = useState(false);
-  const [workerCount] = useState<number>(1);
   const [keyword, setKeyword] = useState(profile.targetTitle?.trim() || "developer");
   const [channel, setChannel] = useState<ChannelKey>("all");
   const [facets, setFacets] = useState<CrawlerFacetFilters>({});
@@ -738,16 +736,13 @@ export default function JobsPage() {
             Discovery Inbox
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-dim">
-            Unreviewed crawler discoveries — swipe right to save keepers to Your Applications, left to dismiss. Crawling only queues here; it never touches your tracker. Saved roles appear in /tracker.
+            New roles wait here until you save or dismiss them.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${offline ? "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]" : "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"}`}>
             <Radio className={`h-3.5 w-3.5 ${crawling ? "animate-pulse" : ""}`} />
             {!checked ? "Checking agent" : offline ? "Agent offline" : crawling ? "Crawl running" : "Network ready"}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.02] px-3 py-1.5 font-mono text-xs text-dim">
-            <Zap className="h-3.5 w-3.5" /> {workerCount} workers max
           </span>
         </div>
       </div>

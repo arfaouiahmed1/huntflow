@@ -76,25 +76,25 @@ function JobCardComponent({
         onDragOver={(e) => e.preventDefault()}
       >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-start gap-2">
           {logo ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={logo}
               alt={`${company} logo`}
               onError={() => setLogoFailed(true)}
-              className="h-10 w-10 shrink-0 rounded-xl border border-[var(--line)] object-cover"
+              className="h-7 w-7 shrink-0 rounded-lg object-cover"
             />
           ) : (
             <div
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border font-display text-sm font-bold"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border font-display text-xs font-bold"
               style={{ borderColor: tint(tone, 0.25), background: tint(tone, 0.08), color: tone }}
             >
               {company.charAt(0).toUpperCase() || "?"}
             </div>
           )}
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-[var(--paper)]">{title}</p>
+            <p className="line-clamp-2 text-sm font-bold leading-snug text-[var(--paper)]">{title}</p>
             <p className="truncate text-xs text-dim">{company}</p>
           </div>
         </div>

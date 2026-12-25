@@ -27,7 +27,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
   const failed = controller.terminalStatus === "failed";
 
   return (
-    <section className="space-y-8 rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/70 p-6 sm:p-8 shadow-[0_8px_40px_rgba(0,0,0,0.12)]">
+    <section className="space-y-8 rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/70 p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-6">
         <div className="flex items-center gap-2.5">
           <span

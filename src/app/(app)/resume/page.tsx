@@ -62,10 +62,10 @@ function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 const QUICK_PROMPTS = [
-  { label: "🎯 ATS Keyword Polish", prompt: "Analyze this resume against modern ATS algorithms and optimize keyword density without keyword stuffing." },
-  { label: "📈 Quantify Achievements", prompt: "Rewrite work experience bullets using the Google XYZ formula (Accomplished [X], measured by [Y], by doing [Z])." },
-  { label: "⚡ Cut to Exact 1-Page", prompt: "Tighten spacing and condense bullet points so this resume fits perfectly on a single page." },
-  { label: "🗄️ Ingest Vault Evidence", prompt: "Scan my Profile Vault and pull in verified technical project metrics and production achievements." },
+  { label: "ATS Keyword Polish", prompt: "Analyze this resume against modern ATS algorithms and optimize keyword density without keyword stuffing." },
+  { label: "Quantify Achievements", prompt: "Rewrite work experience bullets using the Google XYZ formula (Accomplished [X], measured by [Y], by doing [Z])." },
+  { label: "Cut to Exact 1-Page", prompt: "Tighten spacing and condense bullet points so this resume fits perfectly on a single page." },
+  { label: "Ingest Vault Evidence", prompt: "Scan my Profile Vault and pull in verified technical project metrics and production achievements." },
   { label: "🇩🇪 DACH CV Style", prompt: "Format this into a German Tabellarischer Lebenslauf structure." },
 ];
 
@@ -178,7 +178,7 @@ export default function ResumeStudioPage() {
     {
       id: "msg-0",
       sender: "assistant",
-      text: "👋 Welcome to the LaTeX & Typst Resume Studio!\n\nI operate across your live document canvas. You can ask me to rewrite bullet points with quantifiable impact, sync data from your Vault, or switch typesetting engines.\n\n💡 Tip: Highlight any text on the preview canvas to instantly quote and edit with AI.",
+      text: "Welcome to the LaTeX & Typst Resume Studio!\n\nI operate across your live document canvas. You can ask me to rewrite bullet points with quantifiable impact, sync data from your Vault, or switch typesetting engines.\n\nTip: Highlight any text on the preview canvas to instantly quote and edit with AI.",
       timestamp: "Just now",
     },
   ]);
@@ -847,7 +847,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
       </div>
 
       {/* Main 3-Pane Resizable Workbench Canvas */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-2xl border border-[var(--line)] bg-[var(--ink)] shadow-[0_12px_40px_rgba(0,0,0,0.22)] lg:flex-row lg:overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-2xl border border-[var(--line)] bg-[var(--ink)] lg:flex-row lg:overflow-hidden">
         {/* PANE 1 (LEFT): AI Resume Copilot with Prompt Inspector */}
         <div
           style={{ "--pane-width": String(leftWidthPercent) + "%" } as React.CSSProperties}
@@ -930,7 +930,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                       "max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm",
                       isAssistant
                         ? "border border-[var(--line)] bg-white/[0.04] text-[var(--paper)] backdrop-blur"
-                        : "bg-[var(--chartreuse)] text-neutral-950 font-medium shadow-[0_4px_16px_rgba(185,237,87,0.22)]"
+                        : "bg-[var(--chartreuse)] text-neutral-950 font-medium"
                     )}
                   >
                     <div className="whitespace-pre-wrap">{msg.text}</div>
@@ -1192,7 +1192,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                     className={cn(
                       "rounded-xl border p-3 cursor-pointer transition-all space-y-2 group",
                       isSelected
-                        ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/10 shadow-[0_8px_24px_rgba(185,237,87,0.12)] ring-1 ring-[var(--chartreuse)]/20"
+                        ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/10 ring-1 ring-[var(--chartreuse)]/20"
                         : "border-[var(--line)] bg-black/20 hover:border-white/15 hover:bg-white/[0.03]"
                     )}
                   >
@@ -1218,7 +1218,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             <Button size="sm" variant="outline" className="w-full justify-center border-[var(--line)] bg-white/[0.04] hover:bg-white/[0.06]" onClick={syncToProfile}>
               <Save className="h-3.5 w-3.5" /> Sync with Main Profile
             </Button>
-            <Button size="sm" className="w-full justify-center shadow-[var(--glow)]" onClick={downloadPdf} loading={compilingPdf}>
+            <Button size="sm" className="w-full justify-center" onClick={downloadPdf} loading={compilingPdf}>
               <Download className="h-3.5 w-3.5" /> Export {engine === "typst" ? "Typst" : "LaTeX"} PDF
             </Button>
           </div>

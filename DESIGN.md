@@ -6,12 +6,12 @@ Machine-checkable token identifiers appear in `token-inventory` fences below. `n
 
 ## 1. Product Design Principles
 
-- **Command-center, not consumer app.** Dark ink surfaces, chartreuse signal color, mono data labels, uppercase tracking kickers. The UI reads as an operator console for a supervised job-search pipeline.
+- **A working tool, not a console.** Plain page titles, sentence-case labels, no kickers or route paths above headings, no explainer boxes. Each screen leads with what the user has to decide there.
 - **Local-first trust surface.** Trust-critical AI and agent-status surfaces expose provenance: `AIStatusBadge` distinguishes "Live AI" from "Deterministic rules", and the sidebar agent dot shows Scrapling online/offline. New trust-critical surfaces must not hide provenance.
 - **Supervised automation.** Agent progress surfaces render visible stages/timelines with terminal outcome strips; the interaction contract requires explicit in-place confirmation for destructive or external actions.
-- **Evidence over decoration.** Telemetry, counts, run IDs, and timestamps are first-class content (mono font, tabular numerals), not chrome.
-- **One accent does the work.** Chartreuse is the primary active/success/signal accent; amber/coral/sky/violet are reserved semantic channels (warning/error/info/review). The global stylesheet adds two fixed body radial washes; `.laser-text` is a chartreuse-to-bright treatment scoped to the HUNTFLOW wordmark, and `.skeleton` is a stateful loading sweep. Feature-local gradients are implementation details, not automatically reusable design tokens.
-- **Density with breathing room.** Compact text sizes (xs/sm) inside generously padded cards (`p-5`) separated by `space-y-4`–`space-y-6`; never cramped rows on dark backgrounds.
+- **Evidence over decoration.** No decorative gradients, glows, coloured shadows, emoji or looping pulses. A pulse or spinner means something is running. Run IDs and timestamps use the mono font.
+- **One accent does the work.** Chartreuse is the primary active/success/signal accent; amber/coral/sky/violet are reserved semantic channels (warning/error/info/review). `.laser-text` colours the HUNTFLOW wordmark and `.skeleton` is a stateful loading sweep. Feature-local gradients are implementation details, not automatically reusable design tokens.
+- **Rows before boxes.** Lists are hairline-separated rows (`divide-y`, `border-y`); a card is for a thing you can act on as a unit. Never nest cards.
 
 ## 2. Semantic Color Tokens
 
@@ -101,12 +101,12 @@ Fonts load once in `src/app/layout.tsx` via `next/font/google` and surface as CS
 
 | Level | Classes | Usage |
 | --- | --- | --- |
-| Kicker/eyebrow | `text-[10px] font-semibold uppercase tracking-[0.18em] text-dim` (brand uses `tracking-[0.22em]`) | section labels |
-| Micro mono label | `text-[9px]`–`text-[10px] font-mono`, often `uppercase tracking-wider` / `tabular-nums` | metadata, run IDs, badges |
+| Group label | `text-xs text-dim`, sentence case | sidebar groups, list captions |
+| Micro mono label | `text-[11px] font-mono tabular-nums` | metadata, run IDs, badges. 11px is the floor |
 | Small | `text-xs` (+ `leading-relaxed` for prose) | list bodies, descriptions, toast text |
 | Body | `text-sm font-medium/semibold` | nav items, card titles, md/lg buttons |
 | Heading | `text-lg font-bold` / `text-xl`+ | page/section titles |
-| Display | `font-display`; optional `laser-text` gradient | HUNTFLOW wordmark only for the gradient treatment |
+| Display | `font-display` | page titles and the wordmark |
 
 `.markdown-body` fixes agent/markdown prose at `0.875rem` / 1.75 line-height with chartreuse headings and `▸` bullets.
 
@@ -135,6 +135,8 @@ Breakpoints (Tailwind defaults, no overrides): `sm` 640px, `md` 768px, `lg` 1024
 **Required QA viewports:** **375×812** (phone: mobile top bar, single column, sheet overlays anchored `left-2 right-2 top-14`), **768×1024** (tablet portrait: still the mobile shell — the sidebar requires `lg`, so verify sticky bar + 2-col grids), **1280×800** (desktop: fixed 236px sidebar, `max-w-[1400px]` canvas, overlay anchoring past the rail at `lg:left-[260px] lg:top-16`).
 
 ## 5. Depth, Borders & Radii
+
+`globals.css` caps the Tailwind scale in one `@theme` block: corners stop at 0.75rem (`rounded-2xl`/`3xl`) and `shadow-lg`/`xl`/`2xl` are neutral and small. Shadows belong to overlays.
 
 - **Borders:** `border-line` hairlines are the default on dark app surfaces; accent borders are alpha steps of the channel color (`chartreuse/25`–`/50`, `coral/25`, `violet/20`–`/30`).
 - **Surface ladder:** transparent → `bg-white/[0.02]` → `bg-white/[0.03]` (inputs/triggers) → `bg-white/[0.05]` (hover/active) → `bg-white/[0.06]` (segmented-control active) → `bg-black/10`–`/40` (inset wells) → `.glass` → `.card`.

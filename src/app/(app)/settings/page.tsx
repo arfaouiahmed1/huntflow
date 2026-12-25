@@ -803,7 +803,7 @@ export default function SettingsPage() {
         />
       </div>
 
-      <nav className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-2 shadow-[0_12px_40px_rgba(0,0,0,0.08)]" aria-label="Settings sections">
+      <nav className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-2" aria-label="Settings sections">
         <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Settings sections">
           {SETTINGS_TABS.map((tab) => {
             const Icon = SETTINGS_TAB_ICONS[tab.id];

@@ -194,7 +194,7 @@ export default function DocumentsPanel({ job }: { job: JobApplication }) {
               const active = activeDoc === id;
               const generated = Boolean(docs[id]);
               return (
-                <button key={id} onClick={() => setActiveDoc(id)} className={cn("group relative rounded-2xl border p-3.5 text-left transition-all cursor-pointer", active ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/10 shadow-[0_8px_24px_rgba(185,237,87,0.12)]" : "border-[var(--line)] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]")}>
+                <button key={id} onClick={() => setActiveDoc(id)} className={cn("group relative rounded-2xl border p-3.5 text-left transition-all cursor-pointer", active ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/10" : "border-[var(--line)] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.04]")}>
                   <div className="flex items-start justify-between"><Icon className={cn("h-4 w-4", active ? "text-[var(--chartreuse)]" : "text-dim group-hover:text-[var(--paper)]")} />{generated ? <span className="grid h-5 w-5 place-items-center rounded-full bg-[var(--chartreuse)] text-neutral-950"><Check className="h-3 w-3" /></span> : <span className="h-2 w-2 rounded-full bg-[var(--amber)] mt-1" title="Not generated yet" />}</div>
                   <p className={cn("mt-2.5 text-xs font-bold leading-none", active ? "text-[var(--chartreuse)]" : "text-[var(--paper)]")}>{label}</p>
                   <p className="mt-1 text-[10px] leading-none text-dim">{hint}</p>

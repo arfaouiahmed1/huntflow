@@ -362,7 +362,7 @@ export default function VoiceStarSimulator({
               type="button"
               disabled={status === "unsupported"}
               onClick={startRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-[var(--ink)] shadow-[0_4px_24px_rgba(185,237,87,0.35)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-50"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-[var(--ink)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-50"
             >
               <Mic className="h-7 w-7" />
             </button>
@@ -370,7 +370,7 @@ export default function VoiceStarSimulator({
             <button
               type="button"
               onClick={stopRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-[var(--ink)] shadow-[0_4px_24px_rgba(255,107,107,0.35)] animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-[var(--ink)] animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer"
             >
               <MicOff className="h-7 w-7" />
             </button>

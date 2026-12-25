@@ -173,7 +173,7 @@ export default function CompanyDiscoveryModal({
                 onClick={handleIngest}
                 loading={ingesting}
                 disabled={result.activeJobsCount === 0}
-                className="w-full gap-2 shadow-[0_4px_20px_rgba(56,189,248,0.25)]"
+                className="w-full gap-2"
               >
                 <Zap className="h-4 w-4" /> Ingest All {result.activeJobsCount} Role(s) Now
               </Button>

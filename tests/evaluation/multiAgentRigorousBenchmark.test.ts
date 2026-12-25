@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  executePiiSanitizerTool,
   executeResumeCVTailorTool,
 } from "@/lib/agents/tools/multiAgentTools";
 import { auditRegionalCompliance, RegionCode } from "@/lib/agents/regionalNorms";
+import { redactPiiPatterns } from "@/lib/agents/piiSanitizer";
 
 const ROOT = process.cwd();
 const CORPUS_FILE = path.join(ROOT, "data", "eval-corpus", "real-world-eval-corpus.json");
@@ -60,18 +60,8 @@ describe("Multi-Agent Real-World Dataset Benchmark (50 Cases)", () => {
     ];
 
     for (const c of corpus) {
-      // 1. Run REAL PII Sanitizer Tool
-      const piiResult = await executePiiSanitizerTool({ content: c.rawPii });
-      expect(piiResult.success).toBe(true);
-      expect(piiResult.observation).toEqual(
-        expect.objectContaining({
-          status: expect.stringMatching(/^(success|warning|error)$/),
-          summary: expect.any(String),
-          next_actions: expect.any(Array),
-          artifacts: expect.any(Array),
-        }),
-      );
-      const sanitized = piiResult.sanitizedContent;
+      // 1. Run the real PII redaction
+      const sanitized = redactPiiPatterns(c.rawPii).sanitized;
 
       const hasRawSSN = /\b\d{3}-\d{2}-\d{4}\b/.test(sanitized);
       const hasRawSIN = /\b\d{3}[ -]\d{3}[ -]\d{3}\b/.test(sanitized);

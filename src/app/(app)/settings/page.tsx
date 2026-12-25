@@ -78,11 +78,8 @@ const ROUTABLE_WORKFLOWS = [
   { id: "vault_assist", label: "Vault assistant", hint: "Evidence-grounded answers" },
   { id: "interviewPrep", label: "Interview prep", hint: "Practice questions and plans" },
   { id: "salaryIntel", label: "Salary intelligence", hint: "Compensation research" },
-  { id: "outreachEmail", label: "Outreach writer", hint: "Network and recruiter email" },
-  { id: "regionalNorms", label: "Regional norms", hint: "Country-specific application guidance" },
   { id: "resumeCVTailor", label: "CV tailoring", hint: "Experience and CV alignment" },
   { id: "letterTailor", label: "Letter tailoring", hint: "Cover and motivation letters" },
-  { id: "atsAudit", label: "ATS audit", hint: "Keyword and formatting review" },
 ] as const;
 
 const TRACKER_SORT_OPTIONS: { id: TrackerSort; label: string }[] = [

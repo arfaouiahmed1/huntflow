@@ -4,12 +4,10 @@ import { motion } from "framer-motion";
 import {
   Search,
   Scale,
-  ShieldCheck,
   FileSignature,
   Mail,
   Radar,
   DollarSign,
-  Send,
   BadgeCheck,
   MousePointerClick,
   Sparkles,
@@ -39,13 +37,10 @@ export interface CompanyInvestigation {
 
 export const AGENT_STEPS: { id: string; label: string; icon: typeof Search }[] = [
   { id: "companyIntel", label: "Company Intel", icon: Search },
-  { id: "regionalNorms", label: "Regional Norms", icon: Scale },
-  { id: "piiSanitizer", label: "PII Guard", icon: ShieldCheck },
+  { id: "screen", label: "Region, pay and privacy", icon: Scale },
   { id: "resumeCVTailor", label: "Resume / CV Tailor", icon: FileSignature },
   { id: "letterTailor", label: "Cover Letter", icon: Mail },
   { id: "interviewPrep", label: "Interview Prep", icon: Radar },
-  { id: "salaryIntel", label: "Salary Intel", icon: DollarSign },
-  { id: "outreachEmail", label: "Outreach", icon: Send },
   { id: "atsAudit", label: "ATS Audit", icon: BadgeCheck },
   { id: "autoApplyExecution", label: "Apply Execution", icon: MousePointerClick },
   { id: "orchestratorGate", label: "Gate", icon: Sparkles },

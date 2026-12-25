@@ -65,7 +65,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
     return (
       <div className="rounded-[1.5rem] border border-dashed border-[var(--line)] bg-white/[0.02] p-10 text-center">
         <Sparkles className="mx-auto h-5 w-5 text-dim" />
-        <p className="mx-auto mt-3 max-w-[36ch] text-xs leading-relaxed text-dim">No agent outputs yet — run the <span className="font-semibold text-[var(--paper)]">supervised pipeline</span> in the Auto-Apply tab. Each of the 11 agents will fill a spacious card here.</p>
+        <p className="mx-auto mt-3 max-w-[36ch] text-xs leading-relaxed text-dim">No agent outputs yet — run the <span className="font-semibold text-[var(--paper)]">supervised pipeline</span> in the Auto-Apply tab. Its results appear here.</p>
       </div>
     );
   }

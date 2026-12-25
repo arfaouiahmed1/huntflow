@@ -110,7 +110,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
             />
           )}
           {!controller.running && !controller.reasoning.length && !pausedForReview && (
-            <div className="rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-8 text-center text-xs leading-relaxed text-dim">Hit <span className="font-semibold text-[var(--paper)]">Run supervised pipeline</span> — each of the 11 agents will populate a spacious, copy-ready card (company intel, ATS, resume, letter, interview, salary, outreach).</div>
+            <div className="rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-8 text-center text-xs leading-relaxed text-dim">Hit <span className="font-semibold text-[var(--paper)]">Run supervised pipeline</span> — the company research, resume fit, cover letter and ATS check appear here, ready to copy.</div>
           )}
         </div>
       </div>

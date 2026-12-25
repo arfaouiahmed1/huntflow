@@ -546,39 +546,29 @@ re-seeds; `settings` (including API keys) survives.
 
 ## 10. LangGraph Multi-Agent Architecture & Subsystems — Gherkin per route
 
-HUNTFLOW incorporates an 11-agent state graph orchestrated with **LangGraph.js** (`src/agents/multiAgentAppGraph.ts`) and SQLite persistence, verified through the user-facing routes that expose it. The product loop is `Discover→Rank→Analyze→Prepare→Apply→Track→Learn`, all local-first on `HUNTFLOW_DATA_DIR/huntflow.db` at `127.0.0.1:3000`.
+HUNTFLOW prepares an application with a small state graph orchestrated with **LangGraph.js** (`src/agents/multiAgentAppGraph.ts`) and SQLite persistence, verified through the user-facing routes that expose it. The product loop is `Discover→Rank→Analyze→Prepare→Apply→Track→Learn`, all local-first on `HUNTFLOW_DATA_DIR/huntflow.db` at `127.0.0.1:3000`.
 
-### 10.1 Execution Topology & Concurrency
+### 10.1 Execution Topology
 
-- **Phase 1 (Parallel Fan-Out)**: Upon `START`, the graph concurrently fans out to `companyIntel`, `regionalNorms`, `piiSanitizer`, and `salaryIntel`.
-- **Fan-In to Tailoring**: `resumeCVTailor` acts as a synchronization barrier, taking inputs from Phase 1 before fanning out to `letterTailor`, `interviewPrep`, and `outreachEmail`.
-- **Fan-In to Audit**: `atsAudit` aggregates tailored assets, keyword frequencies, and benchmarks.
-- **Resilience**: Node-level exponential backoff `retryPolicy` (`maxAttempts: 3`, `initialInterval: 1000`, `backoffFactor: 2`) protects all network-bound nodes.
-- **Tracer**: Every phase emits artifacts surfaced per route in the Gherkin scenarios below (BoardLiveGrid on `/jobs`, hybrid citations on `/vault`, SyncTeX diff on `/resume`, HITL proof on `/agent`).
+One application costs **two model calls**: the resume fit and the cover letter. Everything a rule can answer is plain code. A third call prepares interview topics, only for a job already marked `interviewing`.
+
+- **Intake (parallel)**: `companyIntel` collects source-backed company facts; `screen` applies regional conventions, reads the posted salary and keeps identifiers out of prompts.
+- **Then in order**: `resumeCVTailor`, `letterTailor`, `interviewPrep`, `atsAudit`, the human approval gate, and the final step.
+- **ATS audit**: keyword coverage plus parsing checks for the ATS behind the job's URL (`src/lib/ats/vendors.ts`). The checks are guidance; no vendor publishes its scoring.
+- **Resilience**: every node before the approval gate retries with exponential backoff (`maxAttempts: 3`).
 
 ```mermaid
 flowchart TD
-  START([START]) --> companyIntel[🔍 CompanyIntel]
-  START --> regionalNorms[🌍 RegionalNorms]
-  START --> piiSanitizer[🛡️ PIISanitizer]
-  START --> salaryIntel[💰 SalaryIntel]
-
-  companyIntel --> resumeCVTailor[📄 ResumeCVTailor]
-  regionalNorms --> resumeCVTailor
-  piiSanitizer --> resumeCVTailor
-
-  resumeCVTailor --> letterTailor[✉️ LetterTailor]
-  resumeCVTailor --> interviewPrep[🎯 InterviewPrep]
-  resumeCVTailor --> outreachEmail[📩 OutreachEmail]
-
-  letterTailor --> atsAudit[📊 ATSAudit]
-  interviewPrep --> atsAudit
-  outreachEmail --> atsAudit
-  salaryIntel --> atsAudit
-
-  atsAudit --> autoApplyExecution[🕷️ AutoApplyExecution\n<i>(HITL Interrupt Gate)</i>]
-  autoApplyExecution --> orchestratorGate[🎉 Quality Gate]
-  orchestratorGate --> END_NODE([END])
+  START([START]) --> companyIntel[CompanyIntel]
+  START --> screen[Screen]
+  companyIntel --> resumeCVTailor[Resume fit · model]
+  screen --> resumeCVTailor
+  resumeCVTailor --> letterTailor[Cover letter · model]
+  letterTailor --> interviewPrep[Interview prep · only when interviewing]
+  interviewPrep --> atsAudit[ATS audit]
+  atsAudit --> autoApplyExecution[Human approval]
+  autoApplyExecution --> orchestratorGate[Done]
+  orchestratorGate --> END([END])
 ```
 
 ### 10.2 Gherkin scenarios — Discover→Rank→Analyze→Prepare→Apply→Track→Learn per route
@@ -683,9 +673,9 @@ Feature: Multi-agent execution exposed per route (Discover→Rank→Analyze→Pr
 ### 10.6 Professional LaTeX Templates & Recommendation Engine
 - LaTeX template registry (`src/lib/pdf/resumeTemplates.ts`) includes 20+ specialized templates with `recommendationReason`, `recommendedFor`, and `fontFamily` metadata, paired with `getRecommendedTemplate()` for automatic regional/role matching.
 
-## 11. Agent harness lane — Profile → Vault hits → SharedContext → 11-node graph → Memory
+## 11. Agent harness lane — Profile → Vault hits → SharedContext → application graph → Memory
 
-The 11-node graph of §10 never talks to the database ad hoc. Every run is
+The application graph of §10 never talks to the database ad hoc. Every run is
 fed by one harness lane: the applicant profile is re-read fresh at each
 node, retrieval evidence is pulled proactively from the vault through the
 hybrid RRF pipeline of §6, both are folded into a single `sharedContext`

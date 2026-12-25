@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { detectAtsVendor, runVendorChecks } from "@/lib/ats/vendors";
 import { LLMSettings } from "@/lib/llm/providers";
-import { extractJdTerms, termMatchesText, countTermMatches } from "@/lib/prompts";
-import { getRegionalRules, auditRegionalCompliance, RegionCode, RegionalRules, REGIONAL_RULES_DATA } from "../regionalNorms";
+import { extractJdTerms, termMatchesText } from "@/lib/prompts";
+import { getRegionalRules, RegionCode } from "../regionalNorms";
 import { RESUME_TEMPLATES } from "@/lib/pdf/resumeTemplates";
-import { analyzeAts, CORE_HEADERS } from "@/lib/ats/analyze";
+import { analyzeAts } from "@/lib/ats/analyze";
 import { generateJSON } from "@/lib/llm/client";
-import { salaryIntelPrompt, outreachEmailPrompt } from "@/lib/prompts/multiAgentPrompts";
+import { salaryIntelPrompt } from "@/lib/prompts/multiAgentPrompts";
 import { researchCompany } from "@/lib/agents/companyResearch";
 import { AGENT_BASE_URL, agentHeaders } from "@/lib/agentClient";
 import { resolveChain, callLLMJSON } from "@/lib/llm/router";
@@ -18,20 +19,7 @@ import {
 } from "@/lib/agents/companyIntelCache";
 import type { CompanyResearch } from "@/types";
 import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
-import { redactPiiPatterns, SSN_REGEX, DOB_REGEX } from "@/lib/agents/piiSanitizer";
 import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
-
-/* ------------------------------------------------------------------ *
- * Search snippet guardrails — prevents sidecar/wiki leakage of
- * unrelated content (e.g. region/language lists) into fallback topics.
- * Every scrape helper must pass its snippet through these validators.
- * ------------------------------------------------------------------ */
-function isValidRegionalSnippet(snippet: string): boolean {
-  if (!snippet || snippet.length < 20) return false;
-  // Drop obvious non-STAR noise: region/language navigation lists
-  if (/All Regions|Argentina|Australia|Belgium.*\(fr\).*Belgium.*\(nl\)/i.test(snippet)) return false;
-  return /resume|cv|photo|template|page|format|norm|etiquette|letter/i.test(snippet);
-}
 function isValidStarSnippet(snippet: string): boolean {
   if (!snippet || snippet.length < 20) return false;
   if (/All Regions|Argentina|Australia|Belgium.*\(fr\).*Belgium.*\(nl\)/i.test(snippet)) return false;
@@ -42,11 +30,6 @@ function isValidSalarySnippet(snippet: string): boolean {
   if (/All Regions|Argentina|Australia|Belgium.*\(fr\).*Belgium.*\(nl\)/i.test(snippet)) return false;
   return /salary|compensation|glassdoor|levels\.fyi|pay|market|range/i.test(snippet);
 }
-function isValidAtsSnippet(snippet: string): boolean {
-  if (!snippet || snippet.length < 20) return false;
-  if (/All Regions|Argentina|Australia|Belgium.*\(fr\).*Belgium.*\(nl\)/i.test(snippet)) return false;
-  return /ATS|resume|keyword|parsing|parser|applicant/i.test(snippet);
-}
 
 /* ------------------------------------------------------------------ *
  * Zod Schemas for Multi-Agent Tools
@@ -56,15 +39,6 @@ export const CompanyIntelSchema = z.object({
   company: z.string(),
   jobDescription: z.string(),
   jobUrl: z.string().optional(),
-});
-
-export const RegionalNormsSchema = z.object({
-  region: z.string(),
-  resumeText: z.string().optional(),
-});
-
-export const PiiSanitizerSchema = z.object({
-  content: z.string(),
 });
 
 export const ResumeCVTailorSchema = z.object({
@@ -80,27 +54,6 @@ export interface AgentObservation {
   summary: string;
   next_actions: string[];
   artifacts: string[];
-}
-
-export interface PiiSanitizerResult {
-  success: boolean;
-  sanitizedContent: string;
-  hasRedactions: boolean;
-  llmUsed: boolean;
-  llmReasoning: string | null;
-  llmFindings: string[];
-  regexEnforced: boolean;
-  meta: {
-    llmUsed: boolean;
-    llmReasoning: string | null;
-    llmFindings: string[];
-    ssnHits: number;
-    dobHits: number;
-    sinHits: number;
-    taxIdHits: number;
-    regexEnforced: boolean;
-  };
-  observation?: AgentObservation;
 }
 
 export interface ResumeCVTailorResult {
@@ -141,14 +94,9 @@ export const SalaryIntelSchema = z.object({
   jobDescription: z.string().optional(),
 });
 
-export const OutreachEmailSchema = z.object({
-  type: z.enum(["linkedin_connect", "recruiter_followup", "thank_you"]),
-  contactName: z.string(),
-  company: z.string(),
-  jobTitle: z.string().optional(),
-});
-
 export const AtsAuditSchema = z.object({
+  jobUrl: z.string().optional(),
+  templateId: z.string().optional(),
   resumeText: z.string(),
   jobDescription: z.string(),
   atsType: z.string().default("generic"),
@@ -397,368 +345,6 @@ export async function executeCompanyIntelTool(input: z.infer<typeof CompanyIntel
 
 export const REGIONS = ["US", "CA", "UK", "DE", "FR", "CH", "NL", "TN", "EG", "AE", "UAE", "GCC", "SA", "AU", "SG", "JP", "IN", "BR", "MX", "NG", "KE", "ZA", "ES", "INTL"] as const;
 
-function isValidRegionCode(code: string): code is RegionCode {
-  return (REGIONS as readonly string[]).includes(code);
-}
-
-function validateRegionalRules(raw: unknown, fallback: RegionalRules): RegionalRules {
-  if (!raw || typeof raw !== "object") return fallback;
-  const r = raw as Record<string, unknown>;
-  const required: (keyof RegionalRules)[] = [
-    "region",
-    "name",
-    "pageLimit",
-    "photoRequired",
-    "photoAllowed",
-    "includeDateLocationLine",
-    "salutationFormat",
-    "closingFormat",
-    "mandatorySections",
-    "restrictedFields",
-    "recommendedTemplate",
-    "letterKind",
-  ];
-  for (const k of required) if (!(k in r)) return fallback;
-  const region = String(r.region).toUpperCase();
-  if (!isValidRegionCode(region)) return fallback;
-  if (typeof r.pageLimit !== "number" || r.pageLimit < 1 || r.pageLimit > 5) return fallback;
-  if (!Array.isArray(r.mandatorySections) || !Array.isArray(r.restrictedFields)) return fallback;
-  if (typeof r.recommendedTemplate !== "string" || !String(r.recommendedTemplate).trim()) return fallback;
-  if (typeof r.name !== "string" || typeof r.salutationFormat !== "string" || typeof r.closingFormat !== "string") return fallback;
-  return {
-    region: region as RegionCode,
-    name: String(r.name),
-    pageLimit: Number(r.pageLimit),
-    photoRequired: Boolean(r.photoRequired),
-    photoAllowed: Boolean(r.photoAllowed),
-    includeDateLocationLine: Boolean(r.includeDateLocationLine),
-    salutationFormat: String(r.salutationFormat),
-    closingFormat: String(r.closingFormat),
-    mandatorySections: (r.mandatorySections as unknown[]).map((v) => String(v)),
-    restrictedFields: (r.restrictedFields as unknown[]).map((v) => String(v)),
-    recommendedTemplate: String(r.recommendedTemplate),
-    letterKind: r.letterKind === "motivation_letter" ? "motivation_letter" : "cover_letter",
-  };
-}
-
-async function scrapeRegionalNormsSearch(region: string): Promise<string | null> {
-  const query = `${region} resume CV norms 2025 format photo page limit`;
-  const searchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  try {
-    const res = await fetch(`${AGENT_BASE_URL}/scrape`, {
-      method: "POST",
-      headers: agentHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ url: searchUrl }),
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { description?: string; title?: string; [k: string]: unknown };
-      const snippet = String(data.description || data.title || "").trim();
-      if (snippet && snippet.length > 20) {
-        const sliced = snippet.slice(0, 1200);
-        if (isValidRegionalSnippet(sliced)) return sliced;
-      }
-    }
-  } catch {}
-  try {
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*`;
-    const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(5000) });
-    if (res.ok) {
-      const j = (await res.json()) as { query?: { search?: Array<{ snippet?: string }> } };
-      const snippets = (j.query?.search ?? [])
-        .map((s) => String(s.snippet || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join(" ")
-        .slice(0, 1200);
-      if (snippets && isValidRegionalSnippet(snippets)) return snippets;
-    }
-  } catch {}
-  return null;
-}
-
-export async function executeRegionalNormsTool(
-  input: z.infer<typeof RegionalNormsSchema>,
-  settings?: LLMSettings | null
-) {
-  const rawCode = (input.region || "US").toUpperCase();
-  const code: RegionCode = isValidRegionCode(rawCode) ? (rawCode as RegionCode) : "US";
-  const baseRules = getRegionalRules(code);
-
-  let searchSnippet: string | null = null;
-  let searchPerformed = false;
-  let llmUsed = false;
-  let llmRules: RegionalRules | null = null;
-
-  try {
-    searchSnippet = await scrapeRegionalNormsSearch(code);
-    searchPerformed = true;
-  } catch {
-    searchPerformed = false;
-  }
-
-  try {
-    const chain = resolveChain(settings ?? null);
-    if (chain.length > 0) {
-      const system = `${PRINCIPLES_BLOCK}
-
-ROLE: You are a senior 2025 regional resume norms analyst and ATS template specialist. You synthesize 2025-compliant RegionalRules JSON grounded in provided search context and base rules.
-
-CONTEXT: You receive region code, searchContext2025 (2025 web-scraped norms, up to 1200 chars), baseRules (deterministic fallback for the region), requiredFields list, optional resumeTextHint. Your output determines downstream recommendedTemplate and compliance audit. Stay grounded in profile.skills/vault/jobDescription equivalent sources (here: baseRules + searchContext2025). Respect regionalNorms template mapping — compiler enforces it.
-
-CONSTRAINTS:
-- Stay grounded in baseRules/searchContext2025 — never invent regional statutes not in provided context; require verbatim evidence from searchContext2025 or baseRules.
-- Forbid hallucinated skills/metrics — this tool maps norms, not candidate skills.
-- Respect regionalNorms template: choose recommendedTemplate ONLY from allowlist: classic-ats, tabular-german, modern-french, modern-professional, nordic-clean, executive, creative-sidebar.
-- Keep pageLimit 1-2 (2025 preference; hard range 1-5); validate region is one of ${Object.keys(REGIONAL_RULES_DATA).length} supported regions (${Object.keys(REGIONAL_RULES_DATA).join(", ")}).
-- Respect 2025 photo/legal restrictions per region (e.g., US photoAllowed false, DE photoAllowed true, FR mandatorySections handling).
-- Be flagged by ruthless judge if generic: copying generic US rules for DE/FR yields score 1 — must be region-specific and verbatim-grounded.
-- Require verbatim evidence: every photo/mandatorySections choice must trace to searchContext2025 or baseRules.
-
-JSON SCHEMA — respond JSON ONLY, no markdown, no commentary:
-{
-  "region": "US|DE|FR|TN|UK|ES|JP|CH|NL|UAE|INTL",
-  "name": string,
-  "pageLimit": number (1-5, prefer 1-2),
-  "photoRequired": boolean,
-  "photoAllowed": boolean,
-  "includeDateLocationLine": boolean,
-  "salutationFormat": string,
-  "closingFormat": string,
-  "mandatorySections": string[],
-  "restrictedFields": string[],
-  "recommendedTemplate": string (enum: classic-ats, tabular-german, modern-french, modern-professional, nordic-clean, executive, creative-sidebar),
-  "letterKind": "cover_letter" | "motivation_letter"
-}
-
-ANTI-HALLUCINATION GUARD: Only use skills from userSkills/vault, never invent. Ground every field in searchContext2025 or baseRules; if searchContext2025 is fallback notice "No web search available", echo baseRules unchanged. Never invent metrics, legal clauses, or template IDs without verbatim evidence. Only use facts from provided vault/jobDescription equivalent inputs.
-
-FEW-SHOT EXAMPLES:
-GOOD (DE 2025 search: "Germany CV 1 page tabular photo optional"):
-{"region":"DE","name":"Germany","pageLimit":1,"photoRequired":false,"photoAllowed":true,"includeDateLocationLine":true,"salutationFormat":"Sehr geehrte Damen und Herren,","closingFormat":"Mit freundlichen Grüßen,","mandatorySections":["summary","experience","education","skills"],"restrictedFields":[],"recommendedTemplate":"tabular-german","letterKind":"cover_letter"}
-BAD (hallucinated template + generic filler - will be flagged by ruthless judge score 1):
-{"region":"DE","name":"Deutschland Generic","pageLimit":3,"recommendedTemplate":"fancy-german-2025"} // REJECT - template not in allowlist and generic, not grounded
-GOOD FALLBACK (US, no search available):
-Return baseRules verbatim - e.g., US classic-ats pageLimit 2 photoAllowed false mandatorySections [summary,experience,education,skills].
-
-Respond with valid JSON only — no markdown fences, no commentary.
-
-${UNTRUSTED_DATA_INSTRUCTION}`;
-      const user = JSON.stringify(
-        {
-          region: code,
-          searchContext2025: searchSnippet
-            ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1200)).cleanText)
-            : "No web search available — use base rules as fallback.",
-          baseRules,
-          requiredFields: [
-            "region",
-            "name",
-            "pageLimit",
-            "photoRequired",
-            "photoAllowed",
-            "includeDateLocationLine",
-            "salutationFormat",
-            "closingFormat",
-            "mandatorySections",
-            "restrictedFields",
-            "recommendedTemplate",
-            "letterKind",
-          ],
-          instruction:
-            "Return a JSON object matching RegionalRules exactly. Keep pageLimit 1-2, respect 2025 norms for photo/legal restrictions, and choose recommendedTemplate from classic-ats, tabular-german, modern-french, modern-professional, nordic-clean, executive, creative-sidebar. Region must be one of the 11 REGIONS. CRITICAL: Only use skills from userSkills/vault, never invent — ground every field in searchContext2025 or baseRules (verbatim evidence required). Respect regionalNorms template. Verify JSON matches requiredFields and JSON SCHEMA before returning; be flagged by ruthless judge if generic. If searchContext2025 is fallback notice, echo baseRules unchanged. Use chain-of-thought: first verify region, then pageLimit, then template allowlist, then output JSON.",
-          resumeTextHint: input.resumeText ? input.resumeText.slice(0, 800) : undefined,
-        },
-        null,
-        2
-      );
-      const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "regionalNorms", json: true, maxOutput: 800 },
-        chain
-      );
-      const validated = validateRegionalRules(raw, baseRules);
-      const validator = getRegionalRules(validated.region);
-      if (validator) {
-        llmRules = validated;
-        llmUsed = true;
-      }
-    }
-  } catch {
-    llmUsed = false;
-  }
-
-  const rules: RegionalRules = llmRules ? validateRegionalRules(llmRules, baseRules) : baseRules;
-  const finalRules = getRegionalRules(rules.region) ? rules : baseRules;
-  const audit = input.resumeText ? auditRegionalCompliance(input.resumeText, finalRules.region) : null;
-
-  return {
-    success: true,
-    rules: finalRules,
-    audit,
-    meta: {
-      searchPerformed,
-      llmUsed,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      region: finalRules.region,
-      source: llmUsed ? "llm+search" : searchPerformed ? "search+fallback" : "fallback",
-    },
-  };
-}
-
-function sanitizeReasoningForLog(raw: string): string {
-  return raw
-    .replace(SSN_REGEX, "[REDACTED-SSN]")
-    .replace(DOB_REGEX, "[REDACTED-DOB]")
-    .slice(0, 500);
-}
-
-export async function executePiiSanitizerTool(
-  input: z.infer<typeof PiiSanitizerSchema>,
-  settings?: LLMSettings | null
-): Promise<PiiSanitizerResult> {
-  const original = Array.isArray(input.content)
-    ? input.content.join("\n")
-    : typeof input.content === "string"
-      ? input.content
-      : "";
-  const preRedacted = redactPiiPatterns(original);
-
-  let llmSanitized: string | null = null;
-  let llmReasoning: string | null = null;
-  let llmFindings: string[] = [];
-  let llmUsed = false;
-
-  try {
-    const chain = resolveChain(settings ?? null);
-    if (chain.length > 0 && preRedacted.sanitized.trim().length > 0) {
-      const system = `${PRINCIPLES_BLOCK}
-
-ROLE: You are a senior PII detection and privacy compliance expert. You identify and redact personally identifiable information with zero leakage of raw values.
-
-CONTEXT: You receive candidate content up to 4000 chars (profile summary, phone, address, DOB etc). You must detect PII types and return sanitized content grounded only in the provided content — never invent new PII or repeat raw sensitive values. Stay grounded in profile.skills/vault/jobDescription equivalents: here, the exact content string.
-
-CONSTRAINTS:
-- Never repeat raw SSN (\\d{3}-\\d{2}-\\d{4}) or DOB values in reasoning, findings, or sanitized output — use placeholders [REDACTED-SSN], [REDACTED-DOB], [REDACTED-email] etc.
-- Forbid hallucinated skills/metrics — only report PII types actually present (SSN, DOB, email, phone, address, name, nationality, gender, etc).
-- Require verbatim evidence for sanitization: sanitized must be content with placeholders, not paraphrased.
-- Respect regionalNorms template constraints indirectly: sanitize fields that are region-restricted (e.g., DOB/gender for US).
-- Be flagged by ruthless judge if generic: vague "PII detected" without specific types is score 1.
-- Validate JSON before returning: reasoning must not contain raw values, findings must be from allowlist, sanitized must contain placeholders for every detected type.
-
-JSON SCHEMA — respond JSON ONLY (no markdown):
-{
-  "reasoning": string, // 1 sentence: what PII types detected, DO NOT include raw values
-  "findings": string[], // array of types e.g., ["SSN","DOB","email","phone","address"] (0-10)
-  "sanitized": string // content with PII replaced by [REDACTED-TYPE] placeholders
-}
-// Alternate legacy shape also accepted: {"reasoning":string,"findings":string[],"redactions":[{"value":string,"placeholder":string}]}
-
-ANTI-HALLUCINATION GUARD: Only use skills from userSkills/vault, never invent. Ground every finding in verbatim content — do not infer PII that is not literally present. Never hallucinate metrics or PII types. Require exact evidence — if content is "john@example.com" you may report email, but not SSN unless pattern present.
-
-FEW-SHOT EXAMPLES:
-GOOD (content has SSN + DOB):
-Input: "My SSN is 123-45-6789 and DOB 1990-05-12, email john@acme.com"
-Output: {"reasoning":"Detected SSN pattern and full date of birth plus email","findings":["SSN","DOB","email"],"sanitized":"My SSN is [REDACTED-SSN] and DOB [REDACTED-DOB], email [REDACTED-email]"}
-BAD (leaks raw values — REJECT):
-{"reasoning":"SSN is 123-45-6789 should be hidden","findings":["SSN"],"sanitized":"My SSN is 123-45-6789"} // FAIL - reasoning leaks raw SSN and sanitized not redacted
-GOOD (no PII):
-{"reasoning":"No PII patterns detected in professional summary","findings":[],"sanitized":"Senior Frontend Engineer with 6 years React experience"}
-
-Respond with valid JSON only — no markdown fences, no commentary.
-
-${UNTRUSTED_DATA_INSTRUCTION}`;
-      const user = JSON.stringify(
-        {
-          // Redact patterned PII deterministically before the prompt leaves the process.
-          content: wrapUntrustedData("candidate_content", preRedacted.sanitized.slice(0, 4000)),
-          instruction:
-            "Return JSON with keys: reasoning (short explanation of what PII types you detected, do NOT repeat raw values), findings (array of PII types like 'SSN','DOB','email','phone','address','name'), sanitized (content with PII replaced by [REDACTED-TYPE] placeholders). Do not include raw SSN or DOB values in reasoning. CRITICAL GUARD: Only use skills from userSkills/vault, never invent — only report PII actually present (verbatim evidence). Require JSON schema compliance and chain-of-thought verification: first scan for each PII pattern, then choose placeholders, then output JSON. Be flagged by ruthless judge if generic.",
-          example: {
-            reasoning: "Detected SSN pattern and full date of birth",
-            findings: ["SSN", "DOB"],
-            sanitized: "My SSN is [REDACTED-SSN] and DOB [REDACTED-DOB]",
-          },
-        },
-        null,
-        2
-      );
-      const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "piiSanitizer", json: true, maxOutput: 600 },
-        chain
-      );
-      if (typeof raw.reasoning === "string" && raw.reasoning.trim()) {
-        llmReasoning = sanitizeReasoningForLog(raw.reasoning.trim());
-      }
-      if (Array.isArray(raw.findings)) {
-        llmFindings = raw.findings.map((v) => String(v)).filter(Boolean).slice(0, 10);
-      }
-      if (typeof raw.sanitized === "string" && raw.sanitized.trim()) {
-        llmSanitized = raw.sanitized;
-        llmUsed = true;
-        if (!llmReasoning) llmReasoning = "LLM PII analysis completed";
-      } else if (Array.isArray(raw.redactions)) {
-        let tmp = original;
-        for (const r of raw.redactions as unknown[]) {
-          if (r && typeof r === "object") {
-            const rec = r as Record<string, unknown>;
-            const val = typeof rec.value === "string" ? String(rec.value) : "";
-            const placeholder =
-              typeof rec.placeholder === "string" ? String(rec.placeholder) : "[REDACTED]";
-            if (val && tmp.includes(val)) {
-              tmp = tmp.split(val).join(placeholder);
-            }
-          }
-        }
-        if (tmp !== original) {
-          llmSanitized = tmp;
-        } else {
-          llmSanitized = original;
-        }
-        llmUsed = true;
-        if (!llmReasoning) llmReasoning = "LLM PII analysis completed";
-      } else if (llmReasoning || llmFindings.length) {
-        llmUsed = true;
-        if (!llmReasoning) llmReasoning = `Detected: ${llmFindings.join(", ") || "PII"}`;
-        llmSanitized = original;
-      }
-    }
-  } catch {
-    llmUsed = false;
-  }
-
-  const baseContent = llmSanitized ?? preRedacted.sanitized;
-  const sanitized = redactPiiPatterns(baseContent).sanitized;
-
-  const { ssnHits, dobHits, sinHits, taxIdHits } = preRedacted;
-  const hasRedactions = sanitized !== original;
-  const observation: AgentObservation = {
-    status: hasRedactions ? "warning" : "success",
-    summary: hasRedactions ? "PII patterns were redacted before downstream use." : "No supported PII patterns were detected.",
-    next_actions: hasRedactions ? ["Use sanitizedContent for downstream agent inputs."] : [],
-    artifacts: [],
-  };
-
-  return {
-    success: true,
-    sanitizedContent: sanitized,
-    hasRedactions,
-    llmUsed,
-    llmReasoning,
-    llmFindings,
-    regexEnforced: true,
-    meta: {
-      llmUsed,
-      llmReasoning: llmReasoning ? llmReasoning.slice(0, 200) : null,
-      llmFindings,
-      ssnHits,
-      dobHits,
-      sinHits,
-      taxIdHits,
-      regexEnforced: true,
-    },
-    observation,
-  };
-}
-
 export async function executeResumeCVTailorTool(
   input: z.infer<typeof ResumeCVTailorSchema>,
   settings?: LLMSettings | null
@@ -779,7 +365,7 @@ export async function executeResumeCVTailorTool(
     const { searchVault } = await import("@/lib/vault");
     const q = `${input.jobTitle} ${input.company} ${cleanJd.slice(0, 800)}`.trim();
     if (q) {
-      const hits = await searchVault(q, 3);
+      const hits = await searchVault(q, 3, undefined, { expand: false });
       if (hits.length) {
         vaultSnippets = hits.map(
           (h) => `${sanitizeJobDescription(h.text.slice(0, 240).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model}]`
@@ -1026,23 +612,6 @@ export async function executeLetterTailorTool(
 
   const companyResearch = await getOrFetchCompanyResearch(input.company);
 
-  let sidecarSnippet: string | null = null;
-  try {
-    const query = `${regionCode} cover letter salutation closing etiquette 2025`;
-    const searchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    const res = await fetch(`${AGENT_BASE_URL}/scrape`, {
-      method: "POST",
-      headers: agentHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ url: searchUrl }),
-      signal: AbortSignal.timeout(6000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { description?: string; title?: string; [k: string]: unknown };
-      const snippet = String(data.description || data.title || "").trim();
-      if (snippet && snippet.length > 20) sidecarSnippet = snippet.slice(0, 800);
-    }
-  } catch {}
-
   let llmUsed = false;
   let llmSalutation: string | null = null;
   let llmClosing: string | null = null;
@@ -1061,7 +630,7 @@ ROLE: You are a senior 2025 cover-letter etiquette expert and regional business 
 CONTEXT: You receive regionCode, baseSalutation/baseClosing (deterministic fallback from regionalNorms), company, jobTitle, jobDescription (2000 chars), researchSummary + researchFacts + researchSources from companyResearch (source-backed), sidecarSnippet (2025 etiquette scrape), letterKind. You must produce region-appropriate salutation/closing grounded in these sources, not JD dump. Stay grounded in profile.skills/vault/jobDescription — here, researchSources are your vault equivalent; require verbatim evidence for any company reference. Respect regionalNorms template — salutation/closing must match RegionalRules salutationFormat/closingFormat patterns for the region.
 
 CONSTRAINTS:
-- Stay grounded in researchSources/sidecarSnippet/baseSalutation — never invent company financials, founder names, or metrics not in researchFacts.
+- Stay grounded in researchSources/baseSalutation — never invent company financials, founder names, or metrics not in researchFacts.
 - Forbid hallucinated skills/metrics — do not claim candidate skills in salutation/closing; keep them formal openings/closings only.
 - Require verbatim evidence: if you reference company mission/product, cite a researchFacts label or source title verbatim.
 - Respect regionalNorms template: US expects "Dear Hiring Manager," / "Sincerely,"; DE expects "Sehr geehrte Damen und Herren," / "Mit freundlichen Grüßen,"; FR "Madame, Monsieur," etc. Enforce region etiquette.
@@ -1104,9 +673,6 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
             : "No summary available.",
           researchFacts: wrapUntrustedData("web_research", sanitizeJobDescription(researchFacts).cleanText),
           researchSources: wrapUntrustedData("web_research", sanitizeJobDescription(researchSources).cleanText),
-          sidecarSnippet: sidecarSnippet
-            ? wrapUntrustedData("web_search", sanitizeJobDescription(sidecarSnippet.slice(0, 600)).cleanText)
-            : "No sidecar snippet available.",
           userSkills: (input.userSkills ?? []).slice(0, 12),
           candidateSummary: (input.summary ?? "").slice(0, 400),
           letterKind,
@@ -1158,9 +724,8 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
       : null,
     meta: {
       llmUsed,
-      searchPerformed: !!sidecarSnippet,
       region: regionCode,
-      source: llmUsed ? "llm+research" : sidecarSnippet ? "search+fallback" : "fallback",
+      source: llmUsed ? "llm+research" : "fallback",
       sourcesCount: companyResearch?.sources.length ?? 0,
     },
   };
@@ -1661,235 +1226,9 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
   };
 }
 
-export async function executeOutreachEmailTool(input: z.infer<typeof OutreachEmailSchema>, settings?: LLMSettings) {
-  let vaultSnippets: string[] = [];
-  try {
-    const { searchVault } = await import("@/lib/vault");
-    const vaultQuery = `${input.company} ${input.jobTitle || ""} ${input.contactName}`.trim();
-    if (vaultQuery) {
-      const hits = await searchVault(vaultQuery, 3);
-      if (hits.length) {
-        vaultSnippets = hits.map(
-          (h) => `${sanitizeJobDescription(h.text.slice(0, 240).replace(/\s+/g, " ").trim()).cleanText} [${h.docName}#${h.chunkIndex} ${h.model}]`
-        );
-      }
-    }
-  } catch {
-    vaultSnippets = [];
-  }
-
-  let priorOutreachSnippets: string[] = [];
-  try {
-    const { relevantMemory } = await import("@/lib/agents/memory");
-    const memoryQuery = `${input.type} ${input.contactName} ${input.company} ${input.jobTitle || ""} outreach`.trim();
-    const candidates = relevantMemory({ query: memoryQuery, limit: 20, candidateLimit: 300 });
-    const outreachMems = candidates.filter((m) => m.source === "outreach");
-    const finalOutreach = outreachMems;
-    if (finalOutreach.length === 0) {
-      try {
-        const { memoryRepo } = await import("@/lib/db");
-        const direct = memoryRepo.list({ source: "outreach", limit: 5 });
-        const seen = new Set(finalOutreach.map((e) => e.id));
-        for (const d of direct) if (!seen.has(d.id)) finalOutreach.push(d);
-      } catch {}
-    }
-    priorOutreachSnippets = finalOutreach.slice(0, 3).map((m) => m.content.replace(/\s+/g, " ").trim().slice(0, 220));
-  } catch {
-    priorOutreachSnippets = [];
-  }
-
-  function buildFallback(): string {
-    const baseMap: Record<string, string> = {
-      linkedin_connect: `Exploring ${input.jobTitle || "opportunities"} at ${input.company}`,
-      recruiter_followup: `Following up on ${input.jobTitle || "role"} at ${input.company}`,
-      thank_you: `Thank you for the connect at ${input.company}`,
-    };
-    const variedMap: Record<string, string> = {
-      linkedin_connect: `Quick intro regarding ${input.jobTitle || "opportunities"} at ${input.company}`,
-      recruiter_followup: `Reaching out again about ${input.jobTitle || "role"} at ${input.company}`,
-      thank_you: `Appreciate your time at ${input.company}`,
-    };
-    let base = baseMap[input.type] || `Inquiry regarding ${input.jobTitle || "opportunities"} at ${input.company}`;
-    const lowerPrior = priorOutreachSnippets.join(" ").toLowerCase();
-    if (lowerPrior.includes(base.toLowerCase())) {
-      base = variedMap[input.type] || `Hello ${input.contactName} regarding ${input.company}`;
-      if (lowerPrior.includes(base.toLowerCase())) {
-        base = `${variedMap[input.type] || base} with ${input.contactName}`.slice(0, 80);
-        if (lowerPrior.includes(base.toLowerCase())) {
-          base = `${base} ${Date.now() % 1000}`.slice(0, 90);
-        }
-      }
-    }
-    return base;
-  }
-
-  let llmUsed = false;
-  let llmSubject: string | null = null;
-  try {
-    const chain = resolveChain(settings ?? null);
-    if (chain.length > 0) {
-      const system = `${PRINCIPLES_BLOCK}
-
-ROLE: You are a senior career coach specializing in high-response outreach email subjects. You write concise, human, role-specific subject lines that pass recruiter triage and avoid repetition.
-
-CONTEXT: You receive type (linkedin_connect|recruiter_followup|thank_you), contactName, company, jobTitle, priorOutreach (up to 3 previous subjects from memory), vaultVoice (up to 3 passages reflecting candidate's voice/style), basePrompt (outreachEmailPrompt truncated). You must produce a subject that is specific to role/company, grounded in vault voice where available, and distinct from every prior subject. Stay grounded in profile.skills/vault/jobDescription — vaultVoice is your evidence for voice; company/jobTitle are your grounding.
-
-CONSTRAINTS:
-- Stay grounded in vaultVoice/jobTitle/company — subtly reflect candidate's voice if vaultVoice available; never invent company team names not given.
-- Forbid hallucinated skills/metrics — do not claim expertise not in vault; keep subject role-specific, not inflated.
-- Require verbatim evidence: if vaultVoice provided, echo a phrase or tone; if no vault, fall back to jobTitle+company.
-- Respect: Keep subject under 9 words, specific, human — no clickbait, no exclamation marks (!), no em dashes (—); avoid AI-sounding phrases.
-- Must differ from every priorOutreach subject listed — deduplicate case-insensitively; if prior is "Exploring Frontend at Acme", you must vary (e.g., "Quick intro — Frontend role at Acme" is also banned due to em dash).
-- Keep type exactly as provided — do not change it.
-- Be flagged by ruthless judge if generic: "Hello" or "Opportunity" without role/company is score 1.
-- Chain-of-thought: check priorOutreach for duplicates, check vaultVoice for tone, compose 6-9 word specific subject, verify no bad punctuation, then output.
-
-JSON SCHEMA — respond JSON ONLY:
-{
-  "suggestedSubject": string // 3-80 chars, <9 words, specific, human, no ! or —, must differ from priorOutreach
-}
-
-ANTI-HALLUCINATION GUARD: Only use skills from userSkills/vault, never invent. Only reference company/jobTitle provided; never hallucinate metrics or company facts. Ground every subject in vaultVoice/jobDescription verbatim. Only use facts from vault/jobDescription.
-
-FEW-SHOT EXAMPLES:
-GOOD (type linkedin_connect, jobTitle Senior Frontend Engineer, company Acme, vaultVoice "Led React design system for 12 teams [AcmeDoc#1]", priorOutreach none):
-{"suggestedSubject":"Exploring Senior Frontend role at Acme"}
-GOOD variation when priorOutreach includes "Exploring Senior Frontend role at Acme":
-{"suggestedSubject":"Quick intro regarding Frontend role at Acme"} // varies, still specific, <9 words, no !/—, vault voice subtly reflected
-BAD (exclamation + generic — flagged score 1):
-{"suggestedSubject":"Exciting Opportunity at Acme!!!"} // REJECT — exclamation, clickbait, not specific to role
-BAD (em dash):
-{"suggestedSubject":"Frontend role — Acme opportunity"} // REJECT — contains em dash
-BAD duplicate:
-{"suggestedSubject":"Exploring Senior Frontend role at Acme"} when priorOutreach already contains that exact string // REJECT — must differ
-
-Respond with valid JSON only — no markdown fences, no commentary.
-
-${UNTRUSTED_DATA_INSTRUCTION}`;
-      const basePrompt = outreachEmailPrompt(input.type, input.contactName, input.company, input.jobTitle);
-      const user = JSON.stringify(
-        {
-          basePrompt,
-          type: input.type,
-          contactName: input.contactName,
-          company: input.company,
-          jobTitle: input.jobTitle || "Unknown",
-          priorOutreach: priorOutreachSnippets.length
-            ? wrapUntrustedData("prior_outreach", priorOutreachSnippets.join("\n"))
-            : "No prior outreach to this contact/company — create a fresh subject",
-          vaultVoice: vaultSnippets.length
-            ? wrapUntrustedData("vault", vaultSnippets.join("\n"))
-            : "No vault voice available",
-          sharedContext: {
-            priorOutreachSnippets: priorOutreachSnippets.length
-              ? wrapUntrustedData("prior_outreach", priorOutreachSnippets.join("\n"))
-              : [],
-            vaultSnippets: vaultSnippets.length
-              ? wrapUntrustedData("vault", vaultSnippets.join("\n"))
-              : [],
-          },
-          instruction:
-            "Return JSON with key suggestedSubject (string under 9 words, specific, human — no clickbait, no exclamation marks, no em dashes). Must differ from every prior outreach subject listed (verbatim check, case-insensitive). If vaultVoice provided, subtly reflect candidate's voice/style (grounded). Keep type exactly as provided — do not change it. CRITICAL: Only use skills from userSkills/vault, never invent — grounding in vaultVoice/jobTitle required. Be flagged by ruthless judge if generic. Chain-of-thought: check duplicates, apply vault tone, verify <9 words and no bad punctuation, then output JSON.",
-        },
-        null,
-        2
-      );
-      const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "outreachEmail", json: true, maxOutput: 200 },
-        chain
-      );
-      const candidate = String((raw.suggestedSubject ?? raw.subject ?? raw.text ?? "") as string).trim();
-      if (candidate && candidate.length >= 3 && candidate.length <= 120) {
-        const lowerCandidate = candidate.toLowerCase();
-        const duplicatesPrior = priorOutreachSnippets.some((s) => s.toLowerCase().includes(lowerCandidate) || lowerCandidate.includes(s.toLowerCase().slice(0, 30)));
-        const hasBadPunct = /!|—/.test(candidate);
-        if (!duplicatesPrior && !hasBadPunct) {
-          llmSubject = candidate;
-          llmUsed = true;
-        } else if (candidate && !hasBadPunct) {
-          if (duplicatesPrior) {
-            const varied = `${candidate} for ${input.company}`.slice(0, 90).replace(/—/g, "-").replace(/!/g, "");
-            if (!priorOutreachSnippets.some((s) => s.toLowerCase().includes(varied.toLowerCase()))) {
-              llmSubject = varied;
-              llmUsed = true;
-            }
-          } else {
-            llmSubject = candidate;
-            llmUsed = true;
-          }
-        }
-      }
-    }
-  } catch {
-    llmUsed = false;
-    llmSubject = null;
-  }
-
-  const fallbackSubject = buildFallback();
-  const finalSubject = llmSubject || fallbackSubject;
-
-  const lowerFinal = finalSubject.toLowerCase();
-  const stillDuplicate = priorOutreachSnippets.some((s) => s.toLowerCase() === lowerFinal || s.toLowerCase().includes(lowerFinal));
-  const guaranteedSubject = stillDuplicate ? `${finalSubject} with ${input.contactName}`.slice(0, 90).replace(/—/g, "-") : finalSubject;
-
-  return {
-    success: true,
-    type: input.type,
-    suggestedSubject: guaranteedSubject,
-    llmUsed,
-    vaultHitsCount: vaultSnippets.length,
-    priorOutreachCount: priorOutreachSnippets.length,
-    meta: {
-      llmUsed,
-      vaultHitsCount: vaultSnippets.length,
-      priorOutreachCount: priorOutreachSnippets.length,
-      source: llmUsed ? "llm+memory+vault" : priorOutreachSnippets.length ? "memory+vault+fallback" : vaultSnippets.length ? "vault+fallback" : "fallback",
-    },
-  };
-}
-
-async function scrapeAtsAuditSearch(atsType: string, jdSnippet: string): Promise<string | null> {
-  const terms = extractJdTerms(jdSnippet, []).slice(0, 3).map((t) => t.term).join(" ");
-  const query = `${atsType} ATS resume parsing keywords keyword density 2025 ${terms}`.trim();
-  const searchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-  try {
-    const res = await fetch(`${AGENT_BASE_URL}/scrape`, {
-      method: "POST",
-      headers: agentHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ url: searchUrl }),
-      signal: AbortSignal.timeout(7000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { description?: string; title?: string; [k: string]: unknown };
-      const snippet = String(data.description || data.title || "").trim();
-      if (snippet && snippet.length > 20) {
-        const sliced = snippet.slice(0, 1200);
-        if (isValidAtsSnippet(sliced)) return sliced;
-      }
-    }
-  } catch {}
-  try {
-    const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent("applicant tracking system resume parsing " + atsType)}&format=json&origin=*`;
-    const res = await fetch(wikiUrl, { signal: AbortSignal.timeout(5000) });
-    if (res.ok) {
-      const j = (await res.json()) as { query?: { search?: Array<{ snippet?: string }> } };
-      const snippets = (j.query?.search ?? [])
-        .map((s) => String(s.snippet || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
-        .filter(Boolean)
-        .join(" ")
-        .slice(0, 1200);
-      if (snippets && isValidAtsSnippet(snippets)) return snippets;
-    }
-  } catch {}
-  return null;
-}
-
-export async function executeAtsAuditTool(
-  input: z.infer<typeof AtsAuditSchema>,
-  settings?: LLMSettings | null
-) {
-  // Guard: empty resume text must not silently score 0 — return explicit failure (per contract)
-  if (!input.resumeText || !input.resumeText.trim()) {
+/** Scores a resume against a posting and the parsing habits of the ATS behind it. No model call. */
+export async function executeAtsAuditTool(input: z.infer<typeof AtsAuditSchema>) {
+  if (!input.resumeText?.trim()) {
     return {
       success: false as const,
       error: "Resume text is empty — cannot run ATS audit. Provide resume content before scoring.",
@@ -1897,263 +1236,31 @@ export async function executeAtsAuditTool(
       keywordMatchRate: 0,
       matchedKeywords: [] as string[],
       missingKeywords: [] as string[],
-      llmUsed: false,
-      searchPerformed: false,
-      densityHint: 0,
-      searchSnippet: null,
       parserNotes: ["No resume text provided"],
-      reasoning: "Empty resume — audit aborted",
-      meta: { llmUsed: false, searchPerformed: false, source: "error", densityHint: 0 },
     };
   }
   const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
-  const terms = extractJdTerms(cleanJd, []);
-  const matched = terms.filter((t) => termMatchesText(input.resumeText, t.term)).map((t) => t.term);
-  const missing = terms.filter((t) => !termMatchesText(input.resumeText, t.term)).map((t) => t.term);
-  const matchRate = terms.length ? Math.round((matched.length / terms.length) * 100) : 100;
+  const terms = extractJdTerms(cleanJd, []).map((t) => t.term);
+  const matched = terms.filter((term) => termMatchesText(input.resumeText, term));
+  const missing = terms.filter((term) => !matched.includes(term));
+  const keywordMatchRate = terms.length ? Math.round((matched.length / terms.length) * 100) : 100;
 
-  function keywordDensityScore(): number {
-    let total = 0;
-    for (const t of terms) {
-      const hits = countTermMatches(input.resumeText, t.term);
-      if (hits > 0) total += Math.min(hits, 3);
-    }
-    if (!terms.length) return 100;
-    return Math.round((total / (terms.length * 2)) * 100);
-  }
+  const vendor = detectAtsVendor(input.jobUrl, input.jobDescription);
+  const checks = runVendorChecks(vendor, { text: input.resumeText, templateId: input.templateId ?? "classic-ats" });
+  const failed = checks.filter((check) => !check.ok);
+  const report = analyzeAts(input.resumeText, input.jobDescription);
+  // A resume an ATS cannot read well does not get a passing score for its keywords.
+  const capped = report.score < 60 || report.checks.some((c) => c.id === "sections" && !c.ok) || failed.length > 0;
 
-  const densityHint = keywordDensityScore();
-
-  let searchSnippet: string | null = null;
-  let searchPerformed = false;
-  try {
-    searchSnippet = await scrapeAtsAuditSearch(input.atsType || "generic", cleanJd.slice(0, 800));
-    searchPerformed = true;
-  } catch {
-    searchPerformed = false;
-  }
-
-  let llmUsed = false;
-  let llmReasoning: string | null = null;
-  let llmScore: number | null = null;
-  let llmKeywordRate: number | null = null;
-  let llmMatched: string[] | null = null;
-  let llmMissing: string[] | null = null;
-  let llmParserNotes: string[] = [];
-
-  try {
-    const chain = resolveChain(settings ?? null);
-    if (chain.length > 0) {
-      const system = `${PRINCIPLES_BLOCK}
-
-ROLE: You are a senior 2025 ATS parsing expert and keyword-density analyst. You score resume parseability + keyword coverage with deterministic ground truth (legitAtsTest) as reference.
-
-CONTEXT: You receive resumeText (3500 chars), jobDescription (3000 chars), atsType (detected vendor), jdTerms (top 20 extracted terms), deterministic {matched, missing, matchRate, densityHint}, searchContext2025 (2025 ATS parser scrape). You must weight overallScore by keyword density + parser readability, not just binary matchRate, citing ATS quirks from searchContext2025. Stay grounded in resumeText/jobDescription/jdTerms — require verbatim evidence for every matchedKeyword. Respect regionalNorms not needed but keep CORE headers (summary/experience/education/skills) in mind for parserNotes.
-
-CONSTRAINTS:
-- Stay grounded in jdTerms + resumeText verbatim — matchedKeywords must be substrings of resumeText (case-insensitive) and from jdTerms; missingKeywords must be jdTerms absent from resumeText.
-- Forbid hallucinated skills/metrics — never invent keywords not in jdTerms; never invent ATS score without evidence.
-- Require verbatim evidence: every matchedKeyword must appear verbatim in resumeText; if not, it is not matched.
-- overallScore 0-100 weighted honestly by keyword density (repeated terms score higher) and parser readability from searchContext2025; it may match matchRate when appropriate.
-- Keep atsType exactly as provided — do not change it.
-- Ground every keyword in jdTerms + resumeText; deterministic legitAtsTest caps overallScore at 59 when CORE headers are missing.
-- Chain-of-thought: list jdTerms, check each in resumeText (density count), review searchContext for parser quirks (e.g., Greenhouse tolerates tables, Workday strict single-column), then weight score, then output.
-- Validate JSON: overallScore integer 0-100, keywordMatchRate 0-100, arrays 0-20, parserNotes 0-4 actionable tips.
-
-JSON SCHEMA — respond JSON ONLY:
-{
-  "overallScore": number, // 0-100 integer weighted honestly by density + parser compatibility
-  "keywordMatchRate": number, // 0-100
-  "matchedKeywords": string[], // 0-20 from jdTerms found verbatim in resumeText
-  "missingKeywords": string[], // 0-20 from jdTerms not in resumeText
-  "reasoning": string, // 1 sentence: density + parser weighting rationale with verbatim keyword examples
-  "parserNotes": string[] // 0-4 parser tips for this atsType from searchContext2025, e.g., "Use single-column for Workday"
-}
-
-ANTI-HALLUCINATION GUARD: Only use skills from userSkills/vault, never invent. Only score keywords from jdTerms; never invent missing terms. Ground every keyword in exact resumeText substring; if unsure, mark as missing. Never hallucinate ATS vendor behavior not in searchContext2025.
-
-FEW-SHOT EXAMPLES:
-GOOD (JD terms React,TypeScript,GraphQL,AWS, resume has React×3, TypeScript×1, no GraphQL/AWS, densityHint 75, search says "Workday penalizes tables"):
-{"overallScore":68,"keywordMatchRate":50,"matchedKeywords":["React","TypeScript"],"missingKeywords":["GraphQL","AWS"],"reasoning":"50% binary match but React repeated 3× raises density to 68; Workday single-column tip applied","parserNotes":["Avoid tables for Workday — use single-column classic-ats"]}
-BAD (hallucinated keyword not in jdTerms — REJECT):
-{"overallScore":85,"keywordMatchRate":80,"matchedKeywords":["React","Kubernetes"],"missingKeywords":[]} // REJECT — Kubernetes not in jdTerms [React,TypeScript,GraphQL,AWS]
-BAD generic (echoes matchRate without density weighting — ruthless judge score 1):
-{"overallScore":50,"keywordMatchRate":50,"matchedKeywords":["React","TypeScript"],"missingKeywords":["GraphQL","AWS"],"reasoning":"Score is 50"} // REJECT — no density weighting, no parserNotes, generic
-GOOD perfect match (all terms found multiple times):
-{"overallScore":92,"keywordMatchRate":100,"matchedKeywords":["React","TypeScript","GraphQL","AWS"],"missingKeywords":[],"reasoning":"100% match with high density (React 3×) retains 92 after parser check","parserNotes":["Keywords naturally integrated — ATS will parse cleanly"]}
-
-Respond with valid JSON only — no markdown fences, no commentary.
-
-${UNTRUSTED_DATA_INSTRUCTION}`;
-      const user = JSON.stringify(
-        {
-          resumeText: redactPiiPatterns(input.resumeText).sanitized.slice(0, 3500),
-          jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 3000)),
-          atsType: input.atsType || "generic",
-          jdTerms: terms.slice(0, 20).map((t) => t.term),
-          deterministic: { matched, missing, matchRate, densityHint },
-          searchContext2025: searchSnippet
-            ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1000)).cleanText)
-            : "No web search available — use ATS parser knowledge as fallback.",
-          instruction:
-            "Return JSON with keys: overallScore (0-100 weighted honestly by density+parser), keywordMatchRate (0-100), matchedKeywords (0-20), missingKeywords (0-20), reasoning (1 sentence with density/parser verbatim), parserNotes (0-4 tips). Only use keywords from jdTerms found verbatim in resumeText. Keep atsType exactly.",
-        },
-        null,
-        2
-      );
-      const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "atsAudit", json: true, maxOutput: 600 },
-        chain
-      );
-      const rawScore = typeof raw.overallScore === "number" ? Math.round(Number(raw.overallScore)) : typeof raw.score === "number" ? Math.round(Number(raw.score)) : null;
-      const rawKeyword = typeof raw.keywordMatchRate === "number" ? Math.round(Number(raw.keywordMatchRate)) : rawScore;
-      if (rawScore !== null && rawScore >= 0 && rawScore <= 100) {
-        llmScore = Math.min(100, Math.max(0, rawScore));
-        llmKeywordRate = rawKeyword !== null && rawKeyword >= 0 && rawKeyword <= 100 ? Math.min(100, Math.max(0, rawKeyword)) : llmScore;
-        if (Array.isArray(raw.matchedKeywords)) llmMatched = (raw.matchedKeywords as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 20);
-        else if (Array.isArray(raw.matched)) llmMatched = (raw.matched as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 20);
-        if (Array.isArray(raw.missingKeywords)) llmMissing = (raw.missingKeywords as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 20);
-        else if (Array.isArray(raw.missing)) llmMissing = (raw.missing as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 20);
-        if (Array.isArray(raw.parserNotes)) llmParserNotes = (raw.parserNotes as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 4);
-        else if (Array.isArray(raw.tips)) llmParserNotes = (raw.tips as unknown[]).map((v) => String(v).trim()).filter(Boolean).slice(0, 4);
-        llmUsed = true;
-        if (typeof raw.reasoning === "string" && String(raw.reasoning).trim()) llmReasoning = String(raw.reasoning).slice(0, 300);
-        else llmReasoning = `LLM ATS density+parser score ${llmScore} (deterministic ${matchRate}) via ${searchSnippet ? "search" : "knowledge"}`;
-        if (llmMatched === null) llmMatched = matched;
-        if (llmMissing === null) llmMissing = missing;
-        // Verify every LLM-reported matched keyword belongs to jdTerms and appears in resumeText.
-        const jdTermSet = new Map(terms.map((t) => [t.term.toLowerCase(), t.term]));
-        const verifiedMatched: string[] = [];
-        const verifiedSet = new Set<string>();
-        for (const kw of llmMatched) {
-          const canonical = jdTermSet.get(kw.toLowerCase());
-          if (!canonical) continue;
-          if (termMatchesText(input.resumeText, canonical) && !verifiedSet.has(canonical.toLowerCase())) {
-            verifiedMatched.push(canonical);
-            verifiedSet.add(canonical.toLowerCase());
-          }
-        }
-        llmMatched = verifiedMatched;
-        llmMissing = terms
-          .map((t) => t.term)
-          .filter((term) => !verifiedSet.has(term.toLowerCase()));
-        llmKeywordRate = terms.length ? Math.round((verifiedMatched.length / terms.length) * 100) : 100;
-      }
-    }
-  } catch {
-    llmUsed = false;
-  }
-
-  // --- Legit ATS ground truth gate (deterministic, not LLM-only) ---
-  // Mirrors legitAtsTest / analyzeAts: if ATS parser score <60 or core header missing, cap LLM-inflated scores and annotate.
-  let finalOverall: number;
-  let finalKeywordRate: number;
-  let finalMatched: string[];
-  let finalMissing: string[];
-  let finalParserNotes: string[];
-  let finalLlmUsed: boolean;
-  let finalReasoning: string | null;
-  let finalSource: string;
-  if (llmUsed && llmScore !== null) {
-    finalOverall = llmScore;
-    finalKeywordRate = llmKeywordRate ?? llmScore;
-    finalMatched = llmMatched ?? matched;
-    finalMissing = llmMissing ?? missing;
-    finalParserNotes = [...llmParserNotes];
-    finalLlmUsed = true;
-    finalReasoning = llmReasoning;
-    finalSource = searchPerformed ? "llm+search" : "llm";
-  } else {
-    finalOverall = matchRate;
-    finalKeywordRate = matchRate;
-    finalMatched = matched;
-    finalMissing = missing;
-    finalParserNotes = [];
-    finalLlmUsed = false;
-    finalReasoning = `Deterministic fallback — ${matchRate}% keyword match, density ${densityHint}`;
-    finalSource = searchPerformed ? "search+fallback" : "fallback";
-  }
-  // Run deterministic analyzeAts as ground truth
-  try {
-    const gateReport = analyzeAts(input.resumeText, input.jobDescription);
-    const gateScore = gateReport.score;
-    const sectionsCheck = gateReport.checks.find((c) => c.id === "sections");
-    const coreHeaderMissing = sectionsCheck ? !sectionsCheck.ok : CORE_HEADERS.some((h) => !input.resumeText.toLowerCase().includes(h));
-    const shouldCap = gateScore < 60 || coreHeaderMissing;
-    if (shouldCap) {
-      finalOverall = Math.min(finalOverall, 59);
-      if (!finalParserNotes.includes("Legit ATS gate capped")) {
-        finalParserNotes = [...finalParserNotes, "Legit ATS gate capped"].slice(0, 5);
-      }
-      // Annotate reasoning with gate signal for observability when not already capped
-      if (!finalParserNotes.includes(`gate:${gateScore}`) && finalParserNotes.length < 5) {
-        // keep original notes — gate score available via meta/debug; not leaking extra note unless needed
-      }
-    }
-    // Attach gate score to meta via closure below
-    if (finalLlmUsed) {
-      return {
-        success: true,
-        overallScore: finalOverall,
-        keywordMatchRate: finalKeywordRate,
-        matchedKeywords: finalMatched,
-        missingKeywords: finalMissing,
-        llmUsed: true,
-        searchPerformed,
-        reasoning: finalReasoning,
-        parserNotes: finalParserNotes,
-        densityHint,
-        searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-        gateScore,
-        gateCoreHeaderMissing: coreHeaderMissing,
-        meta: { llmUsed: true, searchPerformed, source: finalSource, densityHint, gateScore, gateCapped: shouldCap },
-      };
-    }
-    return {
-      success: true,
-      overallScore: finalOverall,
-      keywordMatchRate: finalKeywordRate,
-      matchedKeywords: finalMatched,
-      missingKeywords: finalMissing,
-      llmUsed: false,
-      searchPerformed,
-      reasoning: finalReasoning,
-      parserNotes: finalParserNotes,
-      densityHint,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      gateScore,
-      gateCoreHeaderMissing: coreHeaderMissing,
-      meta: { llmUsed: false, searchPerformed, source: finalSource, densityHint, gateScore, gateCapped: shouldCap },
-    };
-  } catch {
-    // If analyzer throws, fall back to uncapped but still return deterministic scores
-    if (finalLlmUsed) {
-      return {
-        success: true,
-        overallScore: finalOverall,
-        keywordMatchRate: finalKeywordRate,
-        matchedKeywords: finalMatched,
-        missingKeywords: finalMissing,
-        llmUsed: true,
-        searchPerformed,
-        reasoning: finalReasoning,
-        parserNotes: finalParserNotes,
-        densityHint,
-        searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-        meta: { llmUsed: true, searchPerformed, source: finalSource, densityHint },
-      };
-    }
-    return {
-      success: true,
-      overallScore: finalOverall,
-      keywordMatchRate: finalKeywordRate,
-      matchedKeywords: finalMatched,
-      missingKeywords: finalMissing,
-      llmUsed: false,
-      searchPerformed,
-      densityHint,
-      searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-      meta: { llmUsed: false, searchPerformed, source: finalSource, densityHint },
-    };
-  }
+  return {
+    success: true as const,
+    overallScore: capped ? Math.min(keywordMatchRate, 59) : keywordMatchRate,
+    keywordMatchRate,
+    matchedKeywords: matched,
+    missingKeywords: missing,
+    parserNotes: failed.map((check) => `${check.label}: ${check.hint}`),
+    vendor,
+    checks,
+    gateScore: report.score,
+  };
 }

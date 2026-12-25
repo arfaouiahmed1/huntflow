@@ -200,7 +200,12 @@ export async function reembedDocument(
 }
 
 /** Hybrid local retrieval: BM25 lexical rank + vector rank + RRF fusion (fit-for-app). */
-export async function searchVault(query: string, k = 4, threshold = 0.12): Promise<VaultSearchHit[]> {
+export async function searchVault(
+  query: string,
+  k = 4,
+  threshold = 0.12,
+  options: { expand?: boolean } = {},
+): Promise<VaultSearchHit[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
   // Use distinctEmbedModels to drive per-model hybrid groups (avoids mixing embedding spaces)
@@ -208,7 +213,8 @@ export async function searchVault(query: string, k = 4, threshold = 0.12): Promi
   const all = vaultRepo.allChunksWithModel();
   if (!all.length) return [];
 
-  const expandedQueries = await expandQuery(trimmed);
+  // Query rewriting is a model call; background and pipeline callers turn it off.
+  const expandedQueries = options.expand === false ? [trimmed] : await expandQuery(trimmed);
 
   const byModel = new Map<string, (VaultChunk & { embedModel: string })[]>();
   for (const c of all) {

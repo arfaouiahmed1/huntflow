@@ -4,10 +4,12 @@ FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     UV_COMPILE_BYTECODE=1 \
-    UV_LINK_MODE=copy
+    UV_LINK_MODE=copy \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Install essential system dependencies for Chromium / Playwright
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    tini \
     wget \
     curl \
     ca-certificates \
@@ -49,12 +51,17 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 RUN uv run scrapling install
 
-COPY server.py sources.json source-registry.schema.json rate_limiter.py adblock.py sync_filterlists.py stealth.py cookies.py url_guard.py ./
+COPY server.py sources.json source-registry.schema.json rate_limiter.py adblock.py sync_filterlists.py stealth.py cookies.py url_guard.py browser_guard.py apply_engine.py ./
 COPY filterlists/ ./filterlists/
 COPY connectors/ ./connectors/
 
+# The server writes screenshots, sessions and compiled filter rules under /app.
+RUN useradd --system --create-home app && mkdir -p .agent_runs && chown -R app /app
+USER app
+
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["uv", "run", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+  CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
 
-CMD ["uv", "run", "uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["/app/.venv/bin/uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8001"]

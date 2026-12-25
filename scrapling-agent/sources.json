@@ -305,7 +305,7 @@
       "regions": ["global", "africa", "mena", "apac", "americas", "europe"],
       "capabilities": ["search", "location_filter", "pagination", "etag_caching"],
       "authMode": "none",
-      "crawlPolicy": "automatic",
+      "crawlPolicy": "disabled",
       "cadenceMinutes": 360,
       "perDomainRps": 3.0,
       "termsUrl": "https://reliefweb.int/terms-conditions",
@@ -313,7 +313,7 @@
         "name": "UN OCHA ReliefWeb",
         "url": "https://api.reliefweb.int/v1/jobs"
       },
-      "enabledByDefault": true,
+      "enabledByDefault": false,
       "description": "Open public humanitarian and technology jobs API spanning Africa, MENA, APAC, and Americas."
     },
     {

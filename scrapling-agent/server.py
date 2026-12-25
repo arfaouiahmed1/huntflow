@@ -17,22 +17,29 @@ import threading
 import time
 import urllib.request
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 import concurrent.futures
 from dataclasses import dataclass
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import httpx
+from apply_engine import FIELD_RULES, _profile_value, classify_apply_error, detect_and_fill
+from browser_guard import browser_semaphore, install_ssrf_route_guard, prune_agent_runs
 from connectors.registry import bare_ats_skip_reason, get_connector
 from connectors.ats import detect_ats_provider
 from rate_limiter import CrawlerRateLimiter
 from url_guard import assert_public_url
+
+__all__ = ["FIELD_RULES", "_profile_value"]
 
 _rate_limiter = CrawlerRateLimiter(default_rps=2.0)
 
@@ -58,7 +65,9 @@ class AgentConfig:
     cloudinary_cloud_name: str = os.environ.get("CLOUDINARY_CLOUD_NAME", "")
     cloudinary_api_key: str = os.environ.get("CLOUDINARY_API_KEY", "")
     cloudinary_api_secret: str = os.environ.get("CLOUDINARY_API_SECRET", "")
-    max_concurrency: int = int(os.environ.get("HUNTFLOW_CRAWL_CONCURRENCY", "1"))
+    max_concurrency: int = int((os.environ.get("HUNTFLOW_CRAWL_CONCURRENCY") or "1").strip() or "1")
+    upload_screenshots: bool = os.environ.get("HUNTFLOW_UPLOAD_SCREENSHOTS", "").strip() == "1"
+    allow_browser_submit: bool = os.environ.get("HUNTFLOW_ALLOW_BROWSER_SUBMIT", "").strip() == "1"
     enabledByDefault: bool = True
 
 config = AgentConfig()
@@ -108,9 +117,16 @@ def record(run_id: str, message: str, kind: str = "info", data: Optional[dict[st
             run["events"] += 1
 
 
-def start_run(kind: str, url: str, label: str = "", data: Optional[dict[str, Any]] = None) -> str:
+def start_run(
+    kind: str,
+    url: str,
+    label: str = "",
+    data: Optional[dict[str, Any]] = None,
+    run_id: Optional[str] = None,
+) -> str:
     """Register a new run and mark it active for the live console."""
-    run_id = uuid.uuid4().hex[:12]
+    candidate = run_id.strip() if isinstance(run_id, str) else ""
+    run_id = candidate if candidate and re.fullmatch(r"[A-Za-z0-9_-]{6,64}", candidate) else uuid.uuid4().hex[:12]
     with _activity_lock:
         summary = {
             "run_id": run_id,
@@ -147,6 +163,7 @@ def end_run(run_id: str, status: str, message: str, data: Optional[dict[str, Any
             del _active_runs[run_id]
     event_kind = "success" if status in ("success", "applied") else "error" if status == "failed" else "warning"
     record(run_id, message, event_kind, data)
+    prune_agent_runs(RUN_DIR)
 
 
 def _cloudinary_upload_url(cloud_name: str) -> str:
@@ -220,7 +237,7 @@ def shot(run_id: str, page, label: str) -> Optional[str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(path))
         data: dict[str, Any] = {"screenshot": f"{run_id}/{name}"}
-        cloudinary_url = _cloudinary_upload(path)
+        cloudinary_url = _cloudinary_upload(path) if config.upload_screenshots else None
         if cloudinary_url:
             data["cloudinary"] = cloudinary_url
         record(run_id, f"📸 Snapshot — {label}", "shot", data)
@@ -230,7 +247,19 @@ def shot(run_id: str, page, label: str) -> Optional[str]:
         return None
 
 
-app = FastAPI(title="HUNTFLOW Agent", version="0.2.0")
+@asynccontextmanager
+async def lifespan(fastapi_app: FastAPI):
+    prune_agent_runs(RUN_DIR)
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=False) as client:
+        fastapi_app.state.http_client = client
+        yield
+
+
+app = FastAPI(title="HUNTFLOW Agent", version="0.2.0", lifespan=lifespan)
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["localhost", "127.0.0.1", "[::1]", "agent", "testserver"],
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -252,7 +281,7 @@ def require_token(x_huntflow_token: Optional[str] = Header(default=None)) -> Non
     could drive this local browser-automation agent. If the token is empty
     (default local dev), requests are accepted for backward compat.
     """
-    if AGENT_TOKEN and x_huntflow_token != AGENT_TOKEN:
+    if AGENT_TOKEN and not hmac.compare_digest(x_huntflow_token or "", AGENT_TOKEN):
         raise HTTPException(status_code=401, detail="Missing or invalid X-Huntflow-Token")
 
 
@@ -326,7 +355,7 @@ def _sources_with_effective_enabled() -> list[dict[str, Any]]:
 
 
 @app.get("/config")
-def get_config(_auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def get_config(_auth: None = Depends(require_token)):
     sources = _sources_with_effective_enabled()
     return {
         "status": "ok",
@@ -344,7 +373,7 @@ def get_config(_auth: None = Depends(require_token if AGENT_TOKEN else lambda: N
 
 
 @app.post("/config")
-def update_config(payload: ConfigPayload, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def update_config(payload: ConfigPayload, _auth: None = Depends(require_token)):
     if payload.cloudinary_cloud_name is not None:
         config.cloudinary_cloud_name = payload.cloudinary_cloud_name.strip()
     if payload.cloudinary_api_key is not None:
@@ -732,14 +761,17 @@ def _fetch_dynamic_with_shot(url: str, run_id: str, label: str):
 
     def page_action(page):
         nonlocal shot_result
+        install_ssrf_route_guard(page)
         if run_id:
             shot_result = shot(run_id, page, label)
 
     try:
-        page = DynamicFetcher.fetch(url, headless=True, network_idle=True, page_action=page_action, timeout=45000)
+        with browser_semaphore:
+            page = DynamicFetcher.fetch(url, headless=True, network_idle=True, page_action=page_action, timeout=45000)
         return page, shot_result
     except Exception:
-        return _fetch_dynamic(url), shot_result
+        with browser_semaphore:
+            return _fetch_dynamic(url), shot_result
 
 
 def _scrape_static(url: str) -> dict[str, str]:
@@ -755,11 +787,13 @@ def _scrape_dynamic(url: str, run_id: str = "") -> dict[str, str]:
 
     def page_action(page):
         nonlocal shot_result
+        install_ssrf_route_guard(page)
         if run_id:
             shot_result = shot(run_id, page, "job description page")
 
     try:
-        page = DynamicFetcher.fetch(url, headless=True, network_idle=True, page_action=page_action, timeout=45000)
+        with browser_semaphore:
+            page = DynamicFetcher.fetch(url, headless=True, network_idle=True, page_action=page_action, timeout=45000)
         job_data = _extract_job(page, url)
         if shot_result:
             job_data["screenshot"] = shot_result
@@ -768,12 +802,13 @@ def _scrape_dynamic(url: str, run_id: str = "") -> dict[str, str]:
         return job_data
     except Exception:
         # Fallback to StealthyFetcher if DynamicFetcher encounters page_action issues
-        page = _fetch_dynamic(url)
+        with browser_semaphore:
+            page = _fetch_dynamic(url)
         return _extract_job(page, url)
 
 
 @app.post("/scrape")
-def scrape(req: ScrapeRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def scrape(req: ScrapeRequest, _auth: None = Depends(require_token)):
     require_public_url(req.url)
     run_id = start_run("scrape", req.url, "Scrape")
     try:
@@ -814,6 +849,7 @@ class CrawlRequest(BaseModel):
     concurrency: Optional[int] = None
     capture_screenshot: bool = False
     source_ids: Optional[list[str]] = None
+    run_id: Optional[str] = None
 
 
 def _load_crawl_sources() -> tuple[Path, dict[str, Any]]:
@@ -825,7 +861,7 @@ def _load_crawl_sources() -> tuple[Path, dict[str, Any]]:
 
 
 @app.get("/sources")
-def crawl_sources(_auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def crawl_sources(_auth: None = Depends(require_token)):
     """Return safe, user-facing crawler controls without leaking selectors."""
     try:
         _path, sources_data = _load_crawl_sources()
@@ -1112,6 +1148,15 @@ def _extract_hiring_posts(page, board, base_url: str, per_board_limit: int) -> l
     return jobs
 
 
+def _source_host_key(board: dict[str, Any]) -> str:
+    url = str(board.get("url") or (board.get("attribution") or {}).get("url") or "").strip()
+    if url:
+        host = urlparse(url).netloc.lower()
+        if host:
+            return host
+    return str(board.get("connector") or board.get("id") or "default").lower()
+
+
 def _fetch_connector_jobs(board: dict[str, Any], keyword: str) -> list[dict[str, Any]] | None:
     connector_id = str(board.get("connector") or "").strip()
     if not connector_id:
@@ -1120,14 +1165,24 @@ def _fetch_connector_jobs(board: dict[str, Any], keyword: str) -> list[dict[str,
     if connector is None:
         return None
 
+    host = _source_host_key(board)
+    rps = float(board.get("perDomainRps") or 2.0)
+
     async def fetch_page():
+        await _rate_limiter.throttle(f"https://{host}/", rps=rps)
         async with httpx.AsyncClient(timeout=12.0) as client:
             query = {"keyword": keyword} if keyword else None
             return await connector.fetch_page(board, {}, query, client)
 
-    page = asyncio.run(fetch_page())
+    try:
+        page = asyncio.run(fetch_page())
+    except Exception:
+        _rate_limiter.circuit_breaker.record_failure(host)
+        raise
     if page.status not in ("success", "not_modified"):
+        _rate_limiter.circuit_breaker.record_failure(host)
         raise RuntimeError(page.error_message or f"{connector_id} returned {page.status}")
+    _rate_limiter.circuit_breaker.record_success(host)
     return [
         {
             "id": f"{connector_id}_{item.external_id}",
@@ -1169,9 +1224,14 @@ def _matches_category(board: dict[str, Any], requested: str) -> bool:
 
 
 @app.post("/crawl")
-def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def crawl(req: CrawlRequest, _auth: None = Depends(require_token)):
     max_workers = max(1, min(req.concurrency or config.max_concurrency, 16))
-    run_id = start_run("crawl", f"category={req.category}", f"Parallel Crawl ({req.category}, {max_workers} workers)")
+    run_id = start_run(
+        "crawl",
+        f"category={req.category}",
+        f"Parallel Crawl ({req.category}, {max_workers} workers)",
+        run_id=req.run_id,
+    )
     try:
         _sources_file, sources_data = _load_crawl_sources()
     except Exception as e:  # noqa: BLE001
@@ -1285,16 +1345,26 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
                 if not board_url:
                     raise ValueError(f"Source '{board_name}' has no crawl URL")
                 if board_type == "posts":
+                    host = _source_host_key(board)
+                    asyncio.run(_rate_limiter.throttle(f"https://{host}/", rps=float(board.get("perDomainRps") or 2.0)))
                     page = _fetch_static(board_url)
+                    _rate_limiter.circuit_breaker.record_success(host)
                     found = _extract_hiring_posts(page, board, board_url, per_board_limit)
                 elif board_type == "stealth":
+                    host = _source_host_key(board)
+                    asyncio.run(_rate_limiter.throttle(f"https://{host}/", rps=float(board.get("perDomainRps") or 2.0)))
                     if req.capture_screenshot:
                         page, board_shot = _fetch_dynamic_with_shot(board_url, run_id, f"{board_name} results")
                     else:
-                        page, board_shot = _fetch_dynamic(board_url), None
+                        with browser_semaphore:
+                            page, board_shot = _fetch_dynamic(board_url), None
+                    _rate_limiter.circuit_breaker.record_success(host)
                     found = _extract_cards(page, board, board_url, per_board_limit)
                 else:
+                    host = _source_host_key(board)
+                    asyncio.run(_rate_limiter.throttle(f"https://{host}/", rps=float(board.get("perDomainRps") or 2.0)))
                     page = _fetch_static(board_url)
+                    _rate_limiter.circuit_breaker.record_success(host)
                     found = _extract_cards(page, board, board_url, per_board_limit)
 
             board_kw = ((board.get("keyword") or kw) or "").strip().lower()
@@ -1474,172 +1544,27 @@ def crawl(req: CrawlRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
 
 
 # ---------------------------------------------------------------------------
-# Apply (auto-fill automation)
+# Apply (auto-fill automation) — delegated to apply_engine.py
 # ---------------------------------------------------------------------------
-
-FIELD_RULES = [
-    # (pattern, key, kind)
-    (r"full\s*name|first\s*name|last\s*name|applicant\s*name", "name", "text"),
-    (r"email", "email", "text"),
-    (r"phone|mobile", "phone", "text"),
-    (r"linkedin", "linkedin", "text"),
-    (r"portfolio|website|github|url", "portfolio", "text"),
-    (r"cover\s*letter|why\s*(you|this)|message|motivation", "cover", "textarea"),
-    (r"resume|cv|attachment|upload", "resume", "file"),
-    (r"location|city|address", "location", "text"),
-    (r"skill|stack|tech", "skills", "text"),
-    (r"summary|bio|about", "summary", "textarea"),
-    (r"current\s*(company|employer)|company", "current_company", "text"),
-]
-
-
-def _profile_value(profile: dict, key: str) -> Optional[str]:
-    if key == "name":
-        return profile.get("name")
-    if key == "email":
-        return profile.get("email")
-    if key == "phone":
-        return profile.get("phone")
-    if key == "location":
-        return profile.get("location")
-    if key == "summary":
-        return profile.get("summary")
-    if key == "skills":
-        skills = profile.get("skills") or []
-        return ", ".join(skills[:10]) if skills else None
-    if key == "portfolio":
-        return profile.get("portfolio") or profile.get("github")
-    if key == "linkedin":
-        return profile.get("linkedin") or "linkedin.com/in/"
-    if key == "cover":
-        return (profile.get("documents") or {}).get("coverLetter") or "I am very excited about this opportunity."
-    if key == "current_company":
-        exp = profile.get("experience") or []
-        return exp[0].get("company") if exp else None
-    return None
 
 
 def _detect_and_fill(page, profile: dict, documents: dict, logs: list, submit: bool, run_id: str = ""):
-    """Finds the application form and fills every mapped field via Playwright."""
-
-    logs.append({"timestamp": ts(), "message": "🔍 Inspecting form DOM schema…", "type": "info"})
-    record(run_id, "🔍 Inspecting form DOM schema…", "info")
-    form = page.locator("form").first
-    if form.count() == 0:
-        record(run_id, "✕ No <form> element found on the page", "error")
-        raise RuntimeError("No <form> element found on the page.")
-    shot(run_id, page, "form detected")
-
-    # Synchronous DOM snapshot — avoids 60s implicit waits on async/nth() elements.
-    schema = form.locator("input, textarea, select").evaluate_all(
-        """(els) => els.map((el) => ({
-            tag: el.tagName.toLowerCase(),
-            type: (el.getAttribute("type") || el.tagName.toLowerCase()).toLowerCase(),
-            name: (el.getAttribute("name") || "").toLowerCase(),
-            id: (el.getAttribute("id") || "").toLowerCase(),
-            placeholder: (el.getAttribute("placeholder") || "").toLowerCase(),
-            disabled: el.disabled,
-        }))"""
+    """Thin wrapper delegating to apply_engine.detect_and_fill (kept patchable for tests)."""
+    return detect_and_fill(
+        page,
+        profile,
+        documents,
+        logs,
+        submit,
+        run_id,
+        ts_fn=ts,
+        record_fn=record,
+        shot_fn=shot,
     )
-    msg = f"✅ Detected {len(schema)} form fields"
-    logs.append({"timestamp": ts(), "message": msg, "type": "info"})
-    record(run_id, msg, "info")
-
-    mapped = 0
-    filled_fields: list[str] = []
-    for i, el_meta in enumerate(schema):
-        el_type = el_meta["type"]
-        el_name = el_meta["name"]
-        el_id = el_meta["id"]
-        label = (el_id + " " + el_name + " " + el_meta["placeholder"]).replace("_", " ").replace("-", " ")
-
-        if el_type in ("hidden", "submit", "button", "checkbox", "radio"):
-            continue
-        if el_type == "file":
-            msg = "📎 Resume upload field — manual attach required"
-            logs.append({"timestamp": ts(), "message": msg, "type": "warning"})
-            record(run_id, msg, "warning")
-            continue
-
-        rule_key = None
-        for pattern, key, _kind in FIELD_RULES:
-            if re.search(pattern, label):
-                rule_key = key
-                break
-
-        value = _profile_value(profile, rule_key) if rule_key else None
-        if value is None:
-            continue
-
-        locator = form.locator("input, textarea, select").nth(i)
-        try:
-            if el_type == "select" or el_meta["tag"] == "select":
-                options = locator.locator("option").all_text_contents()
-                match = next((o for o in options if any(
-                    kw in o.lower() for kw in value.lower().split()[:2] or [value.lower()]
-                )), None)
-                if match:
-                    locator.select_option(label=match)
-                    target = el_name or el_id or el_type
-                    record(run_id, f"⌨ Selected an option for {target}", "info", {"action": "select", "target": target})
-                continue
-            locator.fill(value, timeout=4000)
-            mapped += 1
-            filled_fields.append(el_name or el_id or el_type)
-            target = el_name or el_id or el_type
-            record(run_id, f"✏ Filled {target} ({rule_key or 'auto'})", "info", {"action": "fill", "target": target})
-        except Exception as e:  # noqa: BLE001
-            msg = f"⚠ Could not fill '{el_name or el_id or el_type}' — {e}"
-            logs.append({"timestamp": ts(), "message": msg, "type": "warning"})
-            record(run_id, msg, "warning")
-
-    msg = f"💉 Injected {mapped} fields from profile + AI documents"
-    logs.append({"timestamp": ts(), "message": msg, "type": "info"})
-    record(run_id, msg, "info")
-    shot(run_id, page, "fields injected")
-
-    if not submit:
-        msg = "🧪 Prefill mode — human review & submit required"
-        logs.append({"timestamp": ts(), "message": msg, "type": "warning"})
-        record(run_id, msg, "warning")
-        return ("manual_required", filled_fields)
-
-    submit_btn = form.locator("button[type='submit'], input[type='submit'], button:has-text('Submit'), button:has-text('Apply')").first
-    if submit_btn.count() == 0:
-        msg = "⚠ Submit button not found — human review required"
-        logs.append({"timestamp": ts(), "message": msg, "type": "warning"})
-        record(run_id, msg, "warning")
-        return ("manual_required", filled_fields)
-
-    msg = "⚡ Clicking the submit control…"
-    logs.append({"timestamp": ts(), "message": msg, "type": "info"})
-    record(run_id, msg, "warning", {"action": "click", "target": "submit"})
-    before_url = page.url
-    submit_btn.click()
-    page.wait_for_timeout(3500)
-    shot(run_id, page, "after submit click")
-
-    confirmation = page.locator(
-        "text=/thank you|application (was )?(received|submitted)|successfully submitted|submission confirmed/i"
-    ).first
-    confirmed = confirmation.count() > 0 or bool(
-        re.search(r"thank|success|confirm|submitted", str(page.url), re.I)
-        and str(page.url) != str(before_url)
-    )
-    if not confirmed:
-        msg = "⚠ Submit was clicked, but no confirmation evidence was detected — verify manually"
-        logs.append({"timestamp": ts(), "message": msg, "type": "warning"})
-        record(run_id, msg, "warning", {"action": "verify", "target": "submission"})
-        return ("manual_required", filled_fields)
-
-    msg = "🎉 Submission confirmation detected"
-    logs.append({"timestamp": ts(), "message": msg, "type": "success"})
-    record(run_id, msg, "success", {"action": "verify", "target": "submission"})
-    return ("applied", filled_fields)
 
 
 @app.post("/apply")
-def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def apply(req: ApplyRequest, _auth: None = Depends(require_token)):
     require_public_url(req.url)
     logs: list[dict[str, str]] = []
     run_id = start_run("apply", req.url, "Auto-apply")
@@ -1653,7 +1578,7 @@ def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
         logs.append({"timestamp": ts(), "message": msg, "type": "info"})
         record(run_id, msg, "info")
 
-    def _apply_error(status_code: int, message: str) -> JSONResponse:
+    def _apply_error(status_code: int, message: str, error_code: Optional[str] = None) -> JSONResponse:
         logs.append({"timestamp": ts(), "message": f"✕ {message}", "type": "error"})
         end_run(run_id, "failed", f"✕ {message}")
         return JSONResponse(
@@ -1661,6 +1586,7 @@ def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
             content={
                 "status": "failed",
                 "error": message,
+                "error_code": error_code,
                 "detail": message,
                 "logs": logs,
                 "fields": [],
@@ -1672,46 +1598,54 @@ def apply(req: ApplyRequest, _auth: None = Depends(require_token if AGENT_TOKEN 
 
         result: list[str] = []
         final_status = "failed"
+        effective_submit = bool(req.submit and config.allow_browser_submit)
+        if req.submit and not config.allow_browser_submit:
+            pause_msg = "⚠ Direct auto-submit is paused pending POST-verified Playwright submission — prefill only; human review and manual submit required"
+            logs.append({"timestamp": ts(), "message": pause_msg, "type": "warning"})
+            record(run_id, pause_msg, "warning")
 
         def page_action(page):
             nonlocal result, final_status
-            final_status, filled = _detect_and_fill(page, req.profile, req.documents, logs, req.submit, run_id)
+            install_ssrf_route_guard(page)
+            final_status, filled = _detect_and_fill(page, req.profile, req.documents, logs, effective_submit, run_id)
             result = filled
 
-        DynamicFetcher.fetch(
-            req.url,
-            headless=True,
-            network_idle=True,
-            page_action=page_action,
-            timeout=60000,
-        )
-        status = final_status
+        with browser_semaphore:
+            DynamicFetcher.fetch(
+                req.url,
+                headless=True,
+                network_idle=True,
+                page_action=page_action,
+                timeout=60000,
+                retries=1,
+            )
+        status = "manual_required" if req.submit and not config.allow_browser_submit and final_status != "failed" else final_status
         msg = f"✅ Agent finished. Status: {status}"
         logs.append({"timestamp": ts(), "message": msg, "type": "info"})
         end_run(run_id, status, f"✅ Run complete — {status}")
         return {"status": status, "logs": logs, "fields": result}
     except (ValueError, TypeError) as e:
-        return _apply_error(400, f"Invalid apply input: {e}")
+        return _apply_error(400, f"Invalid apply input: {e}", classify_apply_error(e))
     except (ImportError, ModuleNotFoundError) as e:
-        return _apply_error(503, f"Browser automation unavailable: {e}")
+        return _apply_error(503, f"Browser automation unavailable: {e}", classify_apply_error(e))
     except TimeoutError as e:
-        return _apply_error(504, f"Application page timed out: {e}")
+        return _apply_error(504, f"Application page timed out: {e}", classify_apply_error(e))
     except RuntimeError as e:
         code = 422 if "no <form>" in str(e).lower() else 502
-        return _apply_error(code, f"Automation error: {e}")
+        return _apply_error(code, f"Automation error: {e}", classify_apply_error(e))
     except (OSError, httpx.HTTPError) as e:
-        return _apply_error(502, f"Browser navigation error: {e}")
+        return _apply_error(502, f"Browser navigation error: {e}", classify_apply_error(e))
     except Exception as e:  # noqa: BLE001
         if "timeout" in type(e).__name__.lower():
-            return _apply_error(504, f"Application page timed out: {e}")
+            return _apply_error(504, f"Application page timed out: {e}", classify_apply_error(e))
         log.exception("Unexpected error in /apply for %s", req.url)
-        return _apply_error(500, f"Unexpected automation error: {e}")
+        return _apply_error(500, f"Unexpected automation error: {e}", classify_apply_error(e))
 
 
 @app.get("/activity")
 def activity(
     since: int = Query(0, description="Return only events with id > since"),
-    _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None),
+    _auth: None = Depends(require_token),
 ):
     """Poll endpoint for the live agent console with multi-worker telemetry."""
     with _activity_lock:
@@ -1766,8 +1700,8 @@ def health():
 
     uptime_s = int(time.time() - _START_TS) if "_START_TS" in globals() else 0
 
-    return {
-        "status": "ok",
+    body = {
+        "status": "ok" if fetchers_ok else "unavailable",
         "scrapling_fetchers": fetchers_ok,
         "browser_automation": browser_ok,
         "fetcher": "Fetcher ok" if fetchers_ok else "Fetcher unavailable",
@@ -1795,6 +1729,7 @@ def health():
         "concurrency": config.max_concurrency,
         "uptime_s": uptime_s,
     }
+    return body if fetchers_ok else JSONResponse(body, status_code=503)
 
 
 class HealSelectorsPayload(BaseModel):
@@ -1803,7 +1738,7 @@ class HealSelectorsPayload(BaseModel):
 
 
 @app.post("/heal-selectors")
-def heal_selectors(payload: HealSelectorsPayload, _auth: None = Depends(require_token if AGENT_TOKEN else lambda: None)):
+def heal_selectors(payload: HealSelectorsPayload, _auth: None = Depends(require_token)):
     try:
         _, sdata = _load_crawl_sources()
     except Exception as e:  # noqa: BLE001
@@ -2504,7 +2439,7 @@ async def protect_screenshots(request: Request, call_next):  # noqa: ANN001
     a missing/invalid X-Huntflow-Token is rejected for screenshot paths.
     """
     if request.url.path.startswith("/screenshots") and AGENT_TOKEN:
-        if request.headers.get("x-huntflow-token") != AGENT_TOKEN:
+        if not hmac.compare_digest(request.headers.get("x-huntflow-token") or "", AGENT_TOKEN):
             return JSONResponse(status_code=401, content={"detail": "Missing or invalid X-Huntflow-Token"})
     return await call_next(request)
 

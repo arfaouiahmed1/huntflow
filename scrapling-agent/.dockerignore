@@ -1,0 +1,12 @@
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.agent_runs
+.linkedin_session
+.claude
+.env
+.env.*
+tests
+test_*.py

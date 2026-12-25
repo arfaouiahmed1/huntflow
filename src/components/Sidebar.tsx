@@ -38,6 +38,7 @@ const nav = [
   { href: "/resume", label: "Resume & CV Studio", short: "Studio", icon: FileSignature },
   { href: "/jobs", label: "Job Finder", short: "Jobs", icon: Radar },
   { href: "/agent", label: "Auto-Apply Agent", short: "Agent", icon: Bot },
+  { href: "/automation", label: "Automation", short: "Auto", icon: Activity },
   { href: "/assistant", label: "Assistant", short: "Assistant", icon: MessagesSquare },
   { href: "/vault", label: "Profile & Evidence", short: "Vault", icon: Archive },
   { href: "/network", label: "People", short: "People", icon: Users },

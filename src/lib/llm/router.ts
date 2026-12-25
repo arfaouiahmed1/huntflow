@@ -12,6 +12,7 @@ import { LLMError, callProviderDetailed, extractJson, LLMResult } from "./client
 import { callCliProvider } from "./cli";
 import { createHash } from "node:crypto";
 import { llmCacheRepo, settingsRepo, usageRepo } from "@/lib/db";
+import { isBackground } from "./background";
 import { budgetStatus, withinBudget } from "./budget";
 import { budgetFor } from "./context";
 import { estimateCost } from "./costs";
@@ -293,6 +294,7 @@ export function eligible(chain: LLMProvider[], needsJson: boolean): LLMProvider[
   return chain.filter((p) => {
     if (!p.enabled) return false;
     const cfg = getProvider(p.providerId || p.id);
+    if (cfg.kind === "cli" && isBackground()) return false;
     if (needsJson && cfg.capabilities && !cfg.capabilities.includes("json") && (p.providerId || p.id) !== "custom") {
       return false;
     }

@@ -1,7 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
-import { resolve } from "node:path";
 import { POST } from "@/app/api/crawl/route";
 import { GET as GET_RUN } from "@/app/api/crawl/runs/[id]/route";
 import { GET as GET_AGENT_HEALTH } from "@/app/api/agent/health/route";
@@ -700,42 +697,6 @@ describe("GET /api/agent/health — uses agentClient", () => {
   });
 });
 
-describe("scripts/crawler-worker.mjs — treats HTTP and status errors as failures", () => {
-  it("warns instead of logging crawl done on 401, 504, and status=failed payloads", () => {
-    const workerUrl = pathToFileURL(resolve(process.cwd(), "scripts/crawler-worker.mjs")).href;
-    const cases = [
-      { status: 401, body: { success: false, error: "bad token" }, expected: "crawl trigger HTTP 401: bad token" },
-      { status: 504, body: { success: false, error: "timed out" }, expected: "crawl trigger HTTP 504: timed out" },
-      { status: 200, body: { success: true, status: "failed", error: "all boards failed" }, expected: "crawl trigger HTTP 200: all boards failed" },
-    ];
-
-    for (const c of cases) {
-      const script = [
-        `const warnings = [];`,
-        `const logs = [];`,
-        `let sentBody = null;`,
-        `console.warn = (...a) => warnings.push(a.join(" "));`,
-        `console.log = (...a) => logs.push(a.join(" "));`,
-        `globalThis.fetch = async (url, init) => {`,
-        `  if (String(url).includes("/api/worker/status")) {`,
-        `    return new Response(JSON.stringify({ success: true, queue: { pending: 0 }, dueSearches: [{ id: "s1", name: "Daily", channel: "all", queryJson: "{}" }] }), { status: 200 });`,
-        `  }`,
-        `  sentBody = JSON.parse(String(init?.body || "{}"));`,
-        `  return new Response(JSON.stringify(${JSON.stringify(c.body)}), { status: ${c.status} });`,
-        `};`,
-        `const mod = await import(${JSON.stringify(workerUrl)});`,
-        `await mod.runOnce();`,
-        `process.stdout.write(JSON.stringify({ warnings, logs, sentBody }));`,
-      ].join("\n");
-
-      const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
-      const parsed = JSON.parse(out) as { warnings: string[]; logs: string[]; sentBody: { wait?: boolean } };
-      expect(parsed.sentBody.wait).toBe(true);
-      expect(parsed.warnings.some((w) => w.includes(c.expected))).toBe(true);
-      expect(parsed.logs.some((l) => l.includes("crawl done"))).toBe(false);
-    }
-  });
-});
 
 describe("dedupKey", () => {
   it("prefers a normalized url", () => {

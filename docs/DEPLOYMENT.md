@@ -44,7 +44,7 @@ The worker (`profiles: ["worker"]`) polls `GET /api/worker/status` for due saved
 Local (web running):
 
 ```bash
-npm run worker:crawler
+npm run worker
 HUNTFLOW_WORKER_DRY_RUN=1 npm run worker:crawler  # log due searches without crawling
 ```
 

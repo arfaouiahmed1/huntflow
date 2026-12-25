@@ -25,3 +25,4 @@ export type { BackupData } from "./backup";
 export { notificationsRepo } from "./notifications";
 export type { ResumeVariant, EmailMessage } from "@/types";
 export { llmCacheRepo } from "./llmCache";
+export { bgJobsRepo, type BgJob, type BgStatus } from "./bgJobs";

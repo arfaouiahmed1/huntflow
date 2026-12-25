@@ -49,6 +49,8 @@ yarn-error.log*
 /scrapling-agent/*.log
 /scrapling-agent/.agent_runs
 /scrapling-agent/__pycache__/
+/scrapling-agent/.ruff_cache/
+**/__pycache__/
 
 # typescript
 *.tsbuildinfo
@@ -81,3 +83,4 @@ old_readme_snippet.txt
 
 # Local agent session logs
 /.omo/
+/.omc/

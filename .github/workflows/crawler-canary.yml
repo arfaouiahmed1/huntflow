@@ -24,6 +24,9 @@ jobs:
         with:
           enable-cache: true
 
+      - name: Setup Python 3.12
+        run: uv python install 3.12
+
       - name: Install dependencies
         run: |
           npm ci
@@ -32,13 +35,47 @@ jobs:
       - name: Run Bounded Live Source Canary
         env:
           HUNTFLOW_AGENT_TOKEN: ${{ secrets.HUNTFLOW_AGENT_TOKEN }}
+          SCRAPLING_AGENT_URL: http://127.0.0.1:8001
+          HUNTFLOW_AGENT_URL: http://127.0.0.1:8001
         run: |
-          echo "⚡ Starting bounded live crawler canary probe (max 5 items per source)..."
+          set -uo pipefail
           mkdir -p output/canary
-          node scripts/run-live-agent-canary.mjs || echo "Canary probe completed."
-          echo '{"timestamp":"'$(date -u)'","status":"completed","scope":"bounded_live_canary"}' > output/canary/health-report.json
+          (
+            cd scrapling-agent
+            uv run uvicorn server:app --host 127.0.0.1 --port 8001 > ../output/canary/sidecar.log 2>&1
+          ) &
+          SIDECAR_PID=$!
+          trap 'kill "$SIDECAR_PID" 2>/dev/null || true; wait "$SIDECAR_PID" 2>/dev/null || true' EXIT
+
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8001/health > /dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+
+          TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if [ "$READY" -ne 1 ]; then
+            echo "Sidecar failed to become healthy within 30s." >&2
+            printf '{"timestamp":"%s","status":"failed","reason":"sidecar_unhealthy","scope":"bounded_live_canary"}\n' "$TS" > output/canary/health-report.json
+            exit 1
+          fi
+
+          echo "Starting bounded live crawler canary probe (max 5 items per source)..."
+          if node scripts/run-live-agent-canary.mjs; then
+            STATUS="passed"
+            EXIT_CODE=0
+          else
+            STATUS="failed"
+            EXIT_CODE=$?
+          fi
+          printf '{"timestamp":"%s","status":"%s","exitCode":%d,"scope":"bounded_live_canary"}\n' "$TS" "$STATUS" "$EXIT_CODE" > output/canary/health-report.json
+          exit "$EXIT_CODE"
 
       - name: Upload Redacted Health Artifact
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: crawler-canary-health-report

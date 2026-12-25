@@ -51,10 +51,13 @@ try {
   console.log(`✓ Writable data directory: ${dataDir}`);
 
   const dbPath = process.env.HUNTFLOW_DB_PATH || path.join(dataDir, "huntflow.db");
-  const db = new DatabaseSync(dbPath);
-  const tables = db.prepare("SELECT count(*) as n FROM sqlite_master WHERE type='table'").get();
-  console.log(`✓ SQLite database accessible: ${dbPath} (${tables.n} tables)`);
-  db.close();
+  const db = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    const tables = db.prepare("SELECT count(*) as n FROM sqlite_master WHERE type='table'").get();
+    console.log(`✓ SQLite database accessible: ${dbPath} (${tables.n} tables)`);
+  } finally {
+    db.close();
+  }
 } catch (err) {
   console.error(`❌ Data directory / SQLite error: ${err.message}`);
   hasErrors = true;

@@ -8,7 +8,10 @@ output
 *.log
 .env
 .env.*
-!.env.local.example
-scrapling-agent/.venv
-scrapling-agent/.agent_runs
-scrapling-agent/__pycache__
+scrapling-agent/
+.omc/
+.omo/
+docs/
+tests/
+tsconfig.tsbuildinfo
+*.tsbuildinfo

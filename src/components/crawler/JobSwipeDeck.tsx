@@ -227,11 +227,11 @@ export function JobSwipeDeck({
       <div className="flex items-center justify-between px-1">
         <div className="flex items-center gap-2">
           <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
-          <span className="text-xs font-semibold uppercase tracking-wider text-dim">
+          <span className="text-xs font-semibold text-dim">
             Spotlight Deck ({currentIndex + 1} of {jobs.length})
           </span>
           {job.source && (
-            <span className="rounded-md border border-[var(--line)] bg-black/40 px-2 py-0.5 font-mono text-[10px] text-dim">
+            <span className="rounded-md border border-[var(--line)] bg-black/40 px-2 py-0.5 font-mono text-[11px] text-dim">
               {job.source}
             </span>
           )}
@@ -328,7 +328,7 @@ export function JobSwipeDeck({
                 >
                   <Award className="h-4 w-4 text-amber-400" />
                   <div className="text-left">
-                    <div className="text-[10px] uppercase font-bold text-dim">Acceptance</div>
+                    <div className="text-[11px] font-bold text-dim">Acceptance</div>
                     <div className="text-xs font-extrabold text-amber-400">{review.acceptanceProbability}%</div>
                   </div>
                 </button>
@@ -366,7 +366,7 @@ export function JobSwipeDeck({
                       href={job.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] text-[var(--sky)] hover:underline"
+                      className="inline-flex items-center gap-1 text-xs text-[var(--sky)] hover:underline"
                     >
                       <ExternalLink className="h-3 w-3" /> Open original posting
                     </a>
@@ -376,7 +376,7 @@ export function JobSwipeDeck({
 
               {/* Description Excerpt */}
               <div className="my-5 rounded-2xl bg-black/30 p-4 border border-[var(--line)]/50">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-dim mb-2">Job Description Highlights</h4>
+                <h4 className="text-xs font-bold text-dim mb-2">Job Description Highlights</h4>
                 <p className={cn("text-xs leading-relaxed whitespace-pre-line text-[var(--paper)]/80", !detailsExpanded && "line-clamp-4")}>
                   {job.jobDescription || "No detailed description extracted."}
                 </p>
@@ -384,7 +384,7 @@ export function JobSwipeDeck({
                   <button
                     type="button"
                     onClick={() => setDetailsExpanded(!detailsExpanded)}
-                    className="mt-2 text-[11px] font-semibold text-[var(--chartreuse)] hover:underline cursor-pointer"
+                    className="mt-2 text-xs font-semibold text-[var(--chartreuse)] hover:underline cursor-pointer"
                   >
                     {detailsExpanded ? "Show Less" : "Expand Full Description"}
                   </button>
@@ -421,7 +421,7 @@ export function JobSwipeDeck({
                       <button
                         type="button"
                         onClick={() => onRunEmployerReview(job)}
-                        className="mt-1 text-[11px] font-semibold text-[var(--chartreuse)] hover:underline cursor-pointer"
+                        className="mt-1 text-xs font-semibold text-[var(--chartreuse)] hover:underline cursor-pointer"
                       >
                         Run Simulate Odds to generate them →
                       </button>
@@ -431,11 +431,11 @@ export function JobSwipeDeck({
                 return (
                   <div data-testid="deck-ai-insights" className="my-5 rounded-2xl border border-[var(--violet)]/20 bg-[var(--violet)]/[0.04] p-4">
                     <div className="mb-2 flex items-center justify-between gap-2">
-                      <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--violet)]">
+                      <h4 className="flex items-center gap-1.5 text-xs font-bold text-[var(--violet)]">
                         <Sparkles className="h-3.5 w-3.5" /> AI Match Intelligence
                       </h4>
                       {provider && (
-                        <span className="rounded-full border border-[var(--line)] px-2 py-0.5 font-mono text-[9px] uppercase text-dim">
+                        <span className="rounded-full border border-[var(--line)] px-2 py-0.5 font-mono text-[11px] text-dim">
                           {provider}
                         </span>
                       )}
@@ -443,7 +443,7 @@ export function JobSwipeDeck({
                     {summary && <p className="text-xs leading-relaxed text-[var(--paper)]/85">{summary}</p>}
                     {strengths.length > 0 && (
                       <div className="mt-2.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Key strengths</p>
+                        <p className="text-[11px] font-bold text-dim">Key strengths</p>
                         <ul className="mt-1 space-y-1">
                           {strengths.map((strength) => (
                             <li key={strength} className="flex items-start gap-1.5 text-xs text-[var(--paper)]/85">
@@ -455,12 +455,12 @@ export function JobSwipeDeck({
                     )}
                     {missing.length > 0 && (
                       <div className="mt-2.5">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-dim">Missing keywords</p>
+                        <p className="text-[11px] font-bold text-dim">Missing keywords</p>
                         <div className="mt-1 flex flex-wrap gap-1.5">
                           {missing.map((keyword) => (
                             <span
                               key={keyword}
-                              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-300"
+                              className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300"
                             >
                               <Tag className="h-3 w-3" /> {keyword}
                             </span>
@@ -484,7 +484,7 @@ export function JobSwipeDeck({
                 {review?.verdict ? (
                   <span
                     data-testid="deck-employer-verdict"
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold ${
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
                       review.verdict === "interview_likely"
                         ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                         : review.verdict === "possible_callback"
@@ -495,14 +495,14 @@ export function JobSwipeDeck({
                     <Award className="h-3 w-3" /> {review.verdict.replace(/_/g, " ")} · {review.acceptanceProbability}%
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-[11px] text-dim">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-xs text-dim">
                     <Award className="h-3 w-3" /> no verdict
                   </span>
                 )}
                 {job.skillsGap?.matchingSkills?.map((skill: string) => (
                   <span
                     key={skill}
-                    className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-[11px] text-dim"
+                    className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-xs text-dim"
                   >
                     <Tag className="h-3 w-3" /> {skill}
                   </span>
@@ -513,7 +513,7 @@ export function JobSwipeDeck({
                 <div data-testid="deck-screenshot-proof" className="mb-4 overflow-hidden rounded-xl border border-[var(--line)] bg-black/20">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={shotSrc} alt="Proof" onError={handleShotError} className="max-h-28 w-full object-cover object-top" />
-                  <div className="flex items-center gap-1.5 border-t border-[var(--line)] px-3 py-1.5 text-[10px] font-semibold text-dim">
+                  <div className="flex items-center gap-1.5 border-t border-[var(--line)] px-3 py-1.5 text-[11px] font-semibold text-dim">
                     <ImageIcon className="h-3 w-3 text-[var(--chartreuse)]" /> Visual Proof · {shotSourceLabel}
                     {!shotFailed && job.cloudinaryUrl && <span className="h-1.5 w-1.5 rounded-full bg-[var(--chartreuse)]" />}
                   </div>
@@ -527,14 +527,14 @@ export function JobSwipeDeck({
                   <h3 className="flex items-center gap-2 text-sm font-bold text-[var(--paper)]">
                     Live Scraped View
                     {shotSourceLabel && (
-                      <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--chartreuse)]">
+                      <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--chartreuse)]">
                         {shotSourceLabel}
                       </span>
                     )}
                   </h3>
                   <p className="text-xs text-dim">Visual snapshot of posting on original board</p>
                   {shotFailed && localShot && (
-                    <p className="mt-1 text-[11px] font-semibold text-amber-400">
+                    <p className="mt-1 text-xs font-semibold text-amber-400">
                       Cloudinary unreachable — showing local capture instead.
                     </p>
                   )}
@@ -602,7 +602,7 @@ export function JobSwipeDeck({
                 <button
                   type="button"
                   onClick={() => handleSkipWithReason("generic")}
-                  className="text-[11px] text-dim hover:text-[var(--paper)] cursor-pointer"
+                  className="text-xs text-dim hover:text-[var(--paper)] cursor-pointer"
                 >
                   Just Skip (No Reason)
                 </button>

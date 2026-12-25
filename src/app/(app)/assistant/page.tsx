@@ -213,13 +213,12 @@ export default function AssistantPage() {
       {/* Header */}
       <div className="flex items-center justify-between pb-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/assistant</p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">Command Assistant</h1>
           <p className="mt-1 text-sm text-dim">
             Orchestrator agent — reads your pipeline, your vault, and its own memory to answer.
           </p>
         </div>
-        <span className="hidden items-center gap-1.5 rounded-full border border-[var(--line)] px-3 py-1.5 text-[10px] text-dim sm:inline-flex">
+        <span className="hidden items-center gap-1.5 rounded-full border border-[var(--line)] px-3 py-1.5 text-[11px] text-dim sm:inline-flex">
           <Sparkles className="h-3 w-3 text-[var(--chartreuse)]" />
           {llmSettings?.providerId ? `engine: ${llmSettings.providerId}` : "no provider — heuristic mode"}
         </span>
@@ -242,7 +241,7 @@ export default function AssistantPage() {
                   <button
                     key={s}
                     onClick={() => send(s)}
-                    className="rounded-xl border border-[var(--line)] bg-white/[0.02] p-3 text-left text-[11px] leading-relaxed text-dim transition-colors hover:border-[var(--chartreuse)]/40 hover:text-[var(--paper)]"
+                    className="rounded-xl border border-[var(--line)] bg-white/[0.02] p-3 text-left text-xs leading-relaxed text-dim transition-colors hover:border-[var(--chartreuse)]/40 hover:text-[var(--paper)]"
                   >
                     {s}
                   </button>
@@ -270,7 +269,7 @@ export default function AssistantPage() {
                   {m.reasoning.map((r, k) => (
                     <span
                       key={k}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/8 px-2 py-0.5 font-mono text-[9px] text-[var(--chartreuse)]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/8 px-2 py-0.5 font-mono text-[11px] text-[var(--chartreuse)]"
                     >
                       <Sparkle className="h-2.5 w-2.5" /> {r}
                     </span>
@@ -282,7 +281,7 @@ export default function AssistantPage() {
                   {m.steps.map((s, j) => (
                     <span
                       key={j}
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/8 px-2 py-0.5 font-mono text-[9px] text-[var(--sky)]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/8 px-2 py-0.5 font-mono text-[11px] text-[var(--sky)]"
                       title={s.detail}
                     >
                       <Wrench className="h-2.5 w-2.5" /> {s.label}
@@ -318,18 +317,18 @@ export default function AssistantPage() {
                         className="rounded-xl border border-line bg-ink-card/90 p-3 text-xs text-paper"
                       >
                         <div className="mb-2 flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--chartreuse)]">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--chartreuse)]">
                             <Mail className="h-3.5 w-3.5" /> Email draft
                           </span>
-                          <span className="font-mono text-[10px] text-dim">{status}</span>
+                          <span className="font-mono text-[11px] text-dim">{status}</span>
                         </div>
-                        <p className="text-[11px] text-dim">
+                        <p className="text-xs text-dim">
                           <span className="text-paper">To:</span> {draft.to}
                         </p>
-                        <p className="mt-0.5 text-[11px] text-dim">
+                        <p className="mt-0.5 text-xs text-dim">
                           <span className="text-paper">Subject:</span> {draft.subject}
                         </p>
-                        <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line bg-white/[0.02] p-2 text-[11px] leading-relaxed text-paper">
+                        <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line bg-white/[0.02] p-2 text-xs leading-relaxed text-paper">
                           {draft.body}
                         </p>
                         {status === "pending" && (
@@ -339,7 +338,7 @@ export default function AssistantPage() {
                               disabled={busy}
                               onClick={() => resolveDraft(i, draft.id, true)}
                               className={cn(
-                                "rounded-lg bg-[var(--chartreuse)] px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:opacity-90 disabled:opacity-50"
+                                "rounded-lg bg-[var(--chartreuse)] px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:opacity-90 disabled:opacity-50"
                               )}
                             >
                               {busy ? "Sending..." : "Confirm & Send"}
@@ -349,7 +348,7 @@ export default function AssistantPage() {
                               disabled={busy}
                               onClick={() => resolveDraft(i, draft.id, false)}
                               className={cn(
-                                "rounded-lg border border-[var(--coral)]/40 px-3 py-1.5 text-[11px] text-[var(--coral)] transition-colors hover:bg-[var(--coral)]/10 disabled:opacity-50"
+                                "rounded-lg border border-[var(--coral)]/40 px-3 py-1.5 text-xs text-[var(--coral)] transition-colors hover:bg-[var(--coral)]/10 disabled:opacity-50"
                               )}
                             >
                               Cancel
@@ -412,7 +411,7 @@ export default function AssistantPage() {
             {thinking ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Send className="h-4.5 w-4.5" />}
           </button>
         </div>
-        <p className="mt-2 text-center text-[10px] text-dim">
+        <p className="mt-2 text-center text-[11px] text-dim">
           Tool calls appear as chips · memory and usage are logged with every run
         </p>
       </div>

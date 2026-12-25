@@ -138,7 +138,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
 
       {mode === "url" && (
         <div className="mb-6">
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+          <label className="mb-2 block text-xs font-semibold text-dim">
             Job Offer URL
           </label>
           <div className="flex gap-2">
@@ -185,7 +185,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Job Title *</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Job Title *</label>
           <input
             className={cn(field, errors.title && "border-[var(--coral)] focus:border-[var(--coral)]")}
             value={form.title}
@@ -202,7 +202,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           )}
         </div>
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Company *</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Company *</label>
           <input
             className={cn(field, errors.company && "border-[var(--coral)] focus:border-[var(--coral)]")}
             value={form.company}
@@ -219,7 +219,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           )}
         </div>
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Location</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Location</label>
           <input
             className={field}
             value={form.location}
@@ -228,7 +228,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           />
         </div>
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Postal Code (ZIP)</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Postal Code (ZIP)</label>
           <input
             className={cn(field, errors.postalCode && "border-[var(--coral)] focus:border-[var(--coral)]")}
             value={form.postalCode ?? ""}
@@ -246,7 +246,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           )}
         </div>
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Salary Range</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Salary Range</label>
           <input
             className={field}
             value={form.salary}
@@ -255,7 +255,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           />
         </div>
         <div>
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">Status</label>
+          <label className="mb-2 block text-xs font-semibold text-dim">Status</label>
           <Select
             ariaLabel="Status"
             value={form.status}
@@ -266,7 +266,7 @@ export default function AddJobModal({ open, onClose }: { open: boolean; onClose:
           />
         </div>
         <div className="sm:col-span-2">
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+          <label className="mb-2 block text-xs font-semibold text-dim">
             Job Description * {form.description.length > 0 && <span className="text-dim">({form.description.length} chars)</span>}
           </label>
           <textarea

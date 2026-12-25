@@ -106,10 +106,10 @@ export default function MemoryFeed({ limit = 12 }: { limit?: number }) {
   return (
     <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
       <div className="flex items-center justify-between">
-        <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+        <p className="flex items-center gap-2 text-[11px] font-semibold text-dim">
           <Brain className="h-4 w-4 text-[var(--chartreuse)]" /> Shared Memory
         </p>
-        <span className="text-[10px] text-dim">agents read this on every run</span>
+        <span className="text-[11px] text-dim">agents read this on every run</span>
       </div>
 
       <div className="mt-3 flex gap-2">
@@ -129,7 +129,7 @@ export default function MemoryFeed({ limit = 12 }: { limit?: number }) {
           <Plus className="h-4 w-4" />
         </button>
       </div>
-      {note && <p className="mt-1.5 text-[10px] text-[var(--chartreuse)]">{note}</p>}
+      {note && <p className="mt-1.5 text-[11px] text-[var(--chartreuse)]">{note}</p>}
 
       <div className="mt-3 max-h-72 space-y-1.5 overflow-y-auto pr-1">
         {loading && (
@@ -140,7 +140,7 @@ export default function MemoryFeed({ limit = 12 }: { limit?: number }) {
           </div>
         )}
         {!loading && items.length === 0 && (
-          <p className="flex items-center gap-2 rounded-xl border border-dashed border-[var(--line)] p-3 text-[10px] text-dim">
+          <p className="flex items-center gap-2 rounded-xl border border-dashed border-[var(--line)] p-3 text-[11px] text-dim">
             <Sparkles className="h-3.5 w-3.5" /> Nothing remembered yet — apply runs, LinkedIn imports, and manual notes land here.
           </p>
         )}
@@ -149,12 +149,12 @@ export default function MemoryFeed({ limit = 12 }: { limit?: number }) {
             key={item.id}
             className="group flex items-start gap-2 rounded-xl border border-[var(--line)]/60 bg-white/[0.02] px-3 py-2"
           >
-            <span className={cn("mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider", KIND_STYLE[item.kind])}>
+            <span className={cn("mt-0.5 shrink-0 rounded-full border px-1.5 py-0.5 text-[11px] font-bold", KIND_STYLE[item.kind])}>
               {item.kind}
             </span>
-            <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-[var(--paper)]/90">
+            <p className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--paper)]/90">
               {item.content}
-              <span className="mt-0.5 block text-[9px] text-dim/70">
+              <span className="mt-0.5 block text-[11px] text-dim/70">
                 {item.source} · {item.createdAt?.slice(0, 10) ?? ""}
                 {item.importance > 0 && <span className="ml-1 text-[var(--amber)]">{"★".repeat(Math.min(item.importance, 3))}</span>}
               </span>

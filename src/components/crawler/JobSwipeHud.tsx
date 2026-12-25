@@ -71,7 +71,7 @@ export function JobSwipeHud({ job, viewTab, onToggleTab }: JobSwipeHudProps) {
               <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
               <span>Match Signal</span>
             </div>
-            <span className="text-[11px] text-dim">
+            <span className="text-xs text-dim">
               {matchScore === null
                 ? "Not scored yet"
                 : matchScore >= 80
@@ -114,16 +114,16 @@ export function JobSwipeHud({ job, viewTab, onToggleTab }: JobSwipeHudProps) {
       </div>
 
       {/* Keyboard Hotkey Guidance Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 text-[11px] text-dim">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-2 text-xs text-dim">
         <div className="flex items-center gap-3">
           <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--paper)]">←</kbd> Skip
+            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[var(--paper)]">←</kbd> Skip
           </span>
           <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--paper)]">→</kbd> Save Wishlist
+            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[var(--paper)]">→</kbd> Save Wishlist
           </span>
           <span className="flex items-center gap-1">
-            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--paper)]">↓</kbd> Details
+            <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[var(--paper)]">↓</kbd> Details
           </span>
         </div>
         <button
@@ -131,7 +131,7 @@ export function JobSwipeHud({ job, viewTab, onToggleTab }: JobSwipeHudProps) {
           onClick={onToggleTab}
           className="flex items-center gap-1 hover:text-[var(--paper)] transition-colors cursor-pointer"
         >
-          <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-[var(--paper)]">Space</kbd>
+          <kbd className="rounded border border-line bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[var(--paper)]">Space</kbd>
           <span>{viewTab === "summary" ? "Show Screenshot" : "Show Summary"}</span>
         </button>
       </div>

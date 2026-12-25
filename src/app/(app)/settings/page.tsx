@@ -92,11 +92,11 @@ const TRACKER_SORT_OPTIONS: { id: TrackerSort; label: string }[] = [
 ];
 
 const SETTINGS_TABS = [
-  { id: "workspace", label: "Workspace", description: "Theme and navigation" },
-  { id: "agents", label: "Agents", description: "Models and workflow routing" },
-  { id: "crawler", label: "Crawler", description: "Concurrency and visual feeds" },
-  { id: "connections", label: "Connections", description: "LinkedIn, Gmail, and mail" },
-  { id: "data", label: "Data", description: "Backup, CSV, and reset controls" },
+  { id: "workspace", label: "Workspace" },
+  { id: "agents", label: "Agents" },
+  { id: "crawler", label: "Crawler" },
+  { id: "connections", label: "Connections" },
+  { id: "data", label: "Data" },
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
@@ -107,58 +107,6 @@ const SETTINGS_TAB_ICONS = {
   connections: Link2,
   data: Download,
 } as const;
-
-type GuidePoint = { label: string; body: string };
-type TabGuideData = {
-  heading: string;
-  points: GuidePoint[];
-  next: string;
-  cta?: { label: string; href: string };
-};
-const TAB_GUIDES: Record<SettingsTab, TabGuideData> = {
-  workspace: {
-    heading: "Workspace appearance",
-    points: [
-      { label: "What it controls", body: "Theme mode (light, dark, or follow system) and desktop navigation density." },
-      { label: "When to use", body: "Personalize the look of the workspace, or free up horizontal space on wide monitors with compact navigation." },
-    ],
-    next: "Pick a mode below; it applies instantly. Compact navigation is also toggleable from the sidebar.",
-  },
-  agents: {
-    heading: "AI engine & routing",
-    points: [
-      { label: "What it controls", body: "Which LLM providers power the app (a fallback chain) and which provider plus model each workflow prefers." },
-      { label: "When to use", body: "First run to add provider keys, after a provider gets rate-limited, or to route heavy workflows to a specific model." },
-    ],
-    next: "Add a provider, import its models, and test the connection. Then assign per-agent routes below.",
-  },
-  crawler: {
-    heading: "Media streaming & crawling",
-    points: [
-      { label: "What it controls", body: "Cloudinary media (live screenshot feeds in the console and job deck) and crawler worker concurrency." },
-      { label: "When to use", body: "Enable live visual feeds, or tune how many boards crawl in parallel when discovery feels slow." },
-    ],
-    next: "Enter Cloudinary credentials (or rely on .env), then Test & Sync to Agent, then Save.",
-  },
-  connections: {
-    heading: "Accounts & mail",
-    points: [
-      { label: "What it controls", body: "LinkedIn sign-in for auto-apply, Gmail OAuth for sending and syncing, plus IMAP/SMTP mail as a fallback." },
-      { label: "When to use", body: "Before applying to jobs, or to send recruiter emails and receive replies from inside the app." },
-    ],
-    next: "Sign in to LinkedIn, then connect Gmail via OAuth. Keep career facts in the Evidence Vault.",
-    cta: { label: "Open Evidence Vault", href: "/vault" },
-  },
-  data: {
-    heading: "Backup, CSV & reset",
-    points: [
-      { label: "What it controls", body: "Full JSON backup/restore, spreadsheet CSV import/export for applications and contacts, and a complete database reset." },
-      { label: "When to use", body: "Before switching machines, migrating from Notion or LinkedIn CSV exports, or when you intend to wipe everything." },
-    ],
-    next: "Export a backup or CSV first, import CSVs to add or update rows, or reset to begin clean.",
-  },
-};
-
 
 export default function SettingsPage() {
   const {
@@ -817,9 +765,6 @@ export default function SettingsPage() {
   return (
     <div className="w-full space-y-6">
       <div>
-        <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">
-          /settings
-        </p>
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">Settings</h1>
         <p className="mt-1 text-sm text-dim">
           Configure providers, integrations, automation services, and local data controls.
@@ -884,7 +829,6 @@ export default function SettingsPage() {
                   <Icon className={cn("h-3.5 w-3.5", selected ? "text-[var(--chartreuse)]" : "text-dim group-hover:text-[var(--paper)]")} />
                   {tab.label}
                 </span>
-                <span className="mt-1 block truncate text-[10px] text-dim">{tab.description}</span>
               </button>
             );
           })}
@@ -892,7 +836,6 @@ export default function SettingsPage() {
       </nav>
 
       <div id="settings-content" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} className="space-y-6">
-      <TabGuide key={`guide-${activeTab}`} data={TAB_GUIDES[activeTab]} />
       {activeTab === "workspace" && (
         <div className="space-y-6">
         <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5 sm:p-6">
@@ -912,7 +855,7 @@ export default function SettingsPage() {
               onClick={() => setMode("light")}
               aria-pressed={appearance.mode === "light"}
               className={cn(
-                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition-colors",
+                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-xs font-semibold transition-colors",
                 appearance.mode === "light"
                   ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                   : "border-[var(--line)] bg-white/[0.02] text-dim hover:text-[var(--paper)]",
@@ -925,7 +868,7 @@ export default function SettingsPage() {
               onClick={() => setMode("dark")}
               aria-pressed={appearance.mode === "dark"}
               className={cn(
-                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition-colors",
+                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-xs font-semibold transition-colors",
                 appearance.mode === "dark"
                   ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                   : "border-[var(--line)] bg-white/[0.02] text-dim hover:text-[var(--paper)]",
@@ -938,7 +881,7 @@ export default function SettingsPage() {
               onClick={() => setMode("system")}
               aria-pressed={appearance.mode === "system"}
               className={cn(
-                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition-colors",
+                "flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl border text-xs font-semibold transition-colors",
                 appearance.mode === "system"
                   ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                   : "border-[var(--line)] bg-white/[0.02] text-dim hover:text-[var(--paper)]",
@@ -955,7 +898,7 @@ export default function SettingsPage() {
               description="You can also toggle it from the sidebar."
               aria-label="Compact desktop navigation"
             />
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] px-2 py-1 text-[10px] font-semibold text-dim">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] px-2 py-1 text-[11px] font-semibold text-dim">
               <PanelLeftClose className="h-3 w-3" /> {appearance.mode === "system" ? `System · ${resolvedTheme}` : `${appearance.mode} mode`}
             </span>
           </div>
@@ -974,7 +917,7 @@ export default function SettingsPage() {
           </p>
           <div className="space-y-4">
             <div>
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+              <p className="mb-1.5 text-[11px] font-semibold text-dim">
                 Default Tracker view
                 <SettingHelper label="Default Tracker view" text="The /tracker layout used on first open: board (kanban columns), table (sortable rows), or deck (swipe cards). You can still switch views per session." />
               </p>
@@ -991,7 +934,7 @@ export default function SettingsPage() {
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+                <p className="mb-1.5 text-[11px] font-semibold text-dim">
                   Default Tracker sort
                   <SettingHelper label="Default Tracker sort" text="How /tracker orders roles on first open. Column headers still re-sort per session." />
                 </p>
@@ -1005,7 +948,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+                <p className="mb-1.5 text-[11px] font-semibold text-dim">
                   Default result limit
                   <SettingHelper label="Default result limit" text="How many ranked results /jobs requests per Discovery run. Lower is faster; higher covers more boards." />
                 </p>
@@ -1020,7 +963,7 @@ export default function SettingsPage() {
               </div>
             </div>
             <div>
-              <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+              <p className="mb-1.5 text-[11px] font-semibold text-dim">
                 Default Discovery view
                 <SettingHelper label="Default Discovery view" text="The /jobs layout used on first open: deck (swipe one role at a time) or matrix (scan the ranked grid)." />
               </p>
@@ -1070,7 +1013,7 @@ export default function SettingsPage() {
                     <button
                       type="button"
                       onClick={onTestDesktopNotification}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2 py-1 text-[10px] font-semibold text-dim transition-colors hover:text-[var(--paper)]"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2 py-1 text-[11px] font-semibold text-dim transition-colors hover:text-[var(--paper)]"
                     >
                       <BellRing className="h-3 w-3" /> Send test
                     </button>
@@ -1122,7 +1065,7 @@ export default function SettingsPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold text-[var(--paper)]">Guide & Demo</span>
-                <span className="block text-[11px] text-dim">Six-step interactive walkthrough with live links.</span>
+                <span className="block text-xs text-dim">Six-step interactive walkthrough with live links.</span>
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-[var(--chartreuse)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </Link>
@@ -1135,7 +1078,7 @@ export default function SettingsPage() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold text-[var(--paper)]">FAQ</span>
-                <span className="block text-[11px] text-dim">Searchable answers across six categories.</span>
+                <span className="block text-xs text-dim">Searchable answers across six categories.</span>
               </span>
               <ArrowRight className="h-4 w-4 shrink-0 text-dim transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--chartreuse)]" aria-hidden="true" />
             </Link>
@@ -1155,7 +1098,7 @@ export default function SettingsPage() {
           helper="Providers form a fallback chain: every request tries them top-to-bottom and hops on failure (rate limits, outages, bad JSON). Keys stay in your local database. The first enabled provider also powers legacy single-provider features."
           helperLabel="AI Engine"
           right={
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[10px] font-semibold text-[var(--chartreuse)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--chartreuse)]">
               <Sparkles className="h-3 w-3" /> {activeProviders} active · {chain.length} total
             </span>
           }
@@ -1259,7 +1202,7 @@ export default function SettingsPage() {
             ariaLabel="Add a provider"
             className="w-48"
           />
-          <span className="text-[10px] text-dim">{activeProviders} active · {chain.length} total</span>
+          <span className="text-[11px] text-dim">{activeProviders} active · {chain.length} total</span>
         </div>
       </section>
 
@@ -1271,7 +1214,7 @@ export default function SettingsPage() {
           helper="Give a workflow a preferred provider key and model; the saved chain stays its automatic fallback for rate limits, timeouts, and outages. Reset returns a workflow to the chain default."
           helperLabel="Per-agent model routing"
           right={
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[10px] font-semibold text-[var(--chartreuse)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-semibold text-[var(--chartreuse)]">
               <Sparkles className="h-3 w-3" /> {agentModelRoutes.length} explicit route{agentModelRoutes.length === 1 ? "" : "s"}
             </span>
           }
@@ -1298,12 +1241,12 @@ export default function SettingsPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="text-xs font-semibold text-[var(--paper)]">{workflow.label}</p>
-                        {route ? <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--sky)]">override</span> : <span className="text-[9px] uppercase tracking-[0.12em] text-dim">chain default</span>}
+                        {route ? <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--sky)]">override</span> : <span className="text-[11px] text-dim">chain default</span>}
                       </div>
-                      <p className="mt-0.5 text-[10px] text-dim">{workflow.hint}</p>
+                      <p className="mt-0.5 text-[11px] text-dim">{workflow.hint}</p>
                     </div>
                     {route && (
-                      <button type="button" onClick={() => clearAgentModelRoute(workflow.id)} className="text-[10px] font-semibold text-dim transition-colors hover:text-[var(--coral)]">
+                      <button type="button" onClick={() => clearAgentModelRoute(workflow.id)} className="text-[11px] font-semibold text-dim transition-colors hover:text-[var(--coral)]">
                         Reset
                       </button>
                     )}
@@ -1343,7 +1286,7 @@ export default function SettingsPage() {
                         onChange={(event) => upsertAgentModelRoute(workflow.id, { model: event.target.value })}
                       />
                     ) : (
-                      <div className="flex items-center rounded-lg border border-dashed border-[var(--line)] px-2.5 text-[10px] text-dim">Provider default</div>
+                      <div className="flex items-center rounded-lg border border-dashed border-[var(--line)] px-2.5 text-[11px] text-dim">Provider default</div>
                     )}
                   </div>
                 </div>
@@ -1376,7 +1319,7 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center gap-3">
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold",
               liStatus === "signed-in"
                 ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                 : liStatus === "checking"
@@ -1418,16 +1361,16 @@ export default function SettingsPage() {
           <div className="mt-4 rounded-xl border border-[var(--line)] bg-black/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-[var(--paper)]">Session diagnostic</p>
-              <span className="font-mono text-[9px] uppercase tracking-[0.12em] text-dim">
+              <span className="font-mono text-[11px] text-dim">
                 {liDetails.method?.replace("_", " ") || "local agent"}
                 {liDetails.checkedAt ? " · " + new Date(liDetails.checkedAt).toLocaleTimeString() : ""}
               </span>
             </div>
-            <p className="mt-2 text-[11px] leading-relaxed text-[var(--paper)]/85">
+            <p className="mt-2 text-xs leading-relaxed text-[var(--paper)]/85">
               {liDetails.reason || (liDetails.authenticated ? "LinkedIn authenticated the local session." : "No authenticated session was detected.")}
             </p>
             {liDetails.recovery && !liDetails.authenticated && (
-              <p className="mt-2 border-l-2 border-[var(--amber)]/50 pl-3 text-[11px] leading-relaxed text-dim">
+              <p className="mt-2 border-l-2 border-[var(--amber)]/50 pl-3 text-xs leading-relaxed text-dim">
                 Next step: {liDetails.recovery}
               </p>
             )}
@@ -1438,11 +1381,11 @@ export default function SettingsPage() {
           <div className="mt-4 rounded-xl border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/5 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold text-[var(--paper)] flex items-center gap-1.5">
-                <Cookie className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> LinkedIn Session Cookie (<code className="font-mono text-[11px] text-[var(--chartreuse)]">li_at</code>)
+                <Cookie className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> LinkedIn Session Cookie (<code className="font-mono text-xs text-[var(--chartreuse)]">li_at</code>)
               </p>
-              <span className="text-[10px] text-dim">Manual local session</span>
+              <span className="text-[11px] text-dim">Manual local session</span>
             </div>
-            <p className="text-[11px] text-dim leading-relaxed">
+            <p className="text-xs text-dim leading-relaxed">
               Open linkedin.com in your browser, press F12 → Application → Cookies → copy the value of <code className="font-mono text-[var(--paper)]">li_at</code> and paste it below:
             </p>
             <div className="flex flex-col gap-2 sm:flex-row">
@@ -1460,7 +1403,7 @@ export default function SettingsPage() {
           </div>
         )}
 
-        <p className="mt-4 text-[10px] leading-relaxed text-dim">
+        <p className="mt-4 text-[11px] leading-relaxed text-dim">
           Account connection belongs here. Profile facts and imported career evidence belong in Profile &amp; Evidence Vault.
         </p>
       </section>
@@ -1474,7 +1417,7 @@ export default function SettingsPage() {
           helper="Cloudinary hosts live browser screenshots so the console and deck can stream them. Concurrency is how many boards crawl in parallel — higher is faster but heavier on rate limits. Values saved here override .env."
           helperLabel="Cloudinary streaming and parallel crawler"
           right={
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sky)]/40 bg-[var(--sky)]/10 px-2.5 py-0.5 text-[10px] font-bold text-[var(--sky)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sky)]/40 bg-[var(--sky)]/10 px-2.5 py-0.5 text-[11px] font-bold text-[var(--sky)]">
               <Camera className="h-3 w-3" /> Live Visual Feeds
             </span>
           }
@@ -1482,15 +1425,15 @@ export default function SettingsPage() {
         <p className="mb-2 mt-1 text-xs leading-relaxed text-dim">
           Configure Cloudinary to stream live browser screenshots to the web console and job deck during scraping and form automation. Set the maximum crawler worker concurrency for controlled parallel discovery.
         </p>
-        <p className="mb-4 text-[11px] leading-relaxed text-dim">
-          Or set <code className="font-mono text-[10px] text-[var(--chartreuse)]">CLOUDINARY_CLOUD_NAME</code> /{" "}
-          <code className="font-mono text-[10px] text-[var(--chartreuse)]">CLOUDINARY_API_KEY</code> /{" "}
-          <code className="font-mono text-[10px] text-[var(--chartreuse)]">CLOUDINARY_API_SECRET</code> in .env — values saved here take precedence over .env.
+        <p className="mb-4 text-xs leading-relaxed text-dim">
+          Or set <code className="font-mono text-[11px] text-[var(--chartreuse)]">CLOUDINARY_CLOUD_NAME</code> /{" "}
+          <code className="font-mono text-[11px] text-[var(--chartreuse)]">CLOUDINARY_API_KEY</code> /{" "}
+          <code className="font-mono text-[11px] text-[var(--chartreuse)]">CLOUDINARY_API_SECRET</code> in .env — values saved here take precedence over .env.
         </p>
 
         <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+            <label className="mb-1.5 block text-[11px] font-semibold text-dim">
               Cloud Name
               <SettingHelper label="Cloud Name" text="Your Cloudinary cloud name (e.g. dktc34wxa). Find it on the Cloudinary dashboard after signing up." />
             </label>
@@ -1502,7 +1445,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+            <label className="mb-1.5 block text-[11px] font-semibold text-dim">
               API Key
               <SettingHelper label="API Key" text="Cloudinary API key. Masked values (••••) mean unchanged — the sidecar keeps its stored secret." />
             </label>
@@ -1514,7 +1457,7 @@ export default function SettingsPage() {
             />
           </div>
           <div>
-            <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+            <label className="mb-1.5 block text-[11px] font-semibold text-dim">
               API Secret
               <SettingHelper label="API Secret" text="Cloudinary API secret. Stored locally and synced to the sidecar on Test & Sync." />
             </label>
@@ -1535,7 +1478,7 @@ export default function SettingsPage() {
               <p className="text-xs font-semibold text-[var(--paper)]">Crawler Concurrency Pool</p>
               <SettingHelper label="Crawler Concurrency Pool" text="Parallel workers scraping job boards at once. Start at 1–2; raise it when crawls feel slow and boards tolerate it." />
             </div>
-            <p className="text-[11px] text-dim">
+            <p className="text-xs text-dim">
               Number of parallel workers scraping job boards simultaneously. Higher values crawl faster.
             </p>
           </div>
@@ -1599,15 +1542,15 @@ export default function SettingsPage() {
               <p className="text-xs font-semibold text-[var(--paper)] flex items-center gap-1.5">
                 <Key className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Google Cloud OAuth Credentials
               </p>
-              <span className="text-[10px] font-mono text-[var(--chartreuse)]">
+              <span className="text-[11px] font-mono text-[var(--chartreuse)]">
                 {googleClientStatus.configured ? `Configured via ${googleClientStatus.source}` : "Not configured yet"}
               </span>
             </div>
-            <p className="text-[11px] text-dim leading-relaxed">
+            <p className="text-xs text-dim leading-relaxed">
               Create an OAuth 2.0 Client ID in your Google Cloud Console (Type: Web Application) and add the Authorized Redirect URI below:
             </p>
             <div className="flex items-center gap-2 rounded-lg border border-[var(--line)] bg-black/40 px-3 py-1.5 text-xs font-mono text-[var(--paper)]">
-              <span className="text-dim text-[10px] uppercase">Redirect URI:</span>
+              <span className="text-dim text-[11px]">Redirect URI:</span>
               <span className="flex-1 truncate">{googleClientStatus.redirectUri || "http://localhost:3000/api/auth/gmail/callback"}</span>
               <button
                 type="button"
@@ -1616,7 +1559,7 @@ export default function SettingsPage() {
                   setCopiedRedirect(true);
                   setTimeout(() => setCopiedRedirect(false), 2000);
                 }}
-                className="text-[11px] font-sans text-[var(--chartreuse)] hover:underline flex items-center gap-1"
+                className="text-xs font-sans text-[var(--chartreuse)] hover:underline flex items-center gap-1"
               >
                 {copiedRedirect ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                 {copiedRedirect ? "Copied" : "Copy"}
@@ -1624,7 +1567,7 @@ export default function SettingsPage() {
             </div>
             <div className="grid gap-2 sm:grid-cols-2 pt-1">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+                <label className="mb-1 block text-[11px] font-semibold text-dim">
                   Google Client ID
                 </label>
                 <input
@@ -1635,7 +1578,7 @@ export default function SettingsPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+                <label className="mb-1 block text-[11px] font-semibold text-dim">
                   Google Client Secret
                 </label>
                 <input
@@ -1661,7 +1604,7 @@ export default function SettingsPage() {
             return (
               <span
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold",
                   emailConfigured
                     ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                     : "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]"
@@ -1674,7 +1617,7 @@ export default function SettingsPage() {
           })()}
           <span
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold",
               gmailStatus.connected
                 ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                 : "border-[var(--line)] bg-white/[0.03] text-dim"
@@ -1709,13 +1652,13 @@ export default function SettingsPage() {
               <PlugZap className="h-3.5 w-3.5" /> Connect with Google OAuth
             </Button>
           )}
-          {mailResult === "ok" && <span className="text-[11px] font-bold text-[var(--chartreuse)]">✓ Connection verified</span>}
-          {mailResult === "failed" && <span className="text-[11px] font-bold text-[var(--coral)]">✕ Connection failed</span>}
+          {mailResult === "ok" && <span className="text-xs font-bold text-[var(--chartreuse)]">✓ Connection verified</span>}
+          {mailResult === "failed" && <span className="text-xs font-bold text-[var(--coral)]">✕ Connection failed</span>}
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="rounded-xl border border-[var(--line)]/50 bg-white/[0.02] p-4">
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+            <p className="mb-3 text-[11px] font-semibold text-dim">
               IMAP — receive · app password (fallback)
               <SettingHelper label="IMAP fallback" text="Manual receive path used only when Gmail OAuth isn't connected. Needs a Google app password, not your login password." />
             </p>
@@ -1756,7 +1699,7 @@ export default function SettingsPage() {
           </div>
 
           <div className="rounded-xl border border-[var(--line)]/50 bg-white/[0.02] p-4">
-            <p className="mb-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
+            <p className="mb-3 text-[11px] font-semibold text-dim">
               SMTP — send · app password (fallback)
               <SettingHelper label="SMTP fallback" text="Manual send path used only when Gmail OAuth isn't connected. Test & save verifies both IMAP and SMTP respond." />
             </p>
@@ -1847,7 +1790,7 @@ export default function SettingsPage() {
             <PlugZap className="h-3.5 w-3.5" /> Test & save connection
           </Button>
           {mailSettings.smtpHost && (
-            <span className="text-[10px] text-dim">
+            <span className="text-[11px] text-dim">
               Last saved: {mailSettings.smtpUser || "—"} · Password stored locally in the HUNTFLOW database.
             </span>
           )}
@@ -1985,20 +1928,20 @@ export default function SettingsPage() {
               <button
                 type="button"
                 onClick={() => setCsvImportResult(null)}
-                className="text-[11px] text-dim transition-colors hover:text-[var(--paper)]"
+                className="text-xs text-dim transition-colors hover:text-[var(--paper)]"
               >
                 Dismiss
               </button>
             </div>
 
             {csvImportResult.ignoredColumns.length > 0 && (
-              <p className="mt-2 text-[11px] text-dim">
+              <p className="mt-2 text-xs text-dim">
                 Ignored columns: {csvImportResult.ignoredColumns.join(", ")}
               </p>
             )}
 
             {csvImportResult.skipped.length > 0 && (
-              <ul className="mt-2 max-h-40 space-y-1 overflow-auto border-t border-[var(--line)]/50 pt-2 text-[11px] text-[var(--amber)]">
+              <ul className="mt-2 max-h-40 space-y-1 overflow-auto border-t border-[var(--line)]/50 pt-2 text-xs text-[var(--amber)]">
                 {csvImportResult.skipped.map((item, idx) => (
                   <li key={`${item.row}-${idx}`}>
                     Row {item.row}: {item.reason}
@@ -2119,7 +2062,7 @@ const iconBtn =
   "rounded-md border border-[var(--line)]/60 p-1 text-dim transition-colors hover:border-[var(--line)] hover:text-[var(--paper)] disabled:opacity-30 disabled:hover:border-[var(--line)]/60 disabled:hover:text-dim";
 
 const miniField =
-  "rounded-lg border border-[var(--line)] bg-[var(--ink-card)] px-2.5 py-1.5 text-[11px] text-[var(--paper)] outline-none placeholder:text-dim/60 focus:border-[var(--chartreuse)]/50";
+  "rounded-lg border border-[var(--line)] bg-[var(--ink-card)] px-2.5 py-1.5 text-xs text-[var(--paper)] outline-none placeholder:text-dim/60 focus:border-[var(--chartreuse)]/50";
 
 function StatusCard({
   icon: Icon,
@@ -2140,7 +2083,7 @@ function StatusCard({
       onClick={onOpen}
       className="group min-w-0 rounded-xl border border-[var(--line)] bg-[var(--ink-card)]/70 px-3 py-2.5 text-left transition-colors hover:border-[var(--chartreuse)]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60"
     >
-      <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-dim">
+      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-dim">
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" /> {label}
       </span>
       <span className="mt-1 flex items-center gap-1.5">
@@ -2151,7 +2094,7 @@ function StatusCard({
             tone === "ok" ? "bg-[var(--chartreuse)]" : tone === "warn" ? "bg-[var(--amber)]" : tone === "bad" ? "bg-[var(--coral)]" : "bg-dim"
           )}
         />
-        <span className="truncate text-[11px] font-semibold text-[var(--paper)]">{value}</span>
+        <span className="truncate text-xs font-semibold text-[var(--paper)]">{value}</span>
       </span>
     </button>
   );
@@ -2207,7 +2150,7 @@ function Segmented<T extends string>({
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
             className={cn(
-              "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60",
+              "inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60",
               selected
                 ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                 : "border-[var(--line)] bg-white/[0.02] text-dim hover:text-[var(--paper)]"
@@ -2219,36 +2162,6 @@ function Segmented<T extends string>({
         );
       })}
     </div>
-  );
-}
-
-function TabGuide({ data }: { data: TabGuideData }) {
-  return (
-    <details className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 px-5 py-3">
-      <summary className="flex cursor-pointer items-center gap-2 font-display text-xs font-semibold text-[var(--paper)]">
-        <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> About: {data.heading}
-      </summary>
-      {data.cta && (
-        <Link
-          href={data.cta.href}
-          className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--chartreuse)] transition-colors hover:text-[var(--paper)] hover:underline"
-        >
-          {data.cta.label} <ArrowRight className="h-3 w-3" />
-        </Link>
-      )}
-      <dl className="mt-3 grid gap-x-6 gap-y-2 text-[11px] leading-relaxed md:grid-cols-3">
-        {data.points.map((point) => (
-          <div key={point.label}>
-            <dt className="font-semibold uppercase tracking-[0.1em] text-dim">{point.label}</dt>
-            <dd className="mt-1 text-[var(--paper)]/85">{point.body}</dd>
-          </div>
-        ))}
-        <div>
-          <dt className="font-semibold uppercase tracking-[0.1em] text-dim">What to do next</dt>
-          <dd className="mt-1 text-[var(--paper)]/85">{data.next}</dd>
-        </div>
-      </dl>
-    </details>
   );
 }
 
@@ -2289,16 +2202,16 @@ function ProviderRow({
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--line)] font-mono text-[10px] text-dim">
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--line)] font-mono text-[11px] text-dim">
           {index + 1}
         </span>
         <p className="text-xs font-bold text-[var(--paper)]">{p.label}</p>
-        <span className="rounded-full bg-white/[0.04] px-2 py-0.5 text-[9px] uppercase tracking-wider text-dim">
+        <span className="rounded-full bg-white/[0.04] px-2 py-0.5 text-[11px] text-dim">
           {p.kind ?? "openai"}
         </span>
         <span
           className={cn(
-            "rounded-full border px-2 py-0.5 text-[9px] font-bold",
+            "rounded-full border px-2 py-0.5 text-[11px] font-bold",
             p.enabled
               ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
               : "border-[var(--line)] text-dim"
@@ -2368,12 +2281,12 @@ function ProviderRow({
               <button
                 onClick={onTest}
                 disabled={status?.testing}
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2.5 py-1.5 text-[10px] font-bold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2.5 py-1.5 text-[11px] font-bold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
               >
                 {status?.testing ? <RefreshCw className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
                 Test
               </button>
-              <div className="min-w-0 flex-1 truncate text-[10px] text-dim">
+              <div className="min-w-0 flex-1 truncate text-[11px] text-dim">
                 {status?.testing ? (
                   "probing…"
                 ) : status?.ok ? (
@@ -2388,7 +2301,7 @@ function ProviderRow({
               </div>
             </div>
           </div>
-          <p className="text-[10px] text-dim">
+          <p className="text-[11px] text-dim">
             Uses the CLI&apos;s own login. In Docker, log in once inside the container (see docs/DEPLOYMENT.md).
           </p>
         </div>
@@ -2417,12 +2330,12 @@ function ProviderRow({
             type="button"
             onClick={onImportModels}
             disabled={importingModels}
-            className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--sky)] transition-colors hover:text-[var(--paper)] disabled:opacity-50"
+            className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--sky)] transition-colors hover:text-[var(--paper)] disabled:opacity-50"
           >
             {importingModels ? <RefreshCw className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
             {importingModels ? "Importing models…" : models?.length ? `${models.length} imported · refresh` : "Import provider models"}
           </button>
-          {modelImportError && <p className="mt-1 truncate text-[10px] text-[var(--coral)]">{modelImportError}</p>}
+          {modelImportError && <p className="mt-1 truncate text-[11px] text-[var(--coral)]">{modelImportError}</p>}
         </div>
         <input
           className={miniField}
@@ -2443,12 +2356,12 @@ function ProviderRow({
           <button
             onClick={onTest}
             disabled={status?.testing}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2.5 py-1.5 text-[10px] font-bold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2.5 py-1.5 text-[11px] font-bold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20 disabled:opacity-50"
           >
             {status?.testing ? <RefreshCw className="h-3 w-3 animate-spin" /> : <PlugZap className="h-3 w-3" />}
             Test
           </button>
-          <div className="min-w-0 flex-1 truncate text-[10px] text-dim">
+          <div className="min-w-0 flex-1 truncate text-[11px] text-dim">
             {status?.testing ? (
               "pinging…"
             ) : status?.ok ? (

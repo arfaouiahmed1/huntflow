@@ -110,7 +110,7 @@ export default function Calendar({
       {/* Weekday header */}
       <div className="mb-1 grid grid-cols-7 gap-1">
         {DAYS.map((d) => (
-          <span key={d} className="grid h-6 place-items-center text-[9px] font-semibold uppercase tracking-wide text-dim">
+          <span key={d} className="grid h-6 place-items-center text-[11px] font-semibold tracking-wide text-dim">
             {d}
           </span>
         ))}
@@ -129,7 +129,7 @@ export default function Calendar({
               type="button"
               onClick={() => pick(d)}
               className={cn(
-                "grid h-7 w-7 place-items-center rounded-lg text-[11px] font-medium transition-colors",
+                "grid h-7 w-7 place-items-center rounded-lg text-xs font-medium transition-colors",
                 isSelected
                   ? "bg-[var(--chartreuse)] text-ink"
                   : isToday

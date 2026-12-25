@@ -54,7 +54,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
           </span>
           <div>
             <p className="text-sm font-bold text-[var(--paper)]">Run view — {job.title}</p>
-            <p role="status" aria-live="polite" className="text-[11px] text-dim">
+            <p role="status" aria-live="polite" className="text-xs text-dim">
               {controller.running
                 ? `${doneCount}/${AGENT_STEPS.length} steps done · live`
                 : controller.terminalStatus

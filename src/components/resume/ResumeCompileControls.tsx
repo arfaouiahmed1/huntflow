@@ -67,7 +67,7 @@ export default function ResumeCompileControls({
           <Pin className="h-3.5 w-3.5" /> Pin baseline
         </Button>
         {changedSections.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--chartreuse)]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--chartreuse)]">
             <FileText className="h-3 w-3" /> changed: {changedSections.join(", ")}
           </span>
         )}
@@ -75,7 +75,7 @@ export default function ResumeCompileControls({
       {noTex && (
         <div
           data-testid="tex-unavailable"
-          className="flex items-center gap-2 rounded-xl border border-amber-300/40 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 shadow-sm"
+          className="flex items-center gap-2 rounded-xl border border-amber-300/40 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 shadow-sm"
         >
           <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600" /> TeX unavailable — HTML fallback is shown. Install a local
           TeX distribution to enable PDF compilation.

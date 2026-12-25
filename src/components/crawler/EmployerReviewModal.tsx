@@ -66,7 +66,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
           {/* Header */}
           <div className="flex items-start justify-between border-b border-[var(--line)] pb-4">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-dim uppercase tracking-wider">
+              <div className="flex items-center gap-2 text-xs font-semibold text-dim">
                 <FileText className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Evidence-backed employer lens
               </div>
               <h2 className="text-xl font-bold text-[var(--paper)] mt-1">
@@ -87,20 +87,20 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
           <div className="my-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className={`flex flex-col items-center justify-center rounded-xl border p-4 text-center ${scoreColor}`}>
               <span className="text-4xl font-extrabold tracking-tight">{review.acceptanceProbability}%</span>
-              <span className="text-xs font-medium uppercase tracking-wider mt-1 opacity-90">
+              <span className="text-xs font-medium mt-1 opacity-90">
                 Estimated callback fit
               </span>
-              <span className="mt-2 rounded-full bg-[var(--ink-soft)] px-2.5 py-0.5 text-[11px] font-semibold">
+              <span className="mt-2 rounded-full bg-[var(--ink-soft)] px-2.5 py-0.5 text-xs font-semibold">
                 Verdict: {review.verdict.replace("_", " ").toUpperCase()}
               </span>
             </div>
 
             <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--sky)]/30 bg-[var(--sky)]/10 p-4 text-center text-[var(--sky)]">
               <span className="text-4xl font-extrabold tracking-tight">{review.atsPassScore}%</span>
-              <span className="text-xs font-medium uppercase tracking-wider mt-1 opacity-90">
+              <span className="text-xs font-medium mt-1 opacity-90">
                 ATS Screen Pass Score
               </span>
-              <span className="mt-2 text-[11px] opacity-85">Keyword &amp; Format Match</span>
+              <span className="mt-2 text-xs opacity-85">Keyword &amp; Format Match</span>
             </div>
           </div>
 
@@ -108,10 +108,10 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
           <div className="space-y-4 max-h-[50vh] overflow-y-auto pr-1">
             <div className="rounded-xl border border-[var(--sky)]/20 bg-[var(--sky)]/[0.04] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[var(--sky)]">
+                <h4 className="flex items-center gap-2 text-xs font-bold tracking-wide text-[var(--sky)]">
                   <Building2 className="h-4 w-4" /> Verified company context
                 </h4>
-                <span className="rounded-full border border-[var(--line)] px-2 py-0.5 font-mono text-[9px] uppercase text-dim">
+                <span className="rounded-full border border-[var(--line)] px-2 py-0.5 font-mono text-[11px] text-dim">
                   {research ? `${research.sources.length} sources · ${research.news.length} news` : "No sources captured"}
                 </span>
               </div>
@@ -129,9 +129,9 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
                     .filter((fact) => fact.label !== "Company overview")
                     .map((fact) => (
                       <div key={`${fact.label}:${fact.value}`} className="rounded-lg border border-white/5 bg-black/20 p-2.5">
-                        <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-dim">{fact.label}</p>
-                        <p className="mt-1 text-[11px] leading-relaxed text-[var(--paper)]">{fact.value}</p>
-                        <p className="mt-1 font-mono text-[8px] uppercase text-[var(--sky)]/80">
+                        <p className="text-[11px] font-bold text-dim">{fact.label}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--paper)]">{fact.value}</p>
+                        <p className="mt-1 font-mono text-[11px] text-[var(--sky)]/80">
                           {fact.confidence === "verified" ? "External source" : "Job-posting signal"} · {fact.sourceIds.join(", ")}
                         </p>
                       </div>
@@ -141,7 +141,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
 
               {research && research.news.length > 0 && (
                 <div className="mt-3 border-t border-white/5 pt-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-dim">
+                  <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-dim">
                     <Newspaper className="h-3.5 w-3.5" /> Recent coverage
                   </p>
                   <div className="space-y-1.5">
@@ -151,11 +151,11 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
                         href={item.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-start justify-between gap-3 rounded-lg border border-white/5 bg-black/20 p-2.5 text-[11px] text-[var(--paper)] transition-colors hover:border-[var(--sky)]/30"
+                        className="flex items-start justify-between gap-3 rounded-lg border border-white/5 bg-black/20 p-2.5 text-xs text-[var(--paper)] transition-colors hover:border-[var(--sky)]/30"
                       >
                         <span>
                           <span className="block leading-relaxed">{item.title}</span>
-                          <span className="mt-0.5 block text-[9px] text-dim">
+                          <span className="mt-0.5 block text-[11px] text-dim">
                             {item.publisher}{item.publishedAt ? ` · ${new Date(item.publishedAt).toLocaleDateString()}` : ""}
                           </span>
                         </span>
@@ -174,7 +174,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
                       href={source.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-black/20 px-2 py-1 font-mono text-[8px] text-dim hover:text-[var(--paper)]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-black/20 px-2 py-1 font-mono text-[11px] text-dim hover:text-[var(--paper)]"
                     >
                       [{source.id}] {source.publisher} <ExternalLink className="h-2.5 w-2.5" />
                     </a>
@@ -185,7 +185,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
 
             {/* Strengths */}
             <div>
-              <h4 className="flex items-center gap-2 text-xs font-bold text-emerald-400 uppercase tracking-wide mb-2">
+              <h4 className="flex items-center gap-2 text-xs font-bold text-emerald-400 tracking-wide mb-2">
                 <Award className="h-4 w-4" /> Recruiter Highlights & Strengths
               </h4>
               <ul className="space-y-1.5 text-sm text-[var(--paper)]/90">
@@ -200,7 +200,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
 
             {/* Risk Factors */}
             <div>
-              <h4 className="flex items-center gap-2 text-xs font-bold text-amber-400 uppercase tracking-wide mb-2">
+              <h4 className="flex items-center gap-2 text-xs font-bold text-amber-400 tracking-wide mb-2">
                 <ShieldAlert className="h-4 w-4" /> ATS Red Flags & Risk Factors
               </h4>
               <ul className="space-y-1.5 text-sm text-[var(--paper)]/90">
@@ -215,7 +215,7 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
 
             {/* Actionable Fixes */}
             <div>
-              <h4 className="flex items-center gap-2 text-xs font-bold text-[var(--violet)] uppercase tracking-wide mb-2">
+              <h4 className="flex items-center gap-2 text-xs font-bold text-[var(--violet)] tracking-wide mb-2">
                 <Sparkles className="h-4 w-4" /> Step-by-step document fixes
               </h4>
               <ul className="space-y-1.5 text-sm text-[var(--paper)]/90">

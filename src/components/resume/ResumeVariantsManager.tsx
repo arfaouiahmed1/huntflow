@@ -111,7 +111,7 @@ export default function ResumeVariantsManager({
             Track performance &amp; callback win-rates across different career archetypes.
           </p>
         </div>
-        <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-3 py-1 font-mono text-[11px] font-bold text-[var(--chartreuse)]">
+        <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-3 py-1 font-mono text-xs font-bold text-[var(--chartreuse)]">
           {variants.length} Master Archetypes
         </span>
       </div>
@@ -154,12 +154,12 @@ export default function ResumeVariantsManager({
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <span className="font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--chartreuse)]">
+                    <span className="font-mono text-[11px] font-bold text-[var(--chartreuse)]">
                       {v.archetype}
                     </span>
                     <h5 className="text-sm font-bold text-[var(--paper)] mt-0.5">{v.name}</h5>
                   </div>
-                  <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[10px] font-mono text-dim">
+                  <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[11px] font-mono text-dim">
                     {v.templateId}
                   </span>
                 </div>

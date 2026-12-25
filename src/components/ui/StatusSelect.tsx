@@ -86,7 +86,7 @@ export default function StatusSelect({
           "inline-flex cursor-pointer items-center gap-1.5 rounded-full border font-medium transition-[filter,transform] hover:brightness-115 active:scale-95",
           c.bg,
           c.text,
-          size === "md" ? "px-2.5 py-1 text-xs" : "px-2 py-0.5 text-[11px]"
+          size === "md" ? "px-2.5 py-1 text-xs" : "px-2 py-0.5 text-xs"
         )}
       >
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.dot }} />

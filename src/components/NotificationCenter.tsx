@@ -110,7 +110,7 @@ export default function NotificationCenter() {
     <div ref={dropdownRef} className="relative">
       <button ref={triggerRef} type="button" onClick={() => setOpen((p) => !p)} className={cn("relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-dim transition-colors hover:bg-white/[0.05] hover:text-[var(--paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", open && "bg-white/[0.05] text-[var(--chartreuse)]")} aria-label="Notifications" aria-expanded={open} aria-haspopup="dialog">
         <Bell className="h-4 w-4" />
-        {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--chartreuse)] font-mono text-[9px] font-bold text-[var(--ink)] shadow-sm">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+        {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--chartreuse)] font-mono text-[11px] font-bold text-[var(--ink)] shadow-sm">{unreadCount > 9 ? "9+" : unreadCount}</span>}
       </button>
       <AnimatePresence>
         {open && (
@@ -118,13 +118,13 @@ export default function NotificationCenter() {
             <div aria-hidden="true" onClick={() => setOpen(false)} className="fixed inset-0 z-40" />
             <motion.div ref={panelRef} role="dialog" aria-modal="true" aria-label="Notifications" tabIndex={-1} initial={{ opacity: 0, y: 8, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.96 }} transition={{ duration: 0.15 }} className={cn("fixed z-50 overflow-y-auto rounded-2xl border border-[var(--line)] bg-[var(--ink-card)] shadow-2xl backdrop-blur-xl focus:outline-none", "left-[max(0.5rem,env(safe-area-inset-left))] right-[max(0.5rem,env(safe-area-inset-right))] top-[calc(3.5rem+env(safe-area-inset-top))] w-auto", "max-h-[calc(100dvh-4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] max-h-[min(70vh,calc(100dvh-4rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))]", "lg:left-[max(260px,calc(260px+env(safe-area-inset-left)))] lg:right-auto lg:top-[calc(4rem+env(safe-area-inset-top))] lg:w-[min(24rem,calc(100vw-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right)))]", "lg:max-h-[min(70vh,calc(100dvh-5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))]")}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-white/[0.02] px-4 py-3">
-                <div className="flex items-center gap-2"><Bell className="h-4 w-4 text-[var(--chartreuse)]" /><span className="text-xs font-bold text-[var(--paper)]">Notifications</span>{unreadCount > 0 && <span className="rounded-full bg-[var(--chartreuse)]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--chartreuse)]">{unreadCount} new</span>}</div>
+                <div className="flex items-center gap-2"><Bell className="h-4 w-4 text-[var(--chartreuse)]" /><span className="text-xs font-bold text-[var(--paper)]">Notifications</span>{unreadCount > 0 && <span className="rounded-full bg-[var(--chartreuse)]/20 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--chartreuse)]">{unreadCount} new</span>}</div>
                 <div className="flex items-center gap-2">
-                  {unreadCount > 0 && <button type="button" onClick={markAllRead} className="flex cursor-pointer items-center gap-1 text-[10px] font-medium text-dim hover:text-[var(--chartreuse)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)] rounded"><Check className="h-3 w-3" /> Mark all read</button>}
+                  {unreadCount > 0 && <button type="button" onClick={markAllRead} className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-dim hover:text-[var(--chartreuse)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)] rounded"><Check className="h-3 w-3" /> Mark all read</button>}
                   {notifications.length > 0 && <ConfirmAction label={<Trash2 className="h-3.5 w-3.5" />} confirmLabel="Clear" prompt="Clear all?" triggerAriaLabel="Clear all notifications" triggerClassName="p-1" onConfirm={clearAll} />}
                 </div>
               </div>
-              <div className="flex border-b border-[var(--line)] px-3 py-1.5 text-[11px]">
+              <div className="flex border-b border-[var(--line)] px-3 py-1.5 text-xs">
                 <button type="button" onClick={() => setFilter("all")} className={cn("cursor-pointer rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", filter === "all" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>All ({notifications.length})</button>
                 <button type="button" onClick={() => setFilter("unread")} className={cn("cursor-pointer rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", filter === "unread" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>Unread ({unreadCount})</button>
               </div>
@@ -136,9 +136,9 @@ export default function NotificationCenter() {
                     <div key={item.id} onClick={() => !item.read && markRead(item.id)} className={cn("group relative flex items-start gap-3 p-3.5 transition-colors hover:bg-white/[0.03]", !item.read && "bg-[var(--chartreuse)]/[0.02]")}>
                       <div className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border", conf.bg)}><Icon className={cn("h-3.5 w-3.5", conf.color)} /></div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1"><p className={cn("truncate text-xs font-semibold", item.read ? "text-[var(--paper)]/80" : "text-[var(--paper)]")}>{item.title}</p><span className="shrink-0 font-mono text-[10px] text-dim">{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
-                        <p className="mt-0.5 text-[11px] leading-relaxed text-dim break-words">{item.message}</p>
-                        {item.link && <a href={item.link} className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--sky)] hover:underline rounded">View details <ExternalLink className="h-2.5 w-2.5" /></a>}
+                        <div className="flex items-center justify-between gap-1"><p className={cn("truncate text-xs font-semibold", item.read ? "text-[var(--paper)]/80" : "text-[var(--paper)]")}>{item.title}</p><span className="shrink-0 font-mono text-[11px] text-dim">{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-dim break-words">{item.message}</p>
+                        {item.link && <a href={item.link} className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--sky)] hover:underline rounded">View details <ExternalLink className="h-2.5 w-2.5" /></a>}
                       </div>
                       <button type="button" onClick={(e) => { e.stopPropagation(); deleteOne(item.id); }} className="cursor-pointer opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 p-1 text-dim hover:text-[var(--coral)] rounded" aria-label="Delete notification"><Trash2 className="h-3 w-3" /></button>
                     </div>

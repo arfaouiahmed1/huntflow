@@ -23,7 +23,7 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
     setTimeout(() => setCopied(false), 1400);
   };
   return (
-    <button onClick={onCopy} className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold text-dim hover:bg-white/[0.06] hover:text-[var(--paper)] cursor-pointer">
+    <button onClick={onCopy} className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-2.5 py-1 text-xs font-semibold text-dim hover:bg-white/[0.06] hover:text-[var(--paper)] cursor-pointer">
       {copied ? <Check className="h-3 w-3 text-[var(--chartreuse)]" /> : <Copy className="h-3 w-3" />} {copied ? "Copied" : "Copy"}
     </button>
   );
@@ -33,7 +33,7 @@ function OutputCard({ icon: Icon, label, accent, children, copyText, copyLabel }
   return (
     <div className={cn("rounded-[1.5rem] border p-7 min-h-[148px] flex flex-col", accent)}>
       <div className="flex items-start justify-between gap-3">
-        <p className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-dim">
+        <p className="flex items-center gap-2 text-[11px] font-bold text-dim">
           <Icon className="h-3.5 w-3.5" /> {label}
         </p>
         {copyText && <CopyButton text={copyText} label={copyLabel} />}
@@ -76,7 +76,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
         <h3 className="font-display text-sm font-semibold text-[var(--paper)]">Agent intelligence — spacious outputs</h3>
         <div className="flex gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.02] p-1">
           {(["cards", "table", "json"] as ViewMode[]).map((m) => (
-            <button key={m} onClick={() => setMode(m)} className={cn("rounded-full px-3 py-1 text-[11px] font-semibold capitalize", mode === m ? "bg-[var(--paper)] text-[var(--ink)]" : "text-dim hover:text-[var(--paper)]")}>{m}</button>
+            <button key={m} onClick={() => setMode(m)} className={cn("rounded-full px-3 py-1 text-xs font-semibold capitalize", mode === m ? "bg-[var(--paper)] text-[var(--ink)]" : "text-dim hover:text-[var(--paper)]")}>{m}</button>
           ))}
         </div>
       </div>
@@ -114,7 +114,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
             <button
               type="button"
               onClick={() => setShowOutreachSequence(!showOutreachSequence)}
-              className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--sky)] hover:underline cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--sky)] hover:underline cursor-pointer"
             >
               <Send className="h-3 w-3" /> {showOutreachSequence ? "Hide 3-stage sequence" : "View 3-stage outreach sequence →"}
             </button>
@@ -125,7 +125,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
             <button
               type="button"
               onClick={() => setShowTieredInterview(!showTieredInterview)}
-              className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--violet)] hover:underline cursor-pointer"
+              className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--violet)] hover:underline cursor-pointer"
             >
               <MessageSquare className="h-3 w-3" /> {showTieredInterview ? "Hide multi-tier prep" : "View 3-tier STAR prep & probes →"}
             </button>
@@ -136,7 +136,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
               <div className="space-y-2 text-xs leading-relaxed">
                 <p className="font-semibold text-[var(--paper)]">{research.company ?? "Unknown"} · {research.status ?? "ok"}</p>
                 {(research.facts ?? []).slice(0, 4).map((f, i) => <p key={i} className="text-dim"><span className="font-semibold text-[var(--paper)]/80">{f.label}:</span> {f.value}</p>)}
-                {research.warnings?.length ? <p className="rounded-lg bg-[var(--amber)]/10 px-2 py-1 text-[11px] text-[var(--amber)]">{research.warnings[0]}</p> : null}
+                {research.warnings?.length ? <p className="rounded-lg bg-[var(--amber)]/10 px-2 py-1 text-xs text-[var(--amber)]">{research.warnings[0]}</p> : null}
               </div>
             ) : <p className="text-xs text-dim">No research yet.</p>}
           </OutputCard>
@@ -146,7 +146,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
       {mode === "table" && (
         <div className="overflow-hidden rounded-[1.25rem] border border-[var(--line)]">
           <table className="w-full text-left text-xs">
-            <thead className="bg-white/[0.03] text-[10px] uppercase tracking-[0.12em] text-dim"><tr><th className="px-4 py-3">Output</th><th className="px-4 py-3">Value</th><th className="px-4 py-3 w-20">Copy</th></tr></thead>
+            <thead className="bg-white/[0.03] text-[11px] text-dim"><tr><th className="px-4 py-3">Output</th><th className="px-4 py-3">Value</th><th className="px-4 py-3 w-20">Copy</th></tr></thead>
             <tbody className="divide-y divide-[var(--line)]">
               {[
                 ["ATS score", ats !== undefined ? `${ats}/100` : "—"],
@@ -165,7 +165,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
       )}
 
       {mode === "json" && (
-        <pre className="max-h-[480px] overflow-auto rounded-[1.25rem] border border-[var(--line)] bg-[var(--ink-soft)]/50 p-6 font-mono text-[11px] leading-relaxed text-paper/90">{JSON.stringify(out, null, 2)}</pre>
+        <pre className="max-h-[480px] overflow-auto rounded-[1.25rem] border border-[var(--line)] bg-[var(--ink-soft)]/50 p-6 font-mono text-xs leading-relaxed text-paper/90">{JSON.stringify(out, null, 2)}</pre>
       )}
       {showOutreachSequence && (
         <div className="pt-2">
@@ -189,7 +189,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
         </div>
       )}
 
-      <p className="flex items-center gap-1.5 text-[11px] text-dim"><Award className="h-3 w-3 text-[var(--chartreuse)]" /> Grounded in profile and vault inputs — verify all claims before sending.</p>
+      <p className="flex items-center gap-1.5 text-xs text-dim"><Award className="h-3 w-3 text-[var(--chartreuse)]" /> Grounded in profile and vault inputs — verify all claims before sending.</p>
     </div>
   );
 }

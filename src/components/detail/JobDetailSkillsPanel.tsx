@@ -12,7 +12,7 @@ interface JobDetailSkillsPanelProps {
 export default function JobDetailSkillsPanel({ skillsGap, className }: JobDetailSkillsPanelProps) {
   return (
     <section data-testid="skills-panel" className={cn("rounded-2xl border border-[var(--line)] bg-black/15 p-5", className)}>
-      <h3 className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-dim">
+      <h3 className="mb-3 flex items-center gap-2 text-[11px] font-bold text-dim">
         <Zap className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Skills gap
       </h3>
       {skillsGap ? (
@@ -20,7 +20,7 @@ export default function JobDetailSkillsPanel({ skillsGap, className }: JobDetail
           {skillsGap.matchingSkills?.length ? (
             <div className="mb-3 flex flex-wrap gap-1.5">
               {skillsGap.matchingSkills.slice(0, 8).map((s) => (
-                <span key={s} className="rounded-md border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-[11px] font-medium text-[var(--chartreuse)]">
+                <span key={s} className="rounded-md border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-xs font-medium text-[var(--chartreuse)]">
                   {s}
                 </span>
               ))}
@@ -29,16 +29,16 @@ export default function JobDetailSkillsPanel({ skillsGap, className }: JobDetail
           {skillsGap.missingSkills?.length ? (
             <div className="flex flex-wrap gap-1.5">
               {skillsGap.missingSkills.slice(0, 8).map((s) => (
-                <span key={s} className="rounded-md border border-[var(--coral)]/20 bg-[var(--coral)]/10 px-2 py-1 text-[11px] font-medium text-[var(--coral)]">
+                <span key={s} className="rounded-md border border-[var(--coral)]/20 bg-[var(--coral)]/10 px-2 py-1 text-xs font-medium text-[var(--coral)]">
                   missing: {s}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-[11px] text-dim">No missing skills flagged</p>
+            <p className="text-xs text-dim">No missing skills flagged</p>
           )}
           {typeof skillsGap.matchScore === "number" && (
-            <p className="mt-3 font-mono text-[10px] text-dim">
+            <p className="mt-3 font-mono text-[11px] text-dim">
               Match score <span className="font-bold" style={{ color: scoreColor(skillsGap.matchScore) }}>{skillsGap.matchScore}%</span>
               {skillsGap.fit ? ` · ${skillsGap.fit.replace(/_/g, " ")}` : ""}
             </p>

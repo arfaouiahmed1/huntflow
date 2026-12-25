@@ -126,7 +126,7 @@ export default function CompanyDiscoveryModal({
 
           {/* Quick company pills */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-dim">Quick Presets:</span>
+            <span className="text-[11px] font-semibold text-dim">Quick Presets:</span>
             {QUICK_COMPANIES.map((c) => (
               <button
                 key={c}
@@ -135,7 +135,7 @@ export default function CompanyDiscoveryModal({
                   setQuery(c);
                   setTimeout(handleSearch, 50);
                 }}
-                className="rounded-full border border-[var(--line)] bg-white/[0.02] px-2.5 py-0.5 text-[11px] text-dim hover:border-sky-500/40 hover:text-sky-300 transition-colors cursor-pointer"
+                className="rounded-full border border-[var(--line)] bg-white/[0.02] px-2.5 py-0.5 text-xs text-dim hover:border-sky-500/40 hover:text-sky-300 transition-colors cursor-pointer"
               >
                 {c}
               </button>
@@ -147,7 +147,7 @@ export default function CompanyDiscoveryModal({
             <div className="rounded-2xl border border-sky-500/30 bg-sky-500/[0.04] p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-sky-500/20 px-2.5 py-1 font-mono text-[10px] font-bold text-sky-400 uppercase">
+                  <span className="rounded-full bg-sky-500/20 px-2.5 py-1 font-mono text-[11px] font-bold text-sky-400">
                     {result.provider} ATS
                   </span>
                   <span className="font-bold text-sm text-[var(--paper)]">Board: {result.boardToken}</span>
@@ -159,11 +159,11 @@ export default function CompanyDiscoveryModal({
 
               {result.sampleJobs && result.sampleJobs.length > 0 && (
                 <div className="space-y-1.5 border-t border-sky-500/20 pt-3 text-xs">
-                  <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-dim">Sample Roles:</p>
+                  <p className="font-mono text-[11px] font-bold text-dim">Sample Roles:</p>
                   {result.sampleJobs.map((j, i) => (
                     <div key={i} className="flex items-center justify-between text-dim">
                       <span className="text-[var(--paper)] font-medium truncate">{j.title}</span>
-                      <span className="text-[10px] shrink-0 font-mono">{j.location || "Remote"}</span>
+                      <span className="text-[11px] shrink-0 font-mono">{j.location || "Remote"}</span>
                     </div>
                   ))}
                 </div>

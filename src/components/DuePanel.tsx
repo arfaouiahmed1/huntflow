@@ -41,16 +41,16 @@ export default function DuePanel({ className }: DuePanelProps) {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-bold text-[var(--paper)]">
               Due
-              <span className="rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--amber)]">
+              <span className="rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--amber)]">
                 {items.length}
               </span>
               {overdueCount > 0 && (
-                <span className="rounded-full border border-[var(--coral)]/35 bg-[var(--coral)]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--coral)]">
+                <span className="rounded-full border border-[var(--coral)]/35 bg-[var(--coral)]/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--coral)]">
                   {overdueCount} overdue
                 </span>
               )}
             </h2>
-            <p className="text-[11px] text-dim">
+            <p className="text-xs text-dim">
               Open reminders and active follow-ups due today or earlier, oldest first.
             </p>
           </div>
@@ -104,7 +104,7 @@ export default function DuePanel({ className }: DuePanelProps) {
                     )}
                     <span
                       className={cn(
-                        "shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold",
+                        "shrink-0 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold",
                         isOverdue
                           ? "border-[var(--coral)]/35 bg-[var(--coral)]/10 text-[var(--coral)]"
                           : "border-[var(--amber)]/35 bg-[var(--amber)]/10 text-[var(--amber)]"
@@ -112,12 +112,12 @@ export default function DuePanel({ className }: DuePanelProps) {
                     >
                       {item.label}
                     </span>
-                    <span className="shrink-0 rounded-full border border-[var(--line)] px-1.5 py-0.5 text-[10px] text-dim">
+                    <span className="shrink-0 rounded-full border border-[var(--line)] px-1.5 py-0.5 text-[11px] text-dim">
                       {item.source === "reminder" ? "Reminder" : item.source === "interview" ? "Interview" : "Follow-up"}
                     </span>
                   </div>
                   {item.subtitle && (
-                    <p className="mt-0.5 truncate text-[11px] text-dim">{item.subtitle}</p>
+                    <p className="mt-0.5 truncate text-xs text-dim">{item.subtitle}</p>
                   )}
                 </div>
               </div>

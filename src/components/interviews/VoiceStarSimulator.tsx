@@ -319,7 +319,7 @@ export default function VoiceStarSimulator({
     <div className={cn("space-y-6 rounded-[1.5rem] border border-[var(--line)] bg-[var(--ink-card)]/60 p-6", className)}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
         <div>
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--violet)]">
+          <span className="font-mono text-[11px] font-bold text-[var(--violet)]">
             {question.tier.toUpperCase()} INTERVIEW ROUND
           </span>
           <h4 className="text-sm font-bold text-[var(--paper)] mt-0.5">{question.topic}</h4>
@@ -383,7 +383,7 @@ export default function VoiceStarSimulator({
               ? `Recording practice answer... (${spokenSeconds}s)`
               : "Click the microphone to start real spoken answer practice."}
           </p>
-          <p className="text-[11px] text-dim mt-0.5">
+          <p className="text-xs text-dim mt-0.5">
             Uses real Web Speech recognition to capture your voice, evaluate pacing, filler words, and STAR structure.
           </p>
         </div>
@@ -391,7 +391,7 @@ export default function VoiceStarSimulator({
         {/* Live Streaming Transcript Window */}
         {(transcript || isRecording) && (
           <div className="w-full max-w-xl text-left rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/60 p-4 text-xs font-mono leading-relaxed space-y-1">
-            <p className="text-[10px] uppercase font-bold text-dim tracking-wider">Live Captured Transcript:</p>
+            <p className="text-[11px] font-bold text-dim">Live Captured Transcript:</p>
             <p className="text-[var(--paper)]/90">
               {transcript || <span className="italic text-dim">Listening... speak into your microphone...</span>}
             </p>

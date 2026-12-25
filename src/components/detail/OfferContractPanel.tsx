@@ -63,7 +63,7 @@ export default function OfferContractPanel({ company, title }: OfferContractPane
       </div>
 
       <label className="block">
-        <span className="mb-1.5 block text-[11px] font-semibold text-dim">Contract or offer text</span>
+        <span className="mb-1.5 block text-xs font-semibold text-dim">Contract or offer text</span>
         <textarea
           rows={5}
           value={contractText}
@@ -87,7 +87,7 @@ export default function OfferContractPanel({ company, title }: OfferContractPane
             <span className="text-xs font-semibold text-[var(--paper)]">{report.summary}</span>
             <span
               className={cn(
-                "rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase",
+                "rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold",
                 report.riskLevel === "low"
                   ? "border-[var(--chartreuse)]/35 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                   : report.riskLevel === "medium"
@@ -112,7 +112,7 @@ export default function OfferContractPanel({ company, title }: OfferContractPane
                     <span>{finding.title}</span>
                   </div>
                   {finding.extractedSnippet && (
-                    <blockquote className="border-l-2 border-[var(--amber)]/50 pl-2.5 font-mono text-[11px] text-dim">
+                    <blockquote className="border-l-2 border-[var(--amber)]/50 pl-2.5 font-mono text-xs text-dim">
                       “{finding.extractedSnippet}”
                     </blockquote>
                   )}

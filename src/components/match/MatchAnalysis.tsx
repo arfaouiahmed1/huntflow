@@ -88,7 +88,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
                 The score is measured from structured profile and job evidence. Generated text explains it; it does not determine hard constraints.
               </p>
               {analysis.fit && (
-                <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[var(--paper)]/75">
+                <p className="mt-2 font-mono text-[11px] text-[var(--paper)]/75">
                   Deterministic fit band: {analysis.fit.replace("_", " ")}
                 </p>
               )}
@@ -96,7 +96,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
           </div>
 
           <div className="rounded-2xl border border-[var(--amber)]/20 bg-[var(--amber)]/[0.035] p-4">
-            <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--amber)]">
+            <h4 className="mb-2 flex items-center gap-2 text-xs font-semibold text-[var(--amber)]">
               <AlertTriangle className="h-3.5 w-3.5" /> Hard constraints
             </h4>
             {analysis.dealbreakers?.length ? (
@@ -114,7 +114,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
 
           {/* Matching skills */}
           <div>
-            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold text-dim">
               <Check className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Evidence present
             </h4>
             <div className="flex flex-wrap gap-2">
@@ -134,7 +134,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
 
           {/* Missing skills */}
           <div>
-            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold text-dim">
               <Plus className="h-3.5 w-3.5 text-[var(--coral)]" /> Missing from current evidence
             </h4>
             <div className="flex flex-wrap gap-2">
@@ -155,7 +155,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
           {/* Key term frequency */}
           {keyTermFrequency.length > 0 && (
             <div>
-              <h4 className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+              <h4 className="mb-3 text-xs font-semibold text-dim">
                 Keyword Resonance
               </h4>
               <div className="space-y-2.5">
@@ -171,11 +171,11 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
                         transition={{ duration: 0.6, delay: 0.2 }}
                       />
                     </div>
-                    <span className="w-14 text-right font-mono text-[10px] text-dim">{k.count}x</span>
+                    <span className="w-14 text-right font-mono text-[11px] text-dim">{k.count}x</span>
                     {k.inResume ? (
-                      <span className="w-12 text-right text-[10px] font-semibold text-[var(--chartreuse)]">in res</span>
+                      <span className="w-12 text-right text-[11px] font-semibold text-[var(--chartreuse)]">in res</span>
                     ) : (
-                      <span className="w-12 text-right text-[10px] font-semibold text-[var(--coral)]">gap</span>
+                      <span className="w-12 text-right text-[11px] font-semibold text-[var(--coral)]">gap</span>
                     )}
                   </div>
                 ))}
@@ -185,7 +185,7 @@ export default function MatchAnalysis({ job }: { job: JobApplication }) {
 
           {/* Recommendations */}
           <div>
-            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-dim">
+            <h4 className="mb-3 flex items-center gap-2 text-xs font-semibold text-dim">
               <TrendingUp className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Recommended Moves
             </h4>
             <ul className="space-y-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
@@ -32,22 +32,23 @@ import { isPathEnabled } from "@/lib/features";
 import { useFeatures } from "@/lib/workspacePrefs";
 import NotificationCenter from "./NotificationCenter";
 
+// Ordered by group: the label is drawn wherever the group changes.
 const nav = [
-  { href: "/", label: "Command Deck", short: "Home", icon: LayoutDashboard },
-  { href: "/tracker", label: "Applications", short: "Tracker", icon: KanbanSquare },
-  { href: "/resume", label: "Resume & CV Studio", short: "Studio", icon: FileSignature },
-  { href: "/jobs", label: "Job Finder", short: "Jobs", icon: Radar },
-  { href: "/agent", label: "Auto-Apply Agent", short: "Agent", icon: Bot },
-  { href: "/automation", label: "Automation", short: "Auto", icon: Activity },
-  { href: "/assistant", label: "Assistant", short: "Assistant", icon: MessagesSquare },
-  { href: "/vault", label: "Profile & Evidence", short: "Vault", icon: Archive },
-  { href: "/network", label: "People", short: "People", icon: Users },
-  { href: "/interviews", label: "Interviews", short: "Interviews", icon: CalendarClock },
-  { href: "/settings", label: "Settings", short: "Settings", icon: Settings },
+  { group: "", href: "/", label: "Today", short: "Today", icon: LayoutDashboard },
+  { group: "Search", href: "/jobs", label: "Find jobs", short: "Jobs", icon: Radar },
+  { group: "Search", href: "/tracker", label: "Applications", short: "Tracker", icon: KanbanSquare },
+  { group: "Search", href: "/interviews", label: "Interviews", short: "Interviews", icon: CalendarClock },
+  { group: "Search", href: "/network", label: "People", short: "People", icon: Users },
+  { group: "Materials", href: "/resume", label: "Resume & CV", short: "Resume", icon: FileSignature },
+  { group: "Materials", href: "/vault", label: "Profile & evidence", short: "Profile", icon: Archive },
+  { group: "System", href: "/automation", label: "Automation", short: "Auto", icon: Activity },
+  { group: "System", href: "/agent", label: "Auto-apply", short: "Agent", icon: Bot },
+  { group: "System", href: "/assistant", label: "Assistant", short: "Assistant", icon: MessagesSquare },
+  { group: "System", href: "/settings", label: "Settings", short: "Settings", icon: Settings },
+  { group: "System", href: "/guide", label: "Help", short: "Help", icon: BookOpen },
 ];
 
 const MOBILE_PRIMARY_HREFS = new Set(["/", "/jobs", "/tracker", "/resume"]);
-const settingsSubNav = [{ href: "/guide", label: "Help", icon: BookOpen }];
 
 function useIsDesktop(): boolean {
   const [isDesktop, setIsDesktop] = useState(true);
@@ -107,12 +108,12 @@ function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
         <span
           className={cn(
             "h-1.5 w-1.5 rounded-full",
-            state === "online" && "animate-pulse-dot bg-chartreuse",
+            state === "online" && "bg-chartreuse",
             state === "offline" && "bg-coral",
             state === "checking" && "bg-dim"
           )}
         />
-        <p className={cn("text-[11px] font-semibold uppercase tracking-[0.18em] text-dim", collapsed && "sr-only")}>
+        <p className={cn("text-xs font-semibold text-dim", collapsed && "sr-only")}>
           {state === "online" ? "Agent Online" : state === "offline" ? "Agent Offline" : "Checking Agent…"}
         </p>
       </div>
@@ -162,7 +163,7 @@ export default function Sidebar() {
       {/* Desktop sidebar */}
       <aside
         className={cn(
-          "fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-line bg-ink-soft/80 backdrop-blur-xl transition-[width] duration-200 lg:flex",
+          "fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-line bg-ink-soft transition-[width] duration-200 lg:flex",
           sidebarCollapsed ? "w-[76px]" : "w-[236px]",
         )}
       >
@@ -171,20 +172,16 @@ export default function Sidebar() {
             "flex",
             sidebarCollapsed
               ? "flex-col items-center gap-3 px-3 pb-5 pt-5"
-              : "items-center justify-between px-5 pb-8 pt-7",
+              : "items-center justify-between px-5 pb-3 pt-5",
           )}
         >
           <div className="flex items-center gap-3">
             <div className="relative grid h-10 w-10 place-items-center rounded-xl border border-[var(--chartreuse)]/40 bg-chartreuse/10">
               <Crosshair className="h-5 w-5 text-chartreuse" />
-              <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse-dot rounded-full bg-chartreuse" />
             </div>
             <div className={sidebarCollapsed ? "sr-only" : undefined}>
               <p className="font-display text-sm font-semibold tracking-wide">
                 HUNT<span className="laser-text">FLOW</span>
-              </p>
-              <p className="text-[10px] uppercase tracking-[0.22em] text-dim">
-                Job Search OS
               </p>
             </div>
           </div>
@@ -202,32 +199,32 @@ export default function Sidebar() {
           </div>
         </div>
 
-        <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-1.5 px-3 overflow-y-auto">
-          {visibleNav.map(({ href, label, icon: Icon }) => {
+        <nav aria-label="Primary navigation" className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3">
+          {visibleNav.map(({ group, href, label, icon: Icon }, index) => {
             const active = pathname === href;
             const badge = href === "/tracker" && dueCount > 0 ? dueCount : 0;
             const linkLabel = badge > 0 ? `${label} (${badge} due)` : label;
+            const startsGroup = group !== "" && group !== visibleNav[index - 1]?.group;
             return (
-              <Link key={href} href={href} aria-label={linkLabel} title={linkLabel}>
-                <motion.div
-                  whileHover={sidebarCollapsed ? undefined : { x: 3 }}
-                  transition={{ type: "spring", stiffness: 400, damping: 26 }}
+              <Fragment key={href}>
+                {startsGroup &&
+                  (sidebarCollapsed ? (
+                    <div className="mx-3 my-2 border-t border-line" />
+                  ) : (
+                    <p className="px-3 pb-1 pt-4 text-xs text-dim">{group}</p>
+                  ))}
+                <Link
+                  href={href}
+                  aria-label={linkLabel}
+                  title={linkLabel}
+                  aria-current={active ? "page" : undefined}
                   className={cn(
-                    "group relative flex items-center rounded-xl py-2.5 text-sm font-medium transition-colors",
-                    sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3.5",
-                    active
-                      ? "bg-chartreuse/10 text-chartreuse"
-                      : "text-dim hover:bg-white/[0.04] hover:text-paper"
+                    "relative flex items-center rounded-lg py-2 text-sm font-medium transition-colors",
+                    sidebarCollapsed ? "justify-center px-0" : "gap-3 px-3",
+                    active ? "bg-chartreuse/10 text-chartreuse" : "text-dim hover:bg-white/[0.04] hover:text-paper",
                   )}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="sidebar-active"
-                      className="absolute inset-0 rounded-xl bg-chartreuse/10"
-                      transition={{ type: "spring", stiffness: 350, damping: 30 }}
-                    />
-                  )}
-                  <Icon className={cn("h-4 w-4 shrink-0 transition-colors", active ? "text-chartreuse" : "text-dim group-hover:text-paper")} />
+                  <Icon className="h-4 w-4 shrink-0" />
                   <span className={sidebarCollapsed ? "sr-only" : "truncate"}>{label}</span>
                   {badge > 0 && (
                     <span
@@ -235,45 +232,17 @@ export default function Sidebar() {
                       className={cn(
                         "font-mono font-bold leading-none",
                         sidebarCollapsed
-                          ? "absolute right-1.5 top-1 rounded-full bg-[var(--amber)] px-1 py-0.5 text-[9px] text-ink"
-                          : "relative ml-auto rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-1.5 py-0.5 text-[10px] text-[var(--amber)]"
+                          ? "absolute right-1.5 top-1 rounded-full bg-[var(--amber)] px-1 py-0.5 text-[11px] text-ink"
+                          : "ml-auto rounded-full bg-[var(--amber)]/15 px-1.5 py-0.5 text-[11px] text-[var(--amber)]",
                       )}
                     >
                       {sidebarCollapsed ? (badge > 9 ? "9+" : badge) : badge > 99 ? "99+" : badge}
                     </span>
                   )}
-                </motion.div>
-              </Link>
+                </Link>
+              </Fragment>
             );
           })}
-          <div
-            className={cn(sidebarCollapsed ? "mt-1 flex flex-col gap-1.5" : "relative ml-5 border-l border-line/70 pl-2")}
-            aria-label="Settings help"
-          >
-            {!sidebarCollapsed && (
-              <span className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">
-                Learn
-              </span>
-            )}
-            {settingsSubNav.map(({ href, label, icon: Icon }) => {
-              const active = pathname === href;
-              return (
-                <Link key={href} href={href} aria-label={label} title={sidebarCollapsed ? `Settings — ${label}` : label}>
-                  <span
-                    className={cn(
-                      "group relative flex items-center rounded-lg py-2 text-xs font-medium transition-colors",
-                      sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
-                      active ? "bg-chartreuse/10 text-chartreuse" : "text-dim hover:bg-white/[0.04] hover:text-paper"
-                    )}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <Icon className={cn("h-3.5 w-3.5 shrink-0", active ? "text-chartreuse" : "text-dim group-hover:text-paper")} aria-hidden="true" />
-                    <span className={sidebarCollapsed ? "sr-only" : "truncate"}>{label}</span>
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
         </nav>
 
         <div className="mt-auto border-t border-line/60">
@@ -282,7 +251,7 @@ export default function Sidebar() {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-40 border-b border-line bg-[var(--ink-soft)]/90 backdrop-blur-xl lg:hidden">
+      <header className="sticky top-0 z-40 border-b border-line bg-[var(--ink-soft)] lg:hidden">
         <div className="flex items-center justify-between px-4 py-3">
           <Link href="/" className="flex items-center gap-2.5">
             <div className="relative grid h-8 w-8 place-items-center rounded-lg border border-[var(--chartreuse)]/40 bg-chartreuse/10">
@@ -322,14 +291,14 @@ export default function Sidebar() {
               aria-label={badge > 0 ? `${label} (${badge} due)` : label}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+                "relative flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors",
                 active ? "text-[var(--chartreuse)]" : "text-dim hover:text-[var(--paper)]"
               )}
             >
               <span className="relative">
                 <Icon className="h-4 w-4" />
                 {badge > 0 && (
-                  <span className="absolute -right-2 -top-1.5 rounded-full bg-[var(--amber)] px-1 font-mono text-[9px] font-bold leading-tight text-ink">
+                  <span className="absolute -right-2 -top-1.5 rounded-full bg-[var(--amber)] px-1 font-mono text-[11px] font-bold leading-tight text-ink">
                     {badge > 9 ? "9+" : badge}
                   </span>
                 )}
@@ -343,7 +312,7 @@ export default function Sidebar() {
           onClick={() => setMoreOpen(true)}
           aria-expanded={moreOpen}
           className={cn(
-            "flex min-h-[52px] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors",
+            "flex min-h-[52px] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors",
             moreOpen ? "text-[var(--chartreuse)]" : "text-dim hover:text-[var(--paper)]"
           )}
         >
@@ -376,7 +345,7 @@ export default function Sidebar() {
               className="absolute inset-x-0 bottom-0 max-h-[75vh] overflow-y-auto rounded-t-3xl border-t border-line bg-[var(--ink-card)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
             >
               <div className="mb-3 flex items-center justify-between px-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-dim">All Pages</span>
+                <span className="text-xs font-bold text-dim">All Pages</span>
                 <button
                   type="button"
                   aria-label="Close navigation menu"
@@ -387,7 +356,7 @@ export default function Sidebar() {
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-2">
-                {[...visibleNav, ...settingsSubNav].map(({ href, label, icon: Icon }) => {
+                {visibleNav.map(({ href, label, icon: Icon }) => {
                   const active = pathname === href;
                   return (
                     <Link

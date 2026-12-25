@@ -48,7 +48,7 @@ export default function JobDetailAgentRun({ job }: { job: JobApplication }) {
         />
         <label className="ml-auto flex items-center gap-3">
           <Globe className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-          <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-dim">Region norms</span>
+          <span className="text-[11px] font-semibold text-dim">Region norms</span>
           <Select
             value={region}
             onChange={(v) => setRegion(v as RegionCode)}

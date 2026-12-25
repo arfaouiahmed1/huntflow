@@ -773,7 +773,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           </div>
 
           {atsReport && (
-            <div className="flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-bold tracking-tight text-[var(--chartreuse)] shadow-sm">
+            <div className="flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-xs font-bold tracking-tight text-[var(--chartreuse)] shadow-sm">
               <span className="h-1.5 w-1.5 rounded-full bg-[var(--chartreuse)] animate-pulse" aria-hidden />
               <Award className="h-3 w-3" /> ATS {atsReport.score}/100
             </div>
@@ -806,7 +806,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="font-mono text-[11px] font-semibold tabular-nums text-[var(--paper)] min-w-[36px] text-center">
+            <span className="font-mono text-xs font-semibold tabular-nums text-[var(--paper)] min-w-[36px] text-center">
               {zoom}%
             </span>
             <button
@@ -862,7 +862,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
               </div>
               <div>
                 <p className="font-display text-xs font-bold text-[var(--paper)]">AI Resume Copilot</p>
-                <p className="text-[10px] text-dim flex items-center gap-1">
+                <p className="text-[11px] text-dim flex items-center gap-1">
                   <Archive className="h-2.5 w-2.5 text-[var(--chartreuse)]" /> Vault RAG connected
                 </p>
               </div>
@@ -882,7 +882,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                 <Code2 className="h-3.5 w-3.5" />
               </button>
               {copilotBusy && (
-                <span className="flex items-center gap-1.5 text-[10px] text-[var(--chartreuse)] font-mono animate-pulse">
+                <span className="flex items-center gap-1.5 text-[11px] text-[var(--chartreuse)] font-mono animate-pulse">
                   <Sparkles className="h-3 w-3" /> Optimizing…
                 </span>
               )}
@@ -891,7 +891,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
 
           {/* Real-time Prompt Inspector Panel */}
           {promptInspectorOpen && (
-            <div className="border-b border-[var(--line)] bg-black/60 p-3 text-[11px] font-mono text-dim space-y-1.5 max-h-48 overflow-y-auto">
+            <div className="border-b border-[var(--line)] bg-black/60 p-3 text-xs font-mono text-dim space-y-1.5 max-h-48 overflow-y-auto">
               <div className="flex items-center justify-between text-[var(--chartreuse)]">
                 <span className="font-bold flex items-center gap-1"><Cpu className="h-3 w-3" /> Prompt Inspector</span>
                 <span>temp: 0.2 | top_p: 0.95</span>
@@ -909,7 +909,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                 key={idx}
                 disabled={copilotBusy}
                 onClick={() => handleSendMessage(qp.prompt)}
-                className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-3 py-1 text-[10px] font-semibold tracking-tight text-[var(--paper)] transition-all hover:border-[var(--chartreuse)]/40 hover:bg-[var(--chartreuse)]/10 hover:text-[var(--chartreuse)] active:scale-[0.98] disabled:opacity-50 cursor-pointer shadow-sm"
+                className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-3 py-1 text-[11px] font-semibold tracking-tight text-[var(--paper)] transition-all hover:border-[var(--chartreuse)]/40 hover:bg-[var(--chartreuse)]/10 hover:text-[var(--chartreuse)] active:scale-[0.98] disabled:opacity-50 cursor-pointer shadow-sm"
               >
                 {qp.label}
               </button>
@@ -936,12 +936,12 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                     <div className="whitespace-pre-wrap">{msg.text}</div>
 
                     {msg.actionSummary && (
-                      <div className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/10 px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--chartreuse)]">
+                      <div className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--chartreuse)]">
                         <Check className="h-3 w-3" /> {msg.actionSummary}
                       </div>
                     )}
                   </div>
-                  <span className="text-[10px] font-medium tracking-tight text-dim/70 px-1">{msg.timestamp}</span>
+                  <span className="text-[11px] font-medium tracking-tight text-dim/70 px-1">{msg.timestamp}</span>
                 </div>
               );
             })}
@@ -995,7 +995,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           }}
         >
           {compileLatencyMs !== null && (
-            <div className="absolute top-3 left-4 flex items-center gap-2 rounded-full border border-line bg-black/60 px-3 py-1 text-[10px] font-mono text-dim backdrop-blur">
+            <div className="absolute top-3 left-4 flex items-center gap-2 rounded-full border border-line bg-black/60 px-3 py-1 text-[11px] font-mono text-dim backdrop-blur">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
               <span>{engine.toUpperCase()} compiled in {compileLatencyMs}ms</span>
             </div>
@@ -1060,7 +1060,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           className="flex h-[420px] min-h-0 min-w-0 w-full flex-col border-l border-[var(--line)] bg-[var(--ink-card)]/95 backdrop-blur-xl p-4 overflow-y-auto space-y-6 shrink-0 shadow-[-12px_0_32px_rgba(0,0,0,0.2)] lg:h-full lg:w-[var(--pane-width)] lg:min-w-[240px]"
         >
           <div className="flex items-center justify-between border-b border-[var(--line)] pb-3.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--paper)] flex items-center gap-2">
+            <h3 className="text-xs font-bold text-[var(--paper)] flex items-center gap-2">
               <span className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--chartreuse)]/12 ring-1 ring-[var(--chartreuse)]/20">
                 <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
               </span>
@@ -1072,7 +1072,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           {atsReport && (
             <div className="rounded-xl border border-[var(--line)] bg-black/30 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-[var(--paper)] flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[var(--paper)] flex items-center gap-1.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> ATS Parser Score
                 </span>
                 <span className="text-xs font-mono font-extrabold text-[var(--chartreuse)]">
@@ -1085,7 +1085,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                   style={{ width: `${atsReport.score}%` }}
                 />
               </div>
-              <div className="text-[10px] text-dim space-y-1 pt-1">
+              <div className="text-[11px] text-dim space-y-1 pt-1">
                 {atsReport.checks
                   .filter((check) => check.weight > 0)
                   .map((check) => (
@@ -1111,7 +1111,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
 
           {/* Section Reordering & Layout Structure */}
           <div className="space-y-2">
-            <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-dim flex items-center gap-1.5">
+            <label className="text-[11px] font-semibold text-dim flex items-center gap-1.5">
               <Layers className="h-3 w-3 text-[var(--chartreuse)]" /> Section Hierarchy & Order
             </label>
             <div className="space-y-1.5">
@@ -1146,7 +1146,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
 
           {/* Target Job Tailoring */}
           <div className="space-y-2">
-            <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-dim">
+            <label className="text-[11px] font-semibold text-dim">
               Tailor for Target Job
             </label>
             <Select
@@ -1175,10 +1175,10 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           {/* Template Switcher */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <label className="text-[10px] font-semibold uppercase tracking-[0.14em] text-dim">
+              <label className="text-[11px] font-semibold text-dim">
                 {docKind === "cv" ? "CV Formats" : "ATS Resume Formats"} ({filteredTemplates.length})
               </label>
-              <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[10px] font-mono font-semibold tracking-tight text-[var(--chartreuse)] uppercase">
+              <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-mono font-semibold tracking-tight text-[var(--chartreuse)]">
                 {docKind} Mode
               </span>
             </div>
@@ -1200,13 +1200,13 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                       <span className="text-xs font-bold tracking-tight text-[var(--paper)] group-hover:text-[var(--chartreuse)] transition-colors">
                         {tmpl.name}
                       </span>
-                      <span className="shrink-0 text-[9px] font-mono font-semibold tracking-wide text-dim bg-white/[0.04] px-2 py-0.5 rounded-full border border-[var(--line)]">
+                      <span className="shrink-0 text-[11px] font-mono font-semibold tracking-wide text-dim bg-white/[0.04] px-2 py-0.5 rounded-full border border-[var(--line)]">
                         {tmpl.recommendedFor[0] || tmpl.fontFamily}
                       </span>
                     </div>
 
-                    <p className="text-[10px] text-dim leading-relaxed">{tmpl.description}</p>
-                    <p className="text-[9px] font-mono text-dim/80">{tmpl.fontFamily}</p>
+                    <p className="text-[11px] text-dim leading-relaxed">{tmpl.description}</p>
+                    <p className="text-[11px] font-mono text-dim/80">{tmpl.fontFamily}</p>
                   </div>
                 );
               })}

@@ -376,10 +376,10 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sky)]/25 bg-[var(--sky)]/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--sky)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--sky)]/25 bg-[var(--sky)]/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--sky)]">
                       <Briefcase className="h-3 w-3" /> {jobCount} {jobCount === 1 ? "job" : "jobs"}
                     </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/25 bg-[var(--amber)]/10 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--amber)]">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/25 bg-[var(--amber)]/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--amber)]">
                       <Users className="h-3 w-3" /> {contactCount} {contactCount === 1 ? "contact" : "contacts"}
                     </span>
                   </div>
@@ -400,7 +400,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   )}
 
                   {company.notes && (
-                    <p className="mt-2 line-clamp-2 text-[11px] leading-relaxed text-dim">{company.notes}</p>
+                    <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-dim">{company.notes}</p>
                   )}
                 </motion.div>
               );
@@ -428,7 +428,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
             {/* Linked Jobs */}
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h3 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-dim">
+                <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-dim">
                   <Briefcase className="h-3.5 w-3.5 text-[var(--sky)]" /> Jobs ({selectedJobs.length})
                 </h3>
               </div>
@@ -447,7 +447,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                           {job.title}
                         </Link>
                         {job.location && (
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-dim">
+                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-dim">
                             <MapPin className="h-3 w-3 shrink-0" /> {job.location}
                           </p>
                         )}
@@ -465,7 +465,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
 
             {/* Linked Contacts */}
             <section className="space-y-2.5">
-              <h3 className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-dim">
+              <h3 className="flex items-center gap-1.5 text-[11px] font-bold text-dim">
                 <Users className="h-3.5 w-3.5 text-[var(--amber)]" /> Contacts ({selectedContacts.length})
               </h3>
               {selectedContacts.length > 0 ? (
@@ -480,7 +480,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                           {c.name}
                           {c.role && <span className="font-normal text-dim"> · {c.role}</span>}
                         </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-dim">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-dim">
                           {c.email && (
                             <a
                               href={`mailto:${c.email}`}
@@ -501,7 +501,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                           )}
                         </div>
                       </div>
-                      <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-dim">
+                      <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 font-mono text-[11px] text-dim">
                         {c.relationship.replace(/_/g, " ")}
                       </span>
                     </li>
@@ -516,10 +516,10 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
 
             {/* Edit details */}
             <section className="space-y-3 border-t border-[var(--line)] pt-5">
-              <h3 className="text-[10px] font-bold uppercase tracking-[0.16em] text-dim">Company details</h3>
+              <h3 className="text-[11px] font-bold text-dim">Company details</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">
                     Name
                   </span>
                   <input
@@ -529,7 +529,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">
                     Website
                   </span>
                   <input
@@ -540,7 +540,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">
                     Location
                   </span>
                   <input
@@ -551,7 +551,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   />
                 </label>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">
                     Notes
                   </span>
                   <textarea
@@ -577,7 +577,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   <GitMerge className="h-4 w-4 text-[var(--amber)]" />
                   <h3 className="text-xs font-semibold text-[var(--paper)]">Merge duplicate company</h3>
                 </div>
-                <p className="text-[11px] leading-relaxed text-dim">
+                <p className="text-xs leading-relaxed text-dim">
                   Move all jobs and contacts from <span className="font-semibold text-[var(--paper)]">{selected.name}</span>{" "}
                   into another company and delete this duplicate record.
                 </p>
@@ -606,7 +606,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
                   </Button>
                 </div>
                 {chosenMergeTarget && (
-                  <p className="text-[11px] text-[var(--amber)]">
+                  <p className="text-xs text-[var(--amber)]">
                     Will move {selectedJobs.length} {selectedJobs.length === 1 ? "job" : "jobs"} and{" "}
                     {selectedContacts.length} {selectedContacts.length === 1 ? "contact" : "contacts"} into{" "}
                     <span className="font-semibold">{chosenMergeTarget.name}</span> and remove{" "}
@@ -649,7 +649,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="New company">
         <div className="space-y-3">
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Name *</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Name *</span>
             <input
               value={newForm.name}
               onChange={(e) => setNewForm({ ...newForm, name: e.target.value })}
@@ -658,7 +658,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Website</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Website</span>
             <input
               value={newForm.website}
               onChange={(e) => setNewForm({ ...newForm, website: e.target.value })}
@@ -667,7 +667,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Location</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Location</span>
             <input
               value={newForm.location}
               onChange={(e) => setNewForm({ ...newForm, location: e.target.value })}
@@ -676,7 +676,7 @@ export default function CompaniesPanel({ initialCompanyId }: { initialCompanyId?
             />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Notes</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Notes</span>
             <textarea
               rows={3}
               value={newForm.notes}

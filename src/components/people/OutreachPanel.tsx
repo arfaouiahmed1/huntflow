@@ -175,7 +175,7 @@ export default function OutreachPanel() {
         </div>
         <div className="flex items-center gap-2">
           {!connected && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/40 bg-[var(--amber)]/10 px-3 py-1.5 text-[11px] font-bold text-[var(--amber)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--amber)]/40 bg-[var(--amber)]/10 px-3 py-1.5 text-xs font-bold text-[var(--amber)]">
               <Unplug className="h-3.5 w-3.5" /> Email not connected
             </span>
           )}
@@ -195,13 +195,13 @@ export default function OutreachPanel() {
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Composer */}
         <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
-          <p className="mb-4 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+          <p className="mb-4 flex items-center gap-2 text-[11px] font-semibold text-dim">
             <Sparkles className="h-4 w-4 text-[var(--chartreuse)]" /> Composer
           </p>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">To (contact)</span>
+              <span className="mb-1 block text-[11px] font-semibold text-dim">To (contact)</span>
               <Select
                 value={contactId || undefined}
                 onChange={(v) => setContactId(v)}
@@ -214,7 +214,7 @@ export default function OutreachPanel() {
               />
             </label>
             <label className="block">
-              <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Linked job</span>
+              <span className="mb-1 block text-[11px] font-semibold text-dim">Linked job</span>
               <Select
                 value={jobId || undefined}
                 onChange={(v) => setJobId(v)}
@@ -229,7 +229,7 @@ export default function OutreachPanel() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Template:</span>
+            <span className="text-[11px] font-semibold text-dim">Template:</span>
             <div className="flex flex-wrap gap-1.5">
               {TEMPLATES.map((t) => (
                 <button
@@ -239,7 +239,7 @@ export default function OutreachPanel() {
                     applyTemplate(t.name);
                   }}
                   className={cn(
-                    "rounded-full border px-2.5 py-1 text-[10px] font-semibold transition-colors",
+                    "rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors",
                     template === t.name
                       ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                       : "border-[var(--line)] text-dim hover:border-[var(--line)]/60 hover:text-[var(--paper)]"
@@ -252,7 +252,7 @@ export default function OutreachPanel() {
           </div>
 
           <label className="mt-3 block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Subject</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Subject</span>
             <input
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
@@ -262,7 +262,7 @@ export default function OutreachPanel() {
           </label>
 
           <label className="mt-3 block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Message</span>
+            <span className="mb-1 block text-[11px] font-semibold text-dim">Message</span>
             <textarea
               value={body}
               onChange={(e) => setBody(e.target.value)}
@@ -273,7 +273,7 @@ export default function OutreachPanel() {
           </label>
 
           <div className="mt-4 flex items-center justify-between">
-            <p className="font-mono text-[10px] text-dim">
+            <p className="font-mono text-[11px] text-dim">
               {contact?.email ? `→ ${contact.email}` : connected ? "Select a contact" : "Send disabled until email is connected"}
             </p>
             <Button onClick={send} loading={sending} disabled={!connected}>
@@ -284,7 +284,7 @@ export default function OutreachPanel() {
 
         {/* History */}
         <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70">
-          <p className="flex items-center gap-2 border-b border-[var(--line)] bg-white/[0.02] px-5 py-3.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+          <p className="flex items-center gap-2 border-b border-[var(--line)] bg-white/[0.02] px-5 py-3.5 text-[11px] font-semibold text-dim">
             <Inbox className="h-4 w-4 text-[var(--sky)]" /> Message log — {history.length}
           </p>
           <div className="max-h-[560px] divide-y divide-[var(--line)]/50 overflow-y-auto">
@@ -304,7 +304,7 @@ export default function OutreachPanel() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-[var(--paper)]">{e.subject}</p>
-                      <p className="flex items-center gap-2 truncate text-[11px] text-dim">
+                      <p className="flex items-center gap-2 truncate text-xs text-dim">
                         {e.contactId && (
                           <span className="flex items-center gap-1">
                             <User className="h-3 w-3" /> {contactLabel(e.contactId)}
@@ -319,11 +319,11 @@ export default function OutreachPanel() {
                       </p>
                     </div>
                   </div>
-                  <p className="mt-2 line-clamp-2 rounded-lg bg-white/[0.02] px-3 py-2 text-[11px] leading-relaxed text-dim">
+                  <p className="mt-2 line-clamp-2 rounded-lg bg-white/[0.02] px-3 py-2 text-xs leading-relaxed text-dim">
                     {e.body}
                   </p>
                   {e.status === "replied" && (
-                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--chartreuse)]">
+                    <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--chartreuse)]">
                       <ArrowDownLeft className="h-2.5 w-2.5" /> Reply received
                     </span>
                   )}

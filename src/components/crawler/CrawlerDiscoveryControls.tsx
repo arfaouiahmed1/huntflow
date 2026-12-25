@@ -107,7 +107,7 @@ export default function CrawlerDiscoveryControls({
 
         {/* Limit selector */}
         <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-white/[0.02]">
-          <span className="text-[11px] text-[var(--paper-dim)] font-mono">Limit:</span>
+          <span className="text-xs text-[var(--paper-dim)] font-mono">Limit:</span>
           <select
             value={crawlLimit}
             onChange={(e) => onCrawlLimitChange(Number(e.target.value))}

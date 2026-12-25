@@ -38,7 +38,7 @@ function PreviewShell({ title, children }: { title: string; children: React.Reac
         <span className="h-2.5 w-2.5 rounded-full bg-coral/70" />
         <span className="h-2.5 w-2.5 rounded-full bg-amber/70" />
         <span className="h-2.5 w-2.5 rounded-full bg-chartreuse/70" />
-        <span className="ml-2 truncate font-mono text-[11px] text-dim">{title}</span>
+        <span className="ml-2 truncate font-mono text-xs text-dim">{title}</span>
       </div>
       <div className="p-4 sm:p-5">{children}</div>
     </div>
@@ -63,7 +63,7 @@ const ALL_STEPS: Step[] = [
           <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
             <div className="h-full w-[86%] rounded-full bg-chartreuse" />
           </div>
-          <p className="mt-1 font-mono text-[11px] text-chartreuse">Fit 86</p>
+          <p className="mt-1 font-mono text-xs text-chartreuse">Fit 86</p>
         </div>
         <div className="flex gap-2">
           <span className="flex-1 rounded-lg border border-line px-3 py-2 text-center text-xs font-semibold text-dim">Skip</span>
@@ -118,10 +118,10 @@ const ALL_STEPS: Step[] = [
           ["Interview", ["Umbrella"]],
         ].map(([col, cards]) => (
           <div key={col as string} className="rounded-xl border border-line bg-white/[0.02] p-2">
-            <p className="px-1 pb-2 text-[10px] font-bold uppercase tracking-widest text-dim">{col}</p>
+            <p className="px-1 pb-2 text-[11px] font-bold text-dim">{col}</p>
             <div className="space-y-1.5">
               {(cards as string[]).map((c) => (
-                <div key={c} className="rounded-lg border border-line/70 bg-ink px-2 py-1.5 text-[11px] font-semibold text-paper">
+                <div key={c} className="rounded-lg border border-line/70 bg-ink px-2 py-1.5 text-xs font-semibold text-paper">
                   {c}
                 </div>
               ))}
@@ -146,7 +146,7 @@ const ALL_STEPS: Step[] = [
           <span className="font-bold text-paper">Summary —</span> Frontend engineer with 6y shipping
           design systems; <span className="bg-chartreuse/20 px-1 text-chartreuse">tailored: added LLM eval bullet</span>.
         </div>
-        <div className="flex items-center gap-2 text-[11px]">
+        <div className="flex items-center gap-2 text-xs">
           <span className="rounded-full bg-chartreuse/15 px-2 py-0.5 font-bold text-chartreuse">ATS 92</span>
           <span className="text-dim">Keywords matched · LaTeX compiled</span>
         </div>
@@ -166,9 +166,9 @@ const ALL_STEPS: Step[] = [
       <div className="space-y-2">
         <div className="rounded-xl border border-chartreuse/30 bg-chartreuse/[0.05] p-3">
           <p className="text-xs font-bold text-paper">“Cut onboarding time 30% with eval harness”</p>
-          <p className="mt-1 text-[11px] text-dim">Cited by: match analysis · pitch · interview prep</p>
+          <p className="mt-1 text-xs text-dim">Cited by: match analysis · pitch · interview prep</p>
         </div>
-        <p className="text-[11px] text-dim">No citation → the agent says it lacks evidence.</p>
+        <p className="text-xs text-dim">No citation → the agent says it lacks evidence.</p>
       </div>
     ),
   },
@@ -185,7 +185,7 @@ const ALL_STEPS: Step[] = [
       <div className="space-y-2">
         <div className="rounded-xl border border-amber/40 bg-amber/[0.06] p-3">
           <p className="text-xs font-bold text-paper">Ready for review: application to Acme</p>
-          <p className="mt-1 text-[11px] text-dim">Prefilled answers + tailored resume attached. Awaiting your approval.</p>
+          <p className="mt-1 text-xs text-dim">Prefilled answers + tailored resume attached. Awaiting your approval.</p>
         </div>
         <div className="flex gap-2">
           <span className="flex-1 rounded-lg border border-line px-3 py-2 text-center text-xs font-semibold text-dim">Edit</span>
@@ -209,7 +209,7 @@ export default function GuidePanel() {
   return (
     <div className="space-y-6 overflow-x-clip px-1">
       <header className="space-y-2">
-        <p className="inline-flex items-center gap-1.5 rounded-full border border-chartreuse/30 bg-chartreuse/10 px-2.5 py-1 text-[11px] font-bold text-chartreuse">
+        <p className="inline-flex items-center gap-1.5 rounded-full border border-chartreuse/30 bg-chartreuse/10 px-2.5 py-1 text-xs font-bold text-chartreuse">
           <Play className="h-3 w-3" /> Interactive demo
         </p>
         <h2 className="font-display text-xl font-bold text-paper sm:text-2xl">Guide &amp; Demo</h2>
@@ -240,7 +240,7 @@ export default function GuidePanel() {
             >
               <SIcon className={cn("h-4 w-4", active ? "text-chartreuse" : "text-dim")} aria-hidden="true" />
               <span className="mt-1.5 block text-xs font-bold text-paper">
-                <span className="mr-1 font-mono text-[10px] text-dim">{i + 1}</span>
+                <span className="mr-1 font-mono text-[11px] text-dim">{i + 1}</span>
                 {s.title}
               </span>
             </button>
@@ -255,7 +255,7 @@ export default function GuidePanel() {
               <Icon className="h-6 w-6" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="font-mono text-[11px] uppercase tracking-widest text-dim">Step {step + 1} of {STEPS.length}</p>
+              <p className="font-mono text-xs text-dim">Step {step + 1} of {STEPS.length}</p>
               <h2 className="font-display text-lg font-bold text-paper">{current.title}</h2>
               <p className="mt-1 text-sm leading-relaxed text-dim">{current.what}</p>
             </div>
@@ -263,7 +263,7 @@ export default function GuidePanel() {
           <ol className="mt-4 space-y-1.5">
             {current.how.map((h, i) => (
               <li key={h} className="flex items-start gap-2 text-xs text-dim">
-                <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-chartreuse/15 font-mono text-[10px] font-bold text-chartreuse">{i + 1}</span>
+                <span className="mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full bg-chartreuse/15 font-mono text-[11px] font-bold text-chartreuse">{i + 1}</span>
                 {h}
               </li>
             ))}
@@ -298,7 +298,7 @@ export default function GuidePanel() {
 
         <PreviewShell title={current.previewTitle}>
           <div key={current.id}>{current.preview}</div>
-          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-dim">
+          <p className="mt-3 flex items-center gap-1.5 text-xs text-dim">
             <MousePointer2 className="h-3 w-3" /> Simulated preview — try it live via Launch in App.
           </p>
         </PreviewShell>

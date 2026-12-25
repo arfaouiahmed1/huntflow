@@ -32,15 +32,15 @@ export default function AgentRawLogPanel({ logs, running }: AgentRawLogPanelProp
           onClick={() => setOpen((value) => !value)}
           className="flex w-full cursor-pointer items-center justify-between bg-white/[0.02] px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
         >
-          <span className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-dim">
+          <span className="flex items-center gap-2 font-mono text-[11px] font-bold text-dim">
             <Terminal className="h-3.5 w-3.5" /> Raw activity log
             {running && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-[var(--chartreuse)]">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-bold normal-case tracking-normal text-[var(--chartreuse)]">
                 <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--chartreuse)]" /> live tail
               </span>
             )}
             {!running && logs.length > 0 && (
-              <span className="font-mono text-[9px] normal-case tracking-normal text-dim">{logs.length} events</span>
+              <span className="font-mono text-[11px] normal-case tracking-normal text-dim">{logs.length} events</span>
             )}
           </span>
           <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", open && "rotate-180")} />
@@ -48,14 +48,14 @@ export default function AgentRawLogPanel({ logs, running }: AgentRawLogPanelProp
         {open && (
           <div
             ref={logBoxRef}
-            className="max-h-64 space-y-0.5 overflow-y-auto bg-ink-console px-4 py-3 font-mono text-[11px] leading-relaxed"
+            className="max-h-64 space-y-0.5 overflow-y-auto bg-ink-console px-4 py-3 font-mono text-xs leading-relaxed"
           >
             {logs.length === 0 ? (
-              <p className="py-6 text-center text-[11px] text-dim/70">Console is quiet. Events stream here during a run.</p>
+              <p className="py-6 text-center text-xs text-dim/70">Console is quiet. Events stream here during a run.</p>
             ) : (
               logs.map((log, index) => (
                 <div key={`${log.timestamp}-${index}`} className="flex items-baseline gap-2.5">
-                  <span className="shrink-0 text-[10px] tabular-nums text-dim/60">{log.timestamp}</span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-dim/60">{log.timestamp}</span>
                   <Sparkles
                     className={cn(
                       "mt-0.5 h-3 w-3 shrink-0",
@@ -82,7 +82,7 @@ export default function AgentRawLogPanel({ logs, running }: AgentRawLogPanelProp
           <AgentLiveConsole title="Sidecar live activity" />
         </div>
       ) : (
-        <p className="flex items-center gap-1.5 px-1 text-[10px] text-dim">
+        <p className="flex items-center gap-1.5 px-1 text-[11px] text-dim">
           <Radio className="h-3 w-3" /> Browser snapshots &amp; run history live inside the raw activity log above.
         </p>
       )}

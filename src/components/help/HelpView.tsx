@@ -28,7 +28,6 @@ export default function HelpView({ initialTab }: { initialTab?: string | string[
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
       <div>
-        <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/guide</p>
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">Help</h1>
       </div>
       <PageTabs label="Help" tabs={HELP_TABS} value={tab} onChange={select} />

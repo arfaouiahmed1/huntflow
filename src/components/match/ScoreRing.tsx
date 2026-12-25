@@ -32,7 +32,7 @@ export default function ScoreRing({ score }: { score: number }) {
           <p className="font-mono text-3xl font-bold tabular-nums" style={{ color }}>
             {score}
           </p>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.2em] text-dim">match</p>
+          <p className="text-[11px] font-semibold text-dim">match</p>
         </div>
       </div>
     </div>

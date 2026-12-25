@@ -233,13 +233,14 @@ export default function ResumeStudioPage() {
   );
 
   const atsReport = useMemo(() => {
+    if (!hasResumeContent(resume)) return null;
     try {
       return analyzeAts(
         resume,
         selectedJob ? `${selectedJob.title} ${selectedJob.company} ${selectedJob.jobDescription || ""}` : undefined
       );
     } catch {
-      return { score: 92, checks: [], keywords: [], estimatedPages: 1 };
+      return null;
     }
   }, [resume, selectedJob]);
 
@@ -296,7 +297,7 @@ export default function ResumeStudioPage() {
           durationMs?: number;
           error?: string;
         };
-        setCompileLatencyMs(data.durationMs || Date.now() - start);
+        setCompileLatencyMs(null);
         if (!res.ok || data.ok === false) {
           setManagedPdfUrl(null);
           setPdfError(data.error ?? "Typst compilation failed");
@@ -309,6 +310,7 @@ export default function ResumeStudioPage() {
           const url = URL.createObjectURL(blob);
           setManagedPdfUrl(url, true);
           setPdfState("ready");
+          setCompileLatencyMs(data.durationMs || Date.now() - start);
         } else {
           setManagedPdfUrl(null);
           setTypstNotice(
@@ -336,8 +338,8 @@ export default function ResumeStudioPage() {
         body: JSON.stringify({ tex: latexSource }),
       });
       const compileData = (await compileRes.json()) as { ok?: boolean; token?: string; error?: { message?: string } };
-      setCompileLatencyMs(Date.now() - start);
       if (compileData.ok && compileData.token) {
+        setCompileLatencyMs(Date.now() - start);
         setCompileToken(compileData.token);
         setManagedPdfUrl(`/api/resume/compile?token=${compileData.token}`, false);
         setCompiledTex(latexSource);
@@ -770,10 +772,12 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-bold tracking-tight text-[var(--chartreuse)] shadow-sm">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--chartreuse)] animate-pulse" aria-hidden />
-            <Award className="h-3 w-3" /> ATS {atsReport.score}/100
-          </div>
+          {atsReport && (
+            <div className="flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-bold tracking-tight text-[var(--chartreuse)] shadow-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--chartreuse)] animate-pulse" aria-hidden />
+              <Award className="h-3 w-3" /> ATS {atsReport.score}/100
+            </div>
+          )}
         </div>
 
         {/* Action Controls & Zoom Toolbar */}
@@ -1014,7 +1018,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           )}
 
           {typstNotice && engine === "typst" && (
-            <div className="w-full max-w-xl rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+            <div className="w-full max-w-xl rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-xs text-[var(--amber)]">
               {typstNotice}
             </div>
           )}
@@ -1065,43 +1069,45 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
           </div>
 
           {/* ATS Diagnostic Tree */}
-          <div className="rounded-xl border border-[var(--line)] bg-black/30 p-3 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-[var(--paper)] flex items-center gap-1.5">
-                <ShieldCheck className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> ATS Parser Score
-              </span>
-              <span className="text-xs font-mono font-extrabold text-[var(--chartreuse)]">
-                {atsReport.score}/100
-              </span>
-            </div>
-            <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[var(--chartreuse)] transition-all duration-500"
-                style={{ width: `${atsReport.score}%` }}
-              />
-            </div>
-            <div className="text-[10px] text-dim space-y-1 pt-1">
-              {atsReport.checks
-                .filter((check) => check.weight > 0)
-                .map((check) => (
-                  <div key={check.id} className="flex items-center justify-between gap-2">
-                    <span className="truncate">{check.label}</span>
-                    <span
-                      className={cn(
-                        "shrink-0 font-mono",
-                        check.ok ? "text-emerald-400" : "text-amber-400"
-                      )}
-                    >
-                      {check.ok ? "Pass" : "Needs work"}
-                    </span>
-                  </div>
-                ))}
-              <div className="flex items-center justify-between pt-0.5 border-t border-[var(--line)]/60">
-                <span>Estimated Print Pages</span>
-                <span className="text-[var(--paper)] font-mono">{atsReport.estimatedPages} Page</span>
+          {atsReport && (
+            <div className="rounded-xl border border-[var(--line)] bg-black/30 p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-bold text-[var(--paper)] flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> ATS Parser Score
+                </span>
+                <span className="text-xs font-mono font-extrabold text-[var(--chartreuse)]">
+                  {atsReport.score}/100
+                </span>
+              </div>
+              <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[var(--chartreuse)] transition-all duration-500"
+                  style={{ width: `${atsReport.score}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-dim space-y-1 pt-1">
+                {atsReport.checks
+                  .filter((check) => check.weight > 0)
+                  .map((check) => (
+                    <div key={check.id} className="flex items-center justify-between gap-2">
+                      <span className="truncate">{check.label}</span>
+                      <span
+                        className={cn(
+                          "shrink-0 font-mono",
+                          check.ok ? "text-emerald-400" : "text-amber-400"
+                        )}
+                      >
+                        {check.ok ? "Pass" : "Needs work"}
+                      </span>
+                    </div>
+                  ))}
+                <div className="flex items-center justify-between pt-0.5 border-t border-[var(--line)]/60">
+                  <span>Estimated Print Pages</span>
+                  <span className="text-[var(--paper)] font-mono">{atsReport.estimatedPages} Page</span>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Section Reordering & Layout Structure */}
           <div className="space-y-2">

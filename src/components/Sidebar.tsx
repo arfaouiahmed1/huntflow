@@ -122,7 +122,7 @@ function AgentStatus({ collapsed = false }: { collapsed?: boolean }) {
           </>
         ) : state === "offline" ? (
           <>
-            <WifiOff className="h-3 w-3 text-coral" /> Engine unreachable. Start it in scrapling-agent/.
+            <WifiOff className="h-3 w-3 text-coral" /> Crawler sidecar is off. Start it with npm run dev.
           </>
         ) : (
           "Pinging the Scrapling engine…"

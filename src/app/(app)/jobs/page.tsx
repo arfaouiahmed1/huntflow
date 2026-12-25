@@ -712,6 +712,11 @@ export default function JobsPage() {
           <p className="mx-auto mt-2 max-w-lg text-xs leading-relaxed text-dim">
             Run Discovery above to queue fresh roles, or enable the worker for continuous background crawling. Swipe right to save keepers to Your Applications — HUNTFLOW never invents postings.
           </p>
+          {offline && (
+            <p className="mx-auto mt-3 max-w-lg text-xs leading-relaxed text-[var(--amber)]">
+              Discovery needs the crawler sidecar, which is off. Start it with <code>npm run dev</code>, or with Docker: <code>docker compose --profile agent up</code>.
+            </p>
+          )}
         </section>
       )}
 

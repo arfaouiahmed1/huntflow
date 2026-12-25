@@ -8,6 +8,7 @@ import {
   Bot,
   BriefcaseBusiness,
   CheckCircle2,
+  Circle,
   CircleAlert,
   Clock3,
   FileCheck2,
@@ -162,7 +163,7 @@ export default function DashboardPage() {
       {
         label: "Enable at least one AI provider",
         done: providers.some((p) => p.enabled),
-        href: "/settings",
+        href: "/settings?tab=agents",
       },
       {
         label: "Discover and shortlist your first role",
@@ -231,7 +232,11 @@ export default function DashboardPage() {
                     : "border-[var(--line)] bg-white/[0.02] text-[var(--paper)] hover:border-[var(--chartreuse)]/40"
                 )}
               >
-                <CheckCircle2 className={cn("h-4 w-4 shrink-0", step.done ? "text-[var(--chartreuse)]" : "text-dim")} />
+                {step.done ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--chartreuse)]" />
+                ) : (
+                  <Circle className="h-4 w-4 shrink-0 text-dim" />
+                )}
                 <span className={step.done ? "line-through opacity-80" : undefined}>{step.label}</span>
               </Link>
             ))}

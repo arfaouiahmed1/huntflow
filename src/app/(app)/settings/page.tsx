@@ -249,6 +249,13 @@ export default function SettingsPage() {
   const [prefs, setPrefs] = useState<WorkspacePrefs>(() => getStoredWorkspacePrefs());
   const chain = providers;
 
+  // Deep links such as /settings?tab=agents. Read after mount so server and client markup match.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location?.search).get("tab");
+    const tab = SETTINGS_TABS.find((t) => t.id === wanted);
+    if (tab) queueMicrotask(() => setActiveTab(tab.id));
+  }, []);
+
   // Live-sync prefs changed in another tab; the initializer above covers first paint.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -877,9 +884,6 @@ export default function SettingsPage() {
             );
           })}
         </div>
-        <p className="px-2 pt-2 text-[10px] font-mono uppercase tracking-[0.16em] text-dim" aria-live="polite">
-          Editing {SETTINGS_TABS.find((tab) => tab.id === activeTab)?.label} settings
-        </p>
       </nav>
 
       <div id="settings-content" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} className="space-y-6">
@@ -2185,20 +2189,18 @@ function Segmented<T extends string>({
 
 function TabGuide({ data }: { data: TabGuideData }) {
   return (
-    <aside className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 font-display text-xs font-semibold text-[var(--paper)]">
-          <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> {data.heading}
-        </p>
-        {data.cta && (
-          <Link
-            href={data.cta.href}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--chartreuse)] transition-colors hover:text-[var(--paper)] hover:underline"
-          >
-            {data.cta.label} <ArrowRight className="h-3 w-3" />
-          </Link>
-        )}
-      </div>
+    <details className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 px-5 py-3">
+      <summary className="flex cursor-pointer items-center gap-2 font-display text-xs font-semibold text-[var(--paper)]">
+        <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> About: {data.heading}
+      </summary>
+      {data.cta && (
+        <Link
+          href={data.cta.href}
+          className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--chartreuse)] transition-colors hover:text-[var(--paper)] hover:underline"
+        >
+          {data.cta.label} <ArrowRight className="h-3 w-3" />
+        </Link>
+      )}
       <dl className="mt-3 grid gap-x-6 gap-y-2 text-[11px] leading-relaxed md:grid-cols-3">
         {data.points.map((point) => (
           <div key={point.label}>
@@ -2211,7 +2213,7 @@ function TabGuide({ data }: { data: TabGuideData }) {
           <dd className="mt-1 text-[var(--paper)]/85">{data.next}</dd>
         </div>
       </dl>
-    </aside>
+    </details>
   );
 }
 

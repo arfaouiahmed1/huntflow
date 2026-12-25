@@ -281,10 +281,10 @@ describe('Milestone 2 Challenger 2 — Deep Resilience & Adversarial Stress Test
         );
       }
 
-      if (urlStr === '/api/data/jobs' && opts?.method === 'POST') {
-        const body = JSON.parse(String(opts.body));
-        if (body.id === 'job-1') return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }));
-        if (body.id === 'job-2') return Promise.resolve(new Response(JSON.stringify({ error: 'Server DB lock' }), { status: 500 }));
+      if ((urlStr === '/api/data/jobs' && opts?.method === 'POST') || (urlStr.startsWith('/api/data/jobs/') && opts?.method === 'PATCH')) {
+        const id = opts?.method === 'PATCH' ? urlStr.split('/').pop() : JSON.parse(String(opts.body)).id;
+        if (id === 'job-1') return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }));
+        if (id === 'job-2') return Promise.resolve(new Response(JSON.stringify({ error: 'Server DB lock' }), { status: 500 }));
       }
 
       if (urlStr === '/api/data/contacts' && opts?.method === 'POST') {
@@ -458,7 +458,7 @@ describe('Milestone 2 Challenger 2 — Deep Resilience & Adversarial Stress Test
       if (urlStr === '/api/data' || urlStr === '/api/data/stats') {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [{ id: 'job-dedup', title: 'Target', company: 'X', status: 'wishlist' }] }), { status: 200 }));
       }
-      if (urlStr === '/api/data/jobs' && opts?.method === 'POST') {
+      if ((urlStr === '/api/data/jobs' && opts?.method === 'POST') || (urlStr.startsWith('/api/data/jobs/') && opts?.method === 'PATCH')) {
         return Promise.resolve(new Response(JSON.stringify({ error: 'Duplicate server failure' }), { status: 500 }));
       }
       return Promise.resolve(new Response('{}', { status: 200 }));

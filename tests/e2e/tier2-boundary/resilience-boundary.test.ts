@@ -216,7 +216,7 @@ describe("Tier 2: Boundary & Corner Cases — Adversarial Resilience & Sidecar F
     });
 
     const res = await POST_ASSISTANT(req);
-    expect([200, 500]).toContain(res.status);
+    expect(res.status).toBe(200);
   });
 
   it("13. Notification repository handles clearing empty notification table without error", () => {

@@ -241,7 +241,7 @@ describe("Tier 1: Feature Coverage — Document Vault Ingestion & Semantic Searc
 
     const req = createFormDataRequest("http://localhost/api/vault", form);
     const res = await POST_VAULT(req);
-    expect([400, 422, 500]).toContain(res.status);
+    expect([400, 422]).toContain(res.status);
   });
 
   it("10. POST /api/vault rejects missing file with 400", async () => {

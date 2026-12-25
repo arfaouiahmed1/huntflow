@@ -17,6 +17,7 @@ import { POST as POST_PARTIAL_PIPELINE } from "@/app/api/agent/partial-pipeline/
 import { POST as POST_ASSISTANT } from "@/app/api/assistant/route";
 import { GET as GET_MEMORY, POST as POST_MEMORY } from "@/app/api/memory/route";
 import {
+  hasLatex,
   createJsonRequest,
   createFormDataRequest,
   createUrlRequest,
@@ -55,7 +56,7 @@ describe("Tier 4: Real-World Scenarios — Full-Lifecycle Candidate Career Autom
     resetTestDb();
   });
 
-  it("Journey 1: The Complete Candidate Job Application Lifecycle (Discovery -> Track -> Fit -> Prep -> Apply -> Stats)", async () => {
+  it.skipIf(!hasLatex)("Journey 1: The Complete Candidate Job Application Lifecycle (Discovery -> Track -> Fit -> Prep -> Apply -> Stats)", async () => {
     // 1. Live Discovery Crawl
     const crawlReq = createJsonRequest("http://localhost/api/crawl", "POST", {
       category: "frontend",
@@ -219,7 +220,7 @@ describe("Tier 4: Real-World Scenarios — Full-Lifecycle Candidate Career Autom
     expect(roadmapRes.status).toBe(200);
   });
 
-  it("Journey 3: Multi-Document Resume Studio Versioning & Template Engine", async () => {
+  it.skipIf(!hasLatex)("Journey 3: Multi-Document Resume Studio Versioning & Template Engine", async () => {
     // 1. Create Baseline Resume from scratch
     const createReq = createJsonRequest("http://localhost/api/resume", "PUT", {
       name: "Baseline ATS Resume",

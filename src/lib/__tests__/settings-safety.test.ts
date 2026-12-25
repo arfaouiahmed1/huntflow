@@ -83,7 +83,15 @@ class MockElement extends MockNode {
   }
 }
 
-class MockHTMLElement extends MockElement {}
+class MockHTMLElement extends MockElement {
+  offsetParent = null;
+  focus() {}
+  querySelectorAll() {
+    return [];
+  }
+}
+globalThis.requestAnimationFrame = (cb) => Number(setTimeout(() => cb(0), 0));
+globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
 class MockHTMLIFrameElement extends MockHTMLElement {}
 
 interface MockDocument {
@@ -479,7 +487,7 @@ describe("SettingsPage data safety", () => {
 
     // Arm then confirm failed reset.
     await clickElement(findButton(view.container, "Reset all data"));
-    await clickElement(findButton(view.container, "Click again to confirm"));
+    await clickElement(findButton(view.container, "Confirm reset"));
 
     expect(toastMock.error).toHaveBeenCalledWith("Database busy");
     expect(reloadSpy).not.toHaveBeenCalled();
@@ -492,7 +500,7 @@ describe("SettingsPage data safety", () => {
       Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     );
     await clickElement(findButton(view.container, "Reset all data"));
-    await clickElement(findButton(view.container, "Click again to confirm"));
+    await clickElement(findButton(view.container, "Confirm reset"));
 
     expect(reloadSpy).toHaveBeenCalledTimes(1);
     for (const k of ["job_finder_apps", "job_finder_profile", "huntflow_insights", "huntflow_storage_version"]) {

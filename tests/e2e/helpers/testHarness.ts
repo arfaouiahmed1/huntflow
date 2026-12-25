@@ -1,4 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { NextRequest } from "next/server";
+import { ALL_TABLES_IN_DELETION_ORDER } from "@/lib/db/tables";
+
+/** Real compiles need a TeX install; CI and the Docker image have one. */
+export const hasLatex = spawnSync("pdflatex", ["--version"]).status === 0;
 import {
   getDb,
   migrate,
@@ -109,27 +114,8 @@ export function resetTestDb(): void {
 export function wipeAllTables(): void {
   const db = getDb();
   migrate(db);
-  const tables = [
-    "agent_checkpoint_writes",
-    "agent_checkpoints",
-    "agent_run_history",
-    "agent_state",
-    "usage_log",
-    "vault_chunks",
-    "vault_docs",
-    "resume_docs",
-    "memory",
-    "reminders",
-    "interviews",
-    "emails",
-    "contacts",
-    "jobs",
-    "notifications",
-    "settings",
-    "meta",
-  ];
   db.exec("BEGIN;");
-  for (const t of tables) {
+  for (const t of ALL_TABLES_IN_DELETION_ORDER) {
     db.exec(`DELETE FROM ${t};`);
   }
   db.exec("COMMIT;");

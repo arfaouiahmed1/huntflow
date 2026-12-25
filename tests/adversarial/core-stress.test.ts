@@ -436,7 +436,7 @@ describe("Milestone M4: Tier 5 Adversarial Stress & Hardening Test Suite", () =>
       for (const col of protoKeys) {
         const req = createUrlRequest(`http://localhost:3000/api/data/${encodeURIComponent(col)}`);
         const res = await collectionGet(req, createRouteContext({ collection: col }));
-        expect([404, 500]).toContain(res.status);
+        expect(res.status).toBe(404);
         const body = await parseResponse<{ error?: string }>(res);
         expect(body.error).toBeTruthy();
       }
@@ -463,6 +463,8 @@ describe("Milestone M4: Tier 5 Adversarial Stress & Hardening Test Suite", () =>
     });
 
     it("handles corrupted or invalid JSON in POST /api/data/settings gracefully", async () => {
+      const prevLlm = settingsRepo.get("llm_providers");
+      const prevMail = settingsRepo.get("mail_settings");
       const req = createJsonRequest("http://localhost:3000/api/data/settings", "POST", {
         llm_providers: "invalid non-json { string",
         mail_settings: "not a json string",
@@ -473,7 +475,8 @@ describe("Milestone M4: Tier 5 Adversarial Stress & Hardening Test Suite", () =>
       expect(res.status).toBe(200);
 
       expect(settingsRepo.get("custom_key")).toBe("valid_value");
-      expect(settingsRepo.get("llm_providers")).toBe("invalid non-json { string");
+      expect(settingsRepo.get("llm_providers")).toBe(prevLlm);
+      expect(settingsRepo.get("mail_settings")).toBe(prevMail);
     });
   });
 

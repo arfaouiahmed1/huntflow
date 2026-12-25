@@ -307,7 +307,7 @@ describe("AppContext Optimistic Mutation Rollback & State Resilience", () => {
         syncCalled = true;
         return Promise.resolve(new Response("{}", { status: 200 }));
       }
-      if (urlStr === "/api/data/jobs" && opts?.method === "POST") {
+      if ((urlStr === "/api/data/jobs" && opts?.method === "POST") || (urlStr.startsWith("/api/data/jobs/") && opts?.method === "PATCH")) {
         return Promise.resolve(new Response(JSON.stringify({ error: "Validation failed: invalid status transition" }), { status: 400 }));
       }
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -652,13 +652,13 @@ describe("AppContext Optimistic Mutation Rollback & State Resilience", () => {
       if (urlStr === "/api/data") {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [jobA, jobB] }), { status: 200 }));
       }
-      if (urlStr === "/api/data/jobs" && opts?.method === "POST") {
-        const body = JSON.parse(String(opts.body));
-        if (body.id === "job-1") {
+      if ((urlStr === "/api/data/jobs" && opts?.method === "POST") || (urlStr.startsWith("/api/data/jobs/") && opts?.method === "PATCH")) {
+        const id = opts?.method === "PATCH" ? urlStr.split("/").pop() : JSON.parse(String(opts.body)).id;
+        if (id === "job-1") {
           // Job A fails on server
           return Promise.resolve(new Response(JSON.stringify({ error: "Job A server error" }), { status: 500 }));
         }
-        if (body.id === "job-2") {
+        if (id === "job-2") {
           // Job B succeeds on server
           return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }));
         }
@@ -843,7 +843,7 @@ describe("AppContext write ordering and data integrity", () => {
     global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
       const u = String(url);
       if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1")] }), { status: 200 }));
-      if (opts?.method === "POST") posts.push(u);
+      if (opts?.method === "POST" || opts?.method === "PATCH") posts.push(u);
       return Promise.resolve(new Response("{}", { status: 200 }));
     });
     const harness = renderAppContext(true);
@@ -853,7 +853,7 @@ describe("AppContext write ordering and data integrity", () => {
       harness.api.updateApplication("j1", { notes: "once" });
     });
     await settle();
-    expect(posts.filter((u) => u === "/api/data/jobs")).toHaveLength(1);
+    expect(posts.filter((u) => u === "/api/data/jobs/j1")).toHaveLength(1);
 
     const ids = new Set<string>();
     await act(async () => {
@@ -872,7 +872,7 @@ describe("AppContext write ordering and data integrity", () => {
     global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
       const u = String(url);
       if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1", { title: "Original" })] }), { status: 200 }));
-      if (u === "/api/data/jobs" && opts?.method === "POST") return ++call === 1 ? first : Promise.resolve(new Response("{}", { status: 200 }));
+      if ((u === "/api/data/jobs" && opts?.method === "POST") || (u === "/api/data/jobs/j1" && opts?.method === "PATCH")) return ++call === 1 ? first : Promise.resolve(new Response("{}", { status: 200 }));
       return Promise.resolve(new Response("{}", { status: 200 }));
     });
     const harness = renderAppContext();
@@ -894,7 +894,7 @@ describe("AppContext write ordering and data integrity", () => {
     global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
       const u = String(url);
       if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1", { title: "Saved" })] }), { status: 200 }));
-      if (u === "/api/data/jobs" && opts?.method === "POST") return Promise.resolve(new Response(JSON.stringify({ error: "locked" }), { status: 500 }));
+      if ((u === "/api/data/jobs" && opts?.method === "POST") || (u === "/api/data/jobs/j1" && opts?.method === "PATCH")) return Promise.resolve(new Response(JSON.stringify({ error: "locked" }), { status: 500 }));
       return Promise.resolve(new Response("{}", { status: 200 }));
     });
     const harness = renderAppContext();
@@ -915,7 +915,7 @@ describe("AppContext write ordering and data integrity", () => {
     global.fetch = vi.fn().mockImplementation((url: string | URL | Request, opts?: RequestInit) => {
       const u = String(url);
       if (u === "/api/data") return Promise.resolve(new Response(JSON.stringify({ jobs: [makeJob("j1")] }), { status: 200 }));
-      if (u === "/api/data/jobs" && opts?.method === "POST") {
+      if ((u === "/api/data/jobs" && opts?.method === "POST") || (u === "/api/data/jobs/j1" && opts?.method === "PATCH")) {
         order.push("write-start");
         return write.then((r) => { order.push("write-done"); return r; });
       }

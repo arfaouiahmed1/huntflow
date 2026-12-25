@@ -45,15 +45,15 @@ export function generateOutreachSequence(
     subject: `${job.title} application — ${candidate.name} intro`,
     body: `Hi team,
 
-I recently submitted my application for the ${job.title} role at ${job.company}. Over the past several years, I've specialized in ${topSkillStr}.
+I recently submitted my application for the ${job.title} role at ${job.company}. My background includes ${topSkillStr}.
 
-Given ${job.company}'s focus on high-impact engineering, I wanted to reach out directly to express my enthusiasm for the team's mission.
+Given ${job.company}'s work in this area, I wanted to reach out directly to express my interest in the role.
 
 Looking forward to connecting,
 ${candidate.name}`,
     callToAction: "Connect on LinkedIn / acknowledge receipt",
     channel: "linkedin_inmail",
-    personalizedHooks: [`Specialized in ${topSkillStr}`, `Specific interest in ${job.company}'s engineering culture`],
+    personalizedHooks: [`Skills listed: ${topSkillStr}`, `Target company: ${job.company}`],
   };
 
   const newsContext = newsSnippet ? `I saw the recent updates regarding ${newsSnippet.slice(0, 100)} and ` : "";
@@ -64,15 +64,15 @@ ${candidate.name}`,
     subject: `Quick follow-up on ${job.title} / ${firstSkill} work at ${job.company}`,
     body: `Hi there,
 
-Following up on my note earlier this week regarding the ${job.title} opening. ${newsContext}I wanted to share a quick architectural reflection:
+Following up on my note regarding the ${job.title} opening. ${newsContext}I wanted to share a brief note tied to ${firstSkill} and ${secondSkill}:
 
-In past projects, pairing ${firstSkill} with ${secondSkill} allowed our team to significantly streamline throughput while maintaining tight reliability boundaries. I would love to bring this same operational rigor to ${job.company}.
+[Add one concrete project metric, outcome, or link showing your ${firstSkill} / ${secondSkill} work.]
 
 Best,
 ${candidate.name}`,
     callToAction: "Open to a brief 10-minute sync",
     channel: "email",
-    personalizedHooks: [`Value proposition around ${firstSkill} & ${secondSkill}`, `Relevant to ${job.company}'s stack`],
+    personalizedHooks: [`Draft prompt for ${firstSkill} & ${secondSkill}`, `Relevant to ${job.company}'s stack`],
   };
 
   const stage3: OutreachSequenceItem = {
@@ -81,15 +81,15 @@ ${candidate.name}`,
     subject: `Case study & project links for ${job.title} review`,
     body: `Hi team,
 
-Wrapping up my outreach regarding the ${job.title} position at ${job.company}. To give your hiring team concrete evidence of my work, here is a summary of relevant systems I've designed and delivered with ${topSkillStr}.
+Following up one final time regarding the ${job.title} position at ${job.company}. If helpful for review, I can share project examples covering ${topSkillStr}:
 
-Regardless of timing, I remain a big fan of what ${job.company} is building.
+[Paste portfolio, repository, or write-up link before sending.]
 
-Warm regards,
+Best regards,
 ${candidate.name}`,
-    callToAction: "Review case study portfolio",
+    callToAction: "Review portfolio or project link",
     channel: "email",
-    personalizedHooks: [`Direct proof of work with ${topSkillStr}`, `Zero-pressure closing`],
+    personalizedHooks: [`Placeholder for ${topSkillStr} proof of work`, `Zero-pressure closing`],
   };
 
   return {

@@ -18,6 +18,31 @@ export interface EmailClassificationResult {
 }
 
 const LINK_REGEX = /https?:\/\/[^\s<>"{}|\\^`[\]]+/gi;
+const ALLOWED_MEETING_HOSTS = [
+  "calendly.com",
+  "zoom.us",
+  "meet.google.com",
+  "chilipiper.com",
+  "goodtime.io",
+] as const;
+
+function isAllowedMeetingLink(raw: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  if (ALLOWED_MEETING_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))) {
+    return true;
+  }
+  if ((host === "hubspot.com" || host.endsWith(".hubspot.com")) && parsed.pathname.startsWith("/meetings")) {
+    return true;
+  }
+  return false;
+}
 
 export function classifyRecruiterEmail(
   subject: string,
@@ -28,9 +53,7 @@ export function classifyRecruiterEmail(
   const rawLinks = `${body} ${sender || ""}`.match(LINK_REGEX) || [];
   const extractedLinks = [...new Set(rawLinks)];
 
-  const meetingLink = extractedLinks.find((l) =>
-    /calendly\.com|zoom\.us|meet\.google\.com|chilipiper\.com|hubspot\.com\/meetings|goodtime\.io/i.test(l)
-  );
+  const meetingLink = extractedLinks.find(isAllowedMeetingLink);
 
   // 1. Rejection Detection
   if (

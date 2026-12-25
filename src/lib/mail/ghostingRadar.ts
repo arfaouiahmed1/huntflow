@@ -31,6 +31,22 @@ export interface GhostingReport extends Array<GhostedApplication> {
   oldestSilentDays: number;
 }
 
+export interface SerializedGhostingReport {
+  totalScanned: number;
+  ghostedCount: number;
+  oldestSilentDays: number;
+  alerts: GhostedApplication[];
+}
+
+export function serializeGhostingReport(report: GhostingReport): SerializedGhostingReport {
+  return {
+    totalScanned: report.totalScanned,
+    ghostedCount: report.ghostedCount,
+    oldestSilentDays: report.oldestSilentDays,
+    alerts: [...report],
+  };
+}
+
 export function scanGhostingRadar(
   jobs: JobApplication[],
   thresholdOrEmails?: number | EmailMessage[],
@@ -54,17 +70,23 @@ export function scanGhostingRadar(
   }
 
   const activeApplied = jobs.filter((j) => j.status === "applied");
+  const today = todayDateOnly();
 
   for (const job of activeApplied) {
-    const elapsed = dayDiff(job.appliedDate || job.createdDate, todayDateOnly());
+    // If the user explicitly scheduled a future follow-up date, suppress the alert until then.
+    if (job.followUpDue && job.followUpDue > today) continue;
+
+    const referenceDate = job.appliedDate || job.createdDate;
+    const elapsed = dayDiff(referenceDate, today);
     if (elapsed === null) continue;
 
-    // Check if any recent emails exist for this company
+    // Check if any recent emails exist for this job or company
+    const companyLower = (job.company || "").trim().toLowerCase();
     const hasRecentEmail = emails.some((e) => {
-      const matchCompany =
-        (e.subject || "").toLowerCase().includes(job.company.toLowerCase());
       const emailDate = new Date(e.sentAt).getTime();
-      return matchCompany && now - emailDate < thresholdDays * 86400000;
+      if (Number.isNaN(emailDate) || now - emailDate >= thresholdDays * 86400000) return false;
+      if (e.jobId && e.jobId === job.id) return true;
+      return Boolean(companyLower && (e.subject || "").toLowerCase().includes(companyLower));
     });
 
     if (hasRecentEmail) continue;
@@ -78,10 +100,11 @@ export function scanGhostingRadar(
           ? "Send final proof case-study follow-up before archiving"
           : "Deploy Day 14 Value Nudge outreach email";
 
+      const submittedPhrase = job.appliedDate ? `submitted on ${job.appliedDate}` : "submitted recently";
       const subject = `Following up on ${job.title} application — ${candidateName}`;
       const body = `Hi ${job.company} Team,
 
-I wanted to follow up on my application for the ${job.title} position submitted on ${job.appliedDate || job.createdDate}. I remain very enthusiastic about the opportunity to contribute to ${job.company}.
+I wanted to follow up on my application for the ${job.title} position ${submittedPhrase}. I remain very enthusiastic about the opportunity to contribute to ${job.company}.
 
 Please let me know if there are any additional materials or details I can provide.
 
@@ -92,7 +115,7 @@ ${candidateName}`;
         jobId: job.id,
         company: job.company,
         jobTitle: job.title,
-        appliedDate: job.appliedDate || job.createdDate,
+        appliedDate: job.appliedDate || "",
         daysElapsed,
         daysSilent: daysElapsed,
         riskCategory,

@@ -1,24 +1,6 @@
 import { NextResponse } from "next/server";
-import { settingsRepo } from "@/lib/db";
-import { MailSettings } from "@/types";
 import { resolveMailAuth } from "@/lib/gmailAuth";
-
-function loadMailSettings(): MailSettings {
-  const raw = settingsRepo.get("mail_settings");
-  const parsed = raw ? (JSON.parse(raw) as Partial<MailSettings>) : {};
-  return {
-    imapHost: parsed.imapHost ?? "",
-    imapPort: parsed.imapPort ?? 993,
-    imapUser: parsed.imapUser ?? "",
-    imapPass: parsed.imapPass ?? "",
-    smtpHost: parsed.smtpHost ?? "",
-    smtpPort: parsed.smtpPort ?? 587,
-    smtpUser: parsed.smtpUser ?? "",
-    smtpPass: parsed.smtpPass ?? "",
-    fromName: parsed.fromName ?? "",
-    fromEmail: parsed.fromEmail ?? "",
-  };
-}
+import { loadMailSettings, MAIL_SOCKET_TIMEOUTS } from "@/lib/mail/settings";
 
 export async function POST() {
   const settings = loadMailSettings();
@@ -48,6 +30,7 @@ export async function POST() {
         secure: gmail?.imap ? true : settings.imapPort === 993,
         auth: gmail?.imap?.auth ?? { user: settings.imapUser, pass: settings.imapPass },
         logger: false,
+        ...MAIL_SOCKET_TIMEOUTS,
       });
       await client.connect();
       await client.logout();
@@ -66,12 +49,14 @@ export async function POST() {
             port: gmail.smtp.port,
             secure: gmail.smtp.secure,
             auth: gmail.smtp.auth,
+            ...MAIL_SOCKET_TIMEOUTS,
           })
         : nodemailer.createTransport({
             host: settings.smtpHost,
             port: settings.smtpPort,
             secure: settings.smtpPort === 465,
             auth: { user: settings.smtpUser, pass: settings.smtpPass },
+            ...MAIL_SOCKET_TIMEOUTS,
           });
       await transporter.verify();
       result.smtp = true;

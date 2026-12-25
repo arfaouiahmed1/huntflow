@@ -124,5 +124,7 @@ describe("Real Server-Side IMAP Sync Engine", () => {
     const data = await res.json();
     expect(data.mode).toBe("imap_sync");
     expect(data.success).toBe(true);
+    expect(typeof data.synced).toBe("number");
+    expect(Array.isArray(data.proposedUpdates)).toBe(true);
   });
 });

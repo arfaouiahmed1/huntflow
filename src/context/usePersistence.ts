@@ -54,7 +54,7 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
   const writeChain = useRef(new Map<string, Promise<unknown>>());
   const writeLog = useRef(new Map<string, { seq: number; rollback: () => void; saved: boolean }[]>());
 
-  const enqueueWrite = useCallback(async (key: string, rollback: () => void, task: () => Promise<void>) => {
+  const enqueueWrite = useCallback(async (key: string, rollback: () => void, task: () => Promise<void>, skipSuperseded = true) => {
     const seq = ++writeSeq.current;
     const log = writeLog.current.get(key) ?? [];
     const entry = { seq, rollback, saved: false };
@@ -64,7 +64,7 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
 
     const prior = writeChain.current.get(key) ?? Promise.resolve();
     const mine = prior.then(async () => {
-      if (!isLatest()) return { err: null as unknown };
+      if (skipSuperseded && !isLatest()) return { err: null as unknown };
       try {
         await task();
         entry.saved = true;
@@ -113,11 +113,13 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
         }
       });
       if (!ok) {
-        if (latest) rollbackAll();
-        const label = entityLabel ? ` "${entityLabel}"` : '';
-        showToastError(
-          `Failed to ${actionLabel}${label}: ${toErrorMessage(err)}.${latest ? ' Changes rolled back.' : ' A newer edit replaced it.'}`
-        );
+        if (latest) {
+          rollbackAll();
+          const label = entityLabel ? ` "${entityLabel}"` : '';
+          showToastError(
+            `Failed to ${actionLabel}${label}: ${toErrorMessage(err)}. Changes rolled back.`
+          );
+        }
       } else if (latest && responsePayload && onSuccess) {
         onSuccess(responsePayload);
       }
@@ -201,7 +203,60 @@ export function usePersistence(refreshStats: () => Promise<void>, showToastError
     [enqueueWrite, showToastError]
   );
 
-  return { persistEntityWithRollback, deleteEntityWithRollback, persistSettingsWithRollback, runMutationWithRollback };
+  const patchEntityWithRollback = useCallback(
+    async <T>(
+      collection: string,
+      id: string,
+      patch: Partial<T>,
+      rollback: () => void,
+      actionLabel: string,
+      entityLabel?: string,
+      onSuccess?: (payload: Record<string, unknown>) => void
+    ): Promise<boolean> => {
+      let responsePayload: Record<string, unknown> | null = null;
+      const { ok, err, latest, rollbackAll } = await enqueueWrite(
+        `${collection}:${id}`,
+        rollback,
+        async () => {
+          const res = await fetch(`/api/data/${collection}/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+          });
+          if (!res.ok) throw new Error(await extractErrorMessage(res));
+          try {
+            const parsed = await res.json();
+            if (parsed && typeof parsed === 'object') responsePayload = parsed as Record<string, unknown>;
+          } catch {
+            /* non-json or empty body */
+          }
+        },
+        false
+      );
+      if (!ok) {
+        if (latest) {
+          rollbackAll();
+          const label = entityLabel ? ` "${entityLabel}"` : '';
+          showToastError(
+            `Failed to ${actionLabel}${label}: ${toErrorMessage(err)}. Changes rolled back.`
+          );
+        }
+      } else if (latest && responsePayload && onSuccess) {
+        onSuccess(responsePayload);
+      }
+      if (latest) void refreshStats();
+      return ok;
+    },
+    [enqueueWrite, refreshStats, showToastError]
+  );
+
+  return {
+    persistEntityWithRollback,
+    patchEntityWithRollback,
+    deleteEntityWithRollback,
+    persistSettingsWithRollback,
+    runMutationWithRollback,
+  };
 }
 
 export type Persistence = ReturnType<typeof usePersistence>;

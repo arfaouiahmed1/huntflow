@@ -1,4 +1,4 @@
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 import { parseJsonArray } from "./rows";
 
 export interface VaultDoc {
@@ -76,16 +76,10 @@ export const vaultRepo = {
     return row ? rowToVaultDoc(row as Record<string, unknown>) : null;
   },
   deleteDoc(id: string) {
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    withTransaction((db) => {
       db.prepare("DELETE FROM vault_chunks WHERE doc_id = ?").run(id);
       db.prepare("DELETE FROM vault_docs WHERE id = ?").run(id);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   },
   deleteChunks(docId: string) {
     getDb().prepare("DELETE FROM vault_chunks WHERE doc_id = ?").run(docId);
@@ -112,6 +106,46 @@ export const vaultRepo = {
   distinctEmbedModels(): string[] {
     const rows = getDb().prepare("SELECT DISTINCT embed_model FROM vault_docs").all();
     return rows.map((r) => String((r as Record<string, unknown>).embed_model));
+  },
+  replaceDocChunksAndModel(docId: string, embedModel: string, chunks: Omit<VaultChunk, "id">[]) {
+    withTransaction((db) => {
+      db.prepare("DELETE FROM vault_chunks WHERE doc_id = ?").run(docId);
+      const insert = db.prepare(
+        "INSERT INTO vault_chunks (doc_id, idx, content, tokens, embedding) VALUES (?, ?, ?, ?, ?)"
+      );
+      for (const chunk of chunks) {
+        insert.run(docId, chunk.idx, chunk.content, chunk.tokens, JSON.stringify(chunk.embedding));
+      }
+      db.prepare("UPDATE vault_docs SET embed_model = ?, chunk_count = ? WHERE id = ?").run(
+        embedModel,
+        chunks.length,
+        docId
+      );
+    });
+  },
+  searchLexicalFts(terms: string[], limit = 150): (VaultChunk & { embedModel: string })[] {
+    const cleaned = [...new Set(terms.map((t) => t.trim()).filter(Boolean))];
+    if (!cleaned.length) return [];
+    const matchExpr = cleaned.map((t) => `"${t.replace(/"/g, '""')}"`).join(" OR ");
+    try {
+      const rows = getDb()
+        .prepare(
+          `SELECT c.id, c.doc_id, c.idx, c.content, c.tokens, c.embedding, d.embed_model
+           FROM vault_chunks_fts
+           JOIN vault_chunks c ON c.id = vault_chunks_fts.rowid
+           JOIN vault_docs d ON d.id = c.doc_id
+           WHERE vault_chunks_fts MATCH ?
+           ORDER BY bm25(vault_chunks_fts)
+           LIMIT ?`
+        )
+        .all(matchExpr, Math.max(1, limit));
+      return rows.map((r) => {
+        const row = r as Record<string, unknown>;
+        return { ...rowToVaultChunk(row), embedModel: String(row.embed_model) };
+      });
+    } catch {
+      return [];
+    }
   },
   allChunksWithModel(): (VaultChunk & { embedModel: string })[] {
     const rows = getDb()
@@ -140,15 +174,15 @@ export const vaultRepo = {
     return { docs, chunks, bytes };
   },
   wipe(insideTxn = false) {
-    const db = getDb();
-    if (!insideTxn) db.exec("BEGIN");
-    try {
+    if (insideTxn) {
+      const db = getDb();
       db.prepare("DELETE FROM vault_chunks").run();
       db.prepare("DELETE FROM vault_docs").run();
-      if (!insideTxn) db.exec("COMMIT");
-    } catch (err) {
-      if (!insideTxn) db.exec("ROLLBACK");
-      throw err;
+      return;
     }
+    withTransaction((db) => {
+      db.prepare("DELETE FROM vault_chunks").run();
+      db.prepare("DELETE FROM vault_docs").run();
+    });
   },
 };

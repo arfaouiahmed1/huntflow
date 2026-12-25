@@ -43,12 +43,14 @@ export function useProfileAndSettings({ persistSettingsWithRollback }: Pick<Pers
   const [mailSettings, setMailSettings, mailSettingsRef] = useSyncedState<MailSettings>(EMPTY_MAIL_SETTINGS);
   const [cloudinarySettings, setCloudinarySettings] = useState<CloudinarySettings>(EMPTY_CLOUDINARY_SETTINGS);
 
+  const stripKeysForLocalStorage = (list: LLMProvider[]) => list.map((p) => ({ ...p, apiKey: '' }));
+
   const updateProviders = useCallback(
     (chain: LLMProvider[]) => {
       const prevProviders = providersRef.current;
       const prevLLMSettings = llmSettings;
       setProviders(chain);
-      localStorage.setItem('huntflow_provider_chain', JSON.stringify(chain));
+      localStorage.setItem('huntflow_provider_chain', JSON.stringify(stripKeysForLocalStorage(chain)));
       const first = chain.find((p) => p.enabled);
       if (first) setLLMSettings(llmSettingsFrom(first));
 
@@ -57,7 +59,7 @@ export function useProfileAndSettings({ persistSettingsWithRollback }: Pick<Pers
         JSON.stringify(chain),
         () => {
           setProviders(prevProviders);
-          localStorage.setItem('huntflow_provider_chain', JSON.stringify(prevProviders));
+          localStorage.setItem('huntflow_provider_chain', JSON.stringify(stripKeysForLocalStorage(prevProviders)));
           setLLMSettings(prevLLMSettings);
         },
         'update LLM provider chain'

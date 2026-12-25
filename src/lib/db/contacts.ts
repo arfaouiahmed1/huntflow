@@ -13,9 +13,20 @@ export const contactsRepo = {
     return row ? rowToContact(row as Record<string, unknown>) : null;
   },
   upsert(contact: Contact) {
+    const existingRow = getDb()
+      .prepare("SELECT company, company_id FROM contacts WHERE id = ?")
+      .get(contact.id) as { company?: string; company_id?: string | null } | undefined;
+    const companyChanged =
+      existingRow !== undefined &&
+      (existingRow.company ?? "").trim().toLowerCase() !== (contact.company ?? "").trim().toLowerCase();
+    const keptOldCompanyId =
+      companyChanged &&
+      Boolean(contact.companyId) &&
+      contact.companyId === (existingRow?.company_id ?? undefined);
     const companyId =
-      contact.companyId || (contact.company?.trim() ? companiesRepo.findOrCreateByName(contact.company)?.id : undefined);
-    const resolvedContact = companyId && companyId !== contact.companyId ? { ...contact, companyId } : contact;
+      (!keptOldCompanyId && contact.companyId) ||
+      (contact.company?.trim() ? companiesRepo.findOrCreateByName(contact.company)?.id : undefined);
+    const resolvedContact = companyId !== contact.companyId ? { ...contact, companyId } : contact;
     getDb()
       .prepare(
         `INSERT INTO contacts (id, name, role, company, company_id, email, phone, linkedin, source,

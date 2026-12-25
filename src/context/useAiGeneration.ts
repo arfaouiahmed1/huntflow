@@ -104,7 +104,8 @@ export function useAiGeneration({
         llmSettings,
       });
       const docs: TailoredDocuments = data.documents || {};
-      updateApplication(jobId, { documents: { ...job.documents, ...docs } });
+      const latestJob = applicationsRef.current.find((a) => a.id === jobId) ?? job;
+      updateApplication(jobId, { documents: { ...latestJob.documents, ...docs } });
       return docs;
     },
     [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]
@@ -126,7 +127,8 @@ export function useAiGeneration({
         llmSettings,
       });
       const docs: TailoredDocuments = data.documents || {};
-      updateApplication(jobId, { documents: { ...job.documents, ...docs } });
+      const latestJob = applicationsRef.current.find((a) => a.id === jobId) ?? job;
+      updateApplication(jobId, { documents: { ...latestJob.documents, ...docs } });
       return docs;
     },
     [applicationsRef, callGenerate, jobPayload, llmSettings, profile, updateApplication]

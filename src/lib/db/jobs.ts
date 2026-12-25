@@ -1,6 +1,6 @@
 import type { JobApplication } from "@/types";
 import { companiesRepo } from "./companies";
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 import { JOB_COLUMNS, rowToJob, jobToRow } from "./rows";
 
 export const jobsRepo = {
@@ -13,9 +13,20 @@ export const jobsRepo = {
     return row ? rowToJob(row as Record<string, unknown>) : null;
   },
   upsert(job: JobApplication) {
+    const existingRow = getDb()
+      .prepare("SELECT company, company_id FROM jobs WHERE id = ?")
+      .get(job.id) as { company?: string; company_id?: string | null } | undefined;
+    const companyChanged =
+      existingRow !== undefined &&
+      (existingRow.company ?? "").trim().toLowerCase() !== (job.company ?? "").trim().toLowerCase();
+    const keptOldCompanyId =
+      companyChanged &&
+      Boolean(job.companyId) &&
+      job.companyId === (existingRow?.company_id ?? undefined);
     const companyId =
-      job.companyId || (job.company?.trim() ? companiesRepo.findOrCreateByName(job.company)?.id : undefined);
-    const resolvedJob = companyId && companyId !== job.companyId ? { ...job, companyId } : job;
+      (!keptOldCompanyId && job.companyId) ||
+      (job.company?.trim() ? companiesRepo.findOrCreateByName(job.company)?.id : undefined);
+    const resolvedJob = companyId !== job.companyId ? { ...job, companyId } : job;
     const cols = JOB_COLUMNS;
     const row = jobToRow(resolvedJob);
     const keys = [...cols, "updated_at"];
@@ -63,32 +74,25 @@ export const jobsRepo = {
     return resolvedJob;
   },
   remove(id: string) {
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    withTransaction((db) => {
       db.prepare("DELETE FROM emails WHERE job_id = ?").run(id);
       db.prepare("DELETE FROM interviews WHERE job_id = ?").run(id);
       db.prepare("DELETE FROM reminders WHERE ref_id = ?").run(id);
       db.prepare("DELETE FROM jobs WHERE id = ?").run(id);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   },
   removeAll(insideTxn = false) {
-    const db = getDb();
-    if (!insideTxn) db.exec("BEGIN");
-    try {
+    const run = (db: ReturnType<typeof getDb>) => {
       db.prepare("DELETE FROM emails WHERE job_id IS NOT NULL").run();
       db.prepare("DELETE FROM interviews WHERE job_id IS NOT NULL").run();
-      db.prepare("DELETE FROM reminders WHERE ref_id IS NOT NULL").run();
+      db.prepare("DELETE FROM reminders WHERE ref_id IN (SELECT id FROM jobs)").run();
       db.prepare("DELETE FROM jobs").run();
-      if (!insideTxn) db.exec("COMMIT");
-    } catch (err) {
-      if (!insideTxn) db.exec("ROLLBACK");
-      throw err;
+    };
+    if (insideTxn) {
+      run(getDb());
+      return;
     }
+    withTransaction(run);
   },
   count(): number {
     const row = getDb().prepare("SELECT COUNT(*) AS n FROM jobs").get();

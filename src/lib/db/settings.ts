@@ -39,6 +39,7 @@ export const metaRepo = {
 
 export interface UsageEntry {
   id?: number;
+  ts?: string;
   agent: string;
   kind: "completion" | "embedding";
   provider?: string;
@@ -53,6 +54,27 @@ export interface UsageEntry {
 
 export const usageRepo = {
   log(entry: UsageEntry) {
+    if (entry.ts) {
+      getDb()
+        .prepare(
+          `INSERT INTO usage_log (ts, agent, kind, provider, model, status, prompt_tokens, completion_tokens, latency_ms, cost_est, error)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          entry.ts,
+          entry.agent,
+          entry.kind,
+          entry.provider ?? null,
+          entry.model ?? null,
+          entry.status,
+          entry.promptTokens,
+          entry.completionTokens,
+          entry.latencyMs,
+          entry.costEst,
+          entry.error ?? null
+        );
+      return;
+    }
     getDb()
       .prepare(
         `INSERT INTO usage_log (agent, kind, provider, model, status, prompt_tokens, completion_tokens, latency_ms, cost_est, error)
@@ -77,6 +99,7 @@ export const usageRepo = {
       const row = r as Record<string, unknown>;
       return {
         id: Number(row.id),
+        ts: row.ts ? String(row.ts) : undefined,
         agent: String(row.agent),
         kind: String(row.kind) as UsageEntry["kind"],
         provider: row.provider ? String(row.provider) : undefined,
@@ -101,6 +124,7 @@ export const usageRepo = {
       const row = r as Record<string, unknown>;
       return {
         id: Number(row.id),
+        ts: row.ts ? String(row.ts) : undefined,
         agent: String(row.agent),
         kind: String(row.kind) as UsageEntry["kind"],
         provider: row.provider ? String(row.provider) : undefined,

@@ -5,7 +5,7 @@ import { invalidateLLMRouterCache } from "@/lib/llm/router";
 import { restoreRedactedSetting } from "@/lib/masking";
 
 export const SAFE_SETTING_KEY =
-  /^(?:connector_key:[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/;
+  /^(?:(?:connector_key|browser_session):[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/;
 
 const LLM_ROUTER_CACHE_KEYS = new Set(["llm_providers", "llm_agent_routes"]);
 

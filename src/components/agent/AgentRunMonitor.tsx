@@ -54,7 +54,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
           </span>
           <div>
             <p className="text-sm font-bold text-[var(--paper)]">Run view — {job.title}</p>
-            <p className="text-[11px] text-dim">
+            <p role="status" aria-live="polite" className="text-[11px] text-dim">
               {controller.running
                 ? `${doneCount}/${AGENT_STEPS.length} steps done · live`
                 : controller.terminalStatus
@@ -73,6 +73,8 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
           <AgentPlannerCard stepStatuses={controller.stepStatuses} stepReasons={controller.stepReasons} />
           {!controller.running && controller.terminalStatus && (
             <div
+              role="status"
+              aria-live="polite"
               className={cn(
                 "flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-semibold",
                 controller.terminalStatus === "applied"

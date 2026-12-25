@@ -40,6 +40,8 @@ interface JobSwipeDeckProps {
   onSave?: (job: JobApplication) => void;
   /** When provided, "Skip" records the decision before advancing. */
   onReviewed?: (job: JobApplication, reason?: string) => void;
+  /** Set true when the parent removes the decided card from `jobs`. */
+  removesOnDecision?: boolean;
 }
 
 const SKIP_REASONS = [
@@ -57,6 +59,7 @@ export function JobSwipeDeck({
   onCrawlMore,
   onSave,
   onReviewed,
+  removesOnDecision = false,
 }: JobSwipeDeckProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [viewTab, setViewTab] = useState<"summary" | "screenshot">("summary");
@@ -78,51 +81,87 @@ export function JobSwipeDeck({
   const handleNext = useCallback(() => {
     setShowSkipMenu(false);
     setViewTab("summary");
-    if (jobs && currentIndex < jobs.length - 1) {
-      setCurrentIndex((i) => i + 1);
+    if (jobs && safeIndex < jobs.length - 1) {
+      setCurrentIndex(safeIndex + 1);
     }
-  }, [currentIndex, jobs]);
+  }, [safeIndex, jobs]);
 
   const handlePrev = useCallback(() => {
     setShowSkipMenu(false);
     setViewTab("summary");
-    if (currentIndex > 0) {
-      setCurrentIndex((i) => i - 1);
+    if (safeIndex > 0) {
+      setCurrentIndex(safeIndex - 1);
     }
-  }, [currentIndex]);
+  }, [safeIndex]);
 
   const handleSkipWithReason = useCallback((reason?: string) => {
     if (onReviewed && job) onReviewed(job, reason);
     setShowSkipMenu(false);
-    if (jobs && currentIndex < jobs.length - 1) {
-      setCurrentIndex((i) => i + 1);
-    } else if (currentIndex > 0) {
-      setCurrentIndex((i) => i - 1);
+    if (removesOnDecision) {
+      if (safeIndex > 0 && jobs && safeIndex >= jobs.length - 1) {
+        setCurrentIndex(safeIndex - 1);
+      }
+      return;
     }
-  }, [job, currentIndex, jobs, onReviewed]);
+    if (jobs && safeIndex < jobs.length - 1) {
+      setCurrentIndex(safeIndex + 1);
+    } else if (safeIndex > 0) {
+      setCurrentIndex(safeIndex - 1);
+    }
+  }, [job, safeIndex, jobs, onReviewed, removesOnDecision]);
 
   const handleSaveAndNext = useCallback(() => {
     if (onSave && job) {
       onSave(job);
+      if (removesOnDecision) {
+        setShowSkipMenu(false);
+        setViewTab("summary");
+        if (safeIndex > 0 && jobs && safeIndex >= jobs.length - 1) {
+          setCurrentIndex(safeIndex - 1);
+        }
+        return;
+      }
     }
     handleNext();
-  }, [onSave, job, handleNext]);
+  }, [onSave, job, handleNext, removesOnDecision, safeIndex, jobs]);
+
+  useEffect(() => {
+    x.set(0);
+  }, [job?.id, x]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLightboxOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [lightboxOpen]);
 
   // Global Keyboard Navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement)?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        tag === "button" ||
+        tag === "a" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
 
-      if (e.key === "ArrowLeft") {
+      if (e.key === "ArrowLeft" && onReviewed) {
         e.preventDefault();
         handleSkipWithReason("generic");
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" && onSave) {
         e.preventDefault();
         handleSaveAndNext();
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        if (job && onAutoApply) onAutoApply(job);
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setDetailsExpanded((d) => !d);
@@ -134,12 +173,12 @@ export function JobSwipeDeck({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [job, handleSkipWithReason, handleSaveAndNext, onAutoApply]);
+  }, [job, handleSkipWithReason, handleSaveAndNext, onReviewed, onSave]);
 
   if (!hasJobs || !job) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--line)] bg-[#12141a]/60 p-12 text-center">
-        <Globe className="h-12 w-12 text-accent animate-pulse mb-3" />
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/80 p-12 text-center">
+        <Globe className="h-12 w-12 text-[var(--chartreuse)] mb-3" />
         <h3 className="text-lg font-bold text-[var(--paper)]">No roles loaded yet</h3>
         <p className="text-xs text-dim max-w-md mt-1 mb-4">
           Use the controls above to choose your sources and start an explicit crawl. Results will appear here for review.
@@ -166,10 +205,10 @@ export function JobSwipeDeck({
     if (shotFallbackAvailable && primaryShot) setFailedShot({ id: job.id, url: primaryShot });
   };
 
-  const handleDragEnd = (_: unknown, info: { offset: { x: number } }) => {
-    if (info.offset.x > 120) {
+  const handleDragEnd = (_: unknown, info: { offset: { x: number }; velocity: { x: number } }) => {
+    if (info.offset.x > 120 || info.velocity.x > 500) {
       handleSaveAndNext();
-    } else if (info.offset.x < -120) {
+    } else if (info.offset.x < -120 || info.velocity.x < -500) {
       handleSkipWithReason("generic");
     }
   };
@@ -200,16 +239,20 @@ export function JobSwipeDeck({
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
+            aria-label="Previous role"
             onClick={handlePrev}
-            disabled={currentIndex === 0}
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--line)] bg-[#12141a] text-dim hover:text-[var(--paper)] disabled:opacity-40 transition-all cursor-pointer"
+            disabled={safeIndex === 0}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--ink-card)] text-dim hover:text-[var(--paper)] disabled:opacity-40 transition-colors cursor-pointer"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
           <button
+            type="button"
+            aria-label="Next role"
             onClick={handleNext}
-            disabled={currentIndex === jobs.length - 1}
-            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--line)] bg-[#12141a] text-dim hover:text-[var(--paper)] disabled:opacity-40 transition-all cursor-pointer"
+            disabled={safeIndex === jobs.length - 1}
+            className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--ink-card)] text-dim hover:text-[var(--paper)] disabled:opacity-40 transition-colors cursor-pointer"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -217,7 +260,7 @@ export function JobSwipeDeck({
       </div>
 
       {/* Main Spotlight Card with Drag Physics */}
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="popLayout">
         <motion.div
           key={job.id}
           style={{ x, rotate, opacity }}
@@ -228,7 +271,7 @@ export function JobSwipeDeck({
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.96 }}
           transition={{ duration: 0.2 }}
-          className="relative overflow-hidden rounded-3xl border border-[var(--line)] bg-[#12141a] p-6 sm:p-8 shadow-2xl backdrop-blur-xl cursor-grab active:cursor-grabbing"
+          className="relative overflow-hidden rounded-3xl border border-[var(--line)] bg-[var(--ink-card)] p-6 sm:p-8 shadow-2xl backdrop-blur-xl cursor-grab active:cursor-grabbing"
         >
           {/* Top Bar with Fit & Tab Selector */}
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--line)] pb-4">
@@ -522,7 +565,7 @@ export function JobSwipeDeck({
                   />
                   <div className="absolute inset-0 flex items-center justify-center bg-black/40 opacity-0 transition-opacity group-hover:opacity-100">
                     <span className="rounded-xl border border-white/20 bg-black/80 px-3 py-1.5 text-xs font-bold text-white shadow-xl">
-                      🔍 Click to Zoom Full Image
+                      Click to zoom full image
                     </span>
                   </div>
                 </div>
@@ -553,12 +596,13 @@ export function JobSwipeDeck({
               className="my-4 rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-2"
             >
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-amber-400">
-                  🧠 Active Learning: Why are you skipping this role?
+                <p className="text-xs font-bold text-[var(--amber)]">
+                  Active Learning: Why are you skipping this role?
                 </p>
                 <button
+                  type="button"
                   onClick={() => handleSkipWithReason("generic")}
-                  className="text-[11px] text-dim hover:text-[var(--paper)]"
+                  className="text-[11px] text-dim hover:text-[var(--paper)] cursor-pointer"
                 >
                   Just Skip (No Reason)
                 </button>
@@ -569,10 +613,11 @@ export function JobSwipeDeck({
                   return (
                     <button
                       key={r.key}
+                      type="button"
                       onClick={() => handleSkipWithReason(r.key)}
-                      className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#12141a] px-3 py-1.5 text-xs text-[var(--paper)] hover:border-amber-400 hover:text-amber-300 transition-all cursor-pointer"
+                      className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-3 py-1.5 text-xs text-[var(--paper)] hover:border-[var(--amber)] hover:text-[var(--amber)] transition-colors cursor-pointer"
                     >
-                      <Icon className="h-3.5 w-3.5 text-amber-400" />
+                      <Icon className="h-3.5 w-3.5 text-[var(--amber)]" />
                       {r.label}
                     </button>
                   );
@@ -616,9 +661,9 @@ export function JobSwipeDeck({
               {onAutoApply && (
                 <Button
                   onClick={() => onAutoApply(job)}
-                  className="flex items-center gap-2 text-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-lg"
+                  className="flex items-center gap-2 text-xs bg-[var(--chartreuse)] text-[var(--ink)] hover:bg-[var(--chartreuse-bright)] shadow-lg"
                 >
-                  <Zap className="h-4 w-4" /> Run Agent (↑)
+                  <Zap className="h-4 w-4" /> Run Agent
                 </Button>
               )}
             </div>
@@ -629,6 +674,9 @@ export function JobSwipeDeck({
       {/* Lightbox for Screenshot Zoom */}
       {lightboxOpen && shotSrc && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full screenshot for ${job.company} — ${job.title}`}
           onClick={() => setLightboxOpen(false)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"
         >
@@ -637,12 +685,14 @@ export function JobSwipeDeck({
             className="relative max-h-[90vh] max-w-5xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--ink-card)] p-3"
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] pb-2 mb-2 text-xs">
-              <span className="font-bold text-[var(--paper)]">
-                📸 {job.company} — {job.title}
+              <span className="flex items-center gap-1.5 font-bold text-[var(--paper)]">
+                <ImageIcon className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> {job.company} — {job.title}
               </span>
               <button
+                type="button"
+                aria-label="Close screenshot preview"
                 onClick={() => setLightboxOpen(false)}
-                className="rounded-lg p-1 text-dim hover:bg-white/10 hover:text-[var(--paper)]"
+                className="rounded-lg p-1 text-dim hover:bg-white/10 hover:text-[var(--paper)] cursor-pointer"
               >
                 <XCircle className="h-5 w-5" />
               </button>

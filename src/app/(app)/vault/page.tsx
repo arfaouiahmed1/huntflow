@@ -29,6 +29,7 @@ import {
 import { useApp } from "@/context/AppContext";
 import { useToast } from "@/components/ui/Toaster";
 import { Button } from "@/components/ui/Button";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import Select from "@/components/ui/Select";
 import DateField from "@/components/ui/DateField";
 import ProfileCoach from "@/components/ProfileCoach";
@@ -118,13 +119,19 @@ function ProfileSyncBadge({ saving }: { saving: boolean }) {
 }
 
 export default function VaultPage() {
-  const { profile, updateProfile, importLinkedInProfile } = useApp();
+  const { profile, dataReady, updateProfile, importLinkedInProfile } = useApp();
   const { linkedin: linkedinOn } = useFeatures();
   const { success, error, warn } = useToast();
   const [activeTab, setActiveTab] = useState<"info" | "documents">("info");
 
-  // Profile Form State
+  // Profile Form State — resync once SQLite hydration completes if user hasn't edited yet.
   const [profileForm, setProfileForm] = useState(profile);
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [syncedProfile, setSyncedProfile] = useState(profile);
+  if (dataReady && profile !== syncedProfile && !profileDirty) {
+    setSyncedProfile(profile);
+    setProfileForm(profile);
+  }
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
   const [importingProfile, setImportingProfile] = useState(false);
@@ -186,6 +193,8 @@ export default function VaultPage() {
         throw new Error(msg);
       }
       updateProfile(profileForm);
+      setProfileDirty(false);
+      setSyncedProfile(profileForm);
       success("My Info profile updated & synchronized with SQLite!");
     } catch (e) {
       error(e instanceof Error ? e.message : "Failed to save profile.");
@@ -569,50 +578,62 @@ export default function VaultPage() {
             {/* General Info */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <label className="text-xs font-medium text-dim mb-1 block">Full Name *</label>
+                <label htmlFor="vault-profile-name" className="text-xs font-medium text-dim mb-1 block">Full Name *</label>
                 <input
+                  id="vault-profile-name"
                   type="text"
                   value={profileForm.name}
+                  aria-invalid={Boolean(profileErrors.name)}
+                  aria-describedby={profileErrors.name ? "vault-profile-name-err" : undefined}
                   onChange={(e) => {
+                    setProfileDirty(true);
                     setProfileForm({ ...profileForm, name: e.target.value });
                     if (profileErrors.name) setProfileErrors((p) => ({ ...p, name: "" }));
                   }}
                   className={cn(inputClass, profileErrors.name && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.name && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.name}</p>
+                  <p id="vault-profile-name-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.name}</p>
                 )}
               </div>
 
               <div>
-                <label className="text-xs font-medium text-dim mb-1 block">Email Address *</label>
+                <label htmlFor="vault-profile-email" className="text-xs font-medium text-dim mb-1 block">Email Address *</label>
                 <input
+                  id="vault-profile-email"
                   type="email"
                   value={profileForm.email}
+                  aria-invalid={Boolean(profileErrors.email)}
+                  aria-describedby={profileErrors.email ? "vault-profile-email-err" : undefined}
                   onChange={(e) => {
+                    setProfileDirty(true);
                     setProfileForm({ ...profileForm, email: e.target.value });
                     if (profileErrors.email) setProfileErrors((p) => ({ ...p, email: "" }));
                   }}
                   className={cn(inputClass, profileErrors.email && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.email && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.email}</p>
+                  <p id="vault-profile-email-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.email}</p>
                 )}
               </div>
 
               <div>
-                <label className="text-xs font-medium text-dim mb-1 block">Phone Number</label>
+                <label htmlFor="vault-profile-phone" className="text-xs font-medium text-dim mb-1 block">Phone Number</label>
                 <input
+                  id="vault-profile-phone"
                   type="text"
                   value={profileForm.phone}
+                  aria-invalid={Boolean(profileErrors.phone)}
+                  aria-describedby={profileErrors.phone ? "vault-profile-phone-err" : undefined}
                   onChange={(e) => {
+                    setProfileDirty(true);
                     setProfileForm({ ...profileForm, phone: e.target.value });
                     if (profileErrors.phone) setProfileErrors((p) => ({ ...p, phone: "" }));
                   }}
                   className={cn(inputClass, profileErrors.phone && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.phone && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.phone}</p>
+                  <p id="vault-profile-phone-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.phone}</p>
                 )}
               </div>
             </div>
@@ -1272,13 +1293,13 @@ export default function VaultPage() {
                       >
                         <Eye className="h-3.5 w-3.5" /> Inspect
                       </button>
-                      <button
-                        onClick={() => handleDelete(doc.id)}
-                        aria-label={`Delete ${doc.filename}`}
-                        className="text-dim hover:text-[var(--coral)] transition-colors p-1.5"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <ConfirmAction
+                        label={<Trash2 className="h-4 w-4" />}
+                        confirmLabel="Delete"
+                        triggerAriaLabel={`Delete ${doc.filename}`}
+                        triggerClassName="p-1.5"
+                        onConfirm={() => handleDelete(doc.id)}
+                      />
                     </div>
                   </div>
                 ))}

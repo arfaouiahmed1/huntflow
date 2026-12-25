@@ -40,6 +40,7 @@ import ResumePdfPreview from "@/components/resume/ResumePdfPreview";
 import ResumeHtmlFallback from "@/components/resume/ResumeHtmlFallback";
 import ResumeCompileControls from "@/components/resume/ResumeCompileControls";
 import { renderTypstResume } from "@/lib/pdf/typstRenderer";
+import { RESUME_TEMPLATES } from "@/lib/pdf/resumeTemplatesMeta";
 import ResumeVariantsManager from "@/components/resume/ResumeVariantsManager";
 import Modal from "@/components/ui/Modal";
 
@@ -51,81 +52,14 @@ interface ChatMessage {
   timestamp: string;
 }
 
-interface TemplateMeta {
-  id: string;
-  name: string;
-  desc: string;
-  badge: string;
-  kind: "resume" | "cv" | "both";
-  font: string;
-  accent: string;
+function base64ToUint8Array(base64: string): Uint8Array {
+  const binary = window.atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
-
-const ALL_TEMPLATES: TemplateMeta[] = [
-  {
-    id: "classic-ats",
-    name: "Classic ATS Standard",
-    desc: "Single-column Helvetica. 100% ATS parser guarantee, minimal decoration, highest acceptance rate.",
-    badge: "100% ATS Score",
-    kind: "resume",
-    font: "font-sans",
-    accent: "bg-neutral-900",
-  },
-  {
-    id: "modern-professional",
-    name: "Modern Tech",
-    desc: "Clean two-tone headers with deep blue accent bar. Tech-optimized single column layout.",
-    badge: "98% ATS Score",
-    kind: "resume",
-    font: "font-sans",
-    accent: "bg-sky-700",
-  },
-  {
-    id: "technical-modern",
-    name: "Technical Modern",
-    desc: "High-density technical layout for senior software, ML, and systems engineers.",
-    badge: "96% ATS Score",
-    kind: "resume",
-    font: "font-mono",
-    accent: "bg-teal-700",
-  },
-  {
-    id: "minimal-clean",
-    name: "Minimal Clean",
-    desc: "Quiet typography, generous whitespace, single teal accent line.",
-    badge: "98% ATS Score",
-    kind: "resume",
-    font: "font-sans",
-    accent: "bg-emerald-700",
-  },
-  {
-    id: "executive",
-    name: "Executive Serif",
-    desc: "Times-based classic look for senior & leadership profiles. Small-caps section headers.",
-    badge: "92% ATS Score",
-    kind: "both",
-    font: "font-serif",
-    accent: "bg-stone-900",
-  },
-  {
-    id: "tabular-german",
-    name: "German Tabellarischer CV",
-    desc: "DACH standard format with date/location column and structured sections.",
-    badge: "95% ATS Score",
-    kind: "cv",
-    font: "font-sans",
-    accent: "bg-zinc-800",
-  },
-  {
-    id: "modern-french",
-    name: "French Standard CV",
-    desc: "Clean European format with structured competencies and detailed career timeline.",
-    badge: "94% ATS Score",
-    kind: "cv",
-    font: "font-sans",
-    accent: "bg-blue-800",
-  },
-];
 
 const QUICK_PROMPTS = [
   { label: "🎯 ATS Keyword Polish", prompt: "Analyze this resume against modern ATS algorithms and optimize keyword density without keyword stuffing." },
@@ -138,22 +72,17 @@ const QUICK_PROMPTS = [
 function profileToResume(profile: ReturnType<typeof useApp>["profile"]): ResumeContent {
   return {
     header: {
-      name: profile.name || "Alex Johnson",
-      title: profile.targetTitle || "Senior Full-Stack Engineer",
-      email: profile.email || "alex@example.com",
-      phone: profile.phone || "+1 (555) 234-5678",
-      location: profile.location || "San Francisco, CA",
-      linkedin: profile.linkedin || "linkedin.com/in/alexjohnson",
-      github: profile.github || "github.com/alexjohnson",
-      portfolio: profile.portfolio || "alexjohnson.dev",
+      name: profile.name || "",
+      title: profile.targetTitle || "",
+      email: profile.email || "",
+      phone: profile.phone || "",
+      location: profile.location || "",
+      linkedin: profile.linkedin || "",
+      github: profile.github || "",
+      portfolio: profile.portfolio || "",
     },
-    summary:
-      profile.summary ||
-      "Results-driven Senior Full-Stack Engineer with 6+ years of experience designing, scaling, and maintaining distributed web applications and AI-integrated developer tooling.",
-    skills:
-      profile.skills && profile.skills.length > 0
-        ? profile.skills
-        : ["TypeScript", "React", "Next.js", "Node.js", "Python", "PostgreSQL", "Docker", "AWS", "GraphQL", "Tailwind CSS"],
+    summary: profile.summary || "",
+    skills: profile.skills && profile.skills.length > 0 ? profile.skills : [],
     experience:
       profile.experience && profile.experience.length > 0
         ? profile.experience.map((e) => ({
@@ -162,27 +91,7 @@ function profileToResume(profile: ReturnType<typeof useApp>["profile"]): ResumeC
             duration: e.duration,
             bullets: e.bulletPoints || [],
           }))
-        : [
-            {
-              role: "Lead Full-Stack Engineer",
-              company: "Nexus Tech Solutions",
-              duration: "2022 — Present",
-              bullets: [
-                "Spearheaded redesign of core microservices platform, slashing API p99 latency by 42% for 2M+ active users.",
-                "Engineered automated CI/CD pipeline using GitHub Actions, shortening deployment cycles from 3 days to under 15 minutes.",
-                "Mentored a team of 6 engineers across frontend and distributed systems engineering.",
-              ],
-            },
-            {
-              role: "Senior Software Engineer",
-              company: "CloudScale Systems",
-              duration: "2020 — 2022",
-              bullets: [
-                "Architected low-latency caching layer reducing backend database load by 35%.",
-                "Authored RFCs for cross-team event bus architecture adopting Apache Kafka.",
-              ],
-            },
-          ],
+        : [],
     education:
       profile.education && profile.education.length > 0
         ? profile.education.map((ed) => ({
@@ -190,31 +99,31 @@ function profileToResume(profile: ReturnType<typeof useApp>["profile"]): ResumeC
             school: ed.school,
             year: ed.year,
           }))
-        : [
-            {
-              degree: "B.S. in Computer Science",
-              school: "University of California, Berkeley",
-              year: "2016 — 2020",
-            },
-          ],
-    projects: [
-      {
-        name: "HuntFlow Career Engine",
-        tech: "Next.js, TypeScript, SQLite, Typst",
-        link: "github.com/huntflow/core",
-        bullets: [
-          "Built high-performance local-first career operating system with instant <30ms Typst typesetting engine.",
-        ],
-      },
-    ],
+        : [],
+    projects: [],
   };
 }
 
+function hasResumeContent(r: ResumeContent): boolean {
+  return Boolean(
+    r.header?.name?.trim() ||
+      r.summary?.trim() ||
+      (r.skills && r.skills.length > 0) ||
+      (r.experience && r.experience.length > 0) ||
+      (r.education && r.education.length > 0) ||
+      (r.projects && r.projects.length > 0)
+  );
+}
+
 export default function ResumeStudioPage() {
-  const { profile, updateProfile, applications } = useApp();
+  const { profile, updateProfile, applications, updateApplication, dataReady } = useApp();
   const { success, error: errToast } = useToast();
 
   const [resume, setResume] = useState<ResumeContent>(() => profileToResume(profile));
+  const [resumeDirty, setResumeDirty] = useState(false);
+  const hydratedProfileSyncedRef = useRef(false);
+  const jobParamAppliedRef = useRef(false);
+  const pdfObjectUrlRef = useRef<string | null>(null);
   const [history, setHistory] = useState<ResumeContent[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string>("");
   const [selectedTemplate, setSelectedTemplate] = useState<string>("classic-ats");
@@ -226,6 +135,7 @@ export default function ResumeStudioPage() {
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfState, setPdfState] = useState<"idle" | "compiling" | "ready" | "no-tex" | "error">("idle");
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [typstNotice, setTypstNotice] = useState<string | null>(null);
   const [compiledTex, setCompiledTex] = useState<string | null>(null);
   const [compileToken, setCompileToken] = useState<string | null>(null);
   const [compileLatencyMs, setCompileLatencyMs] = useState<number | null>(null);
@@ -251,7 +161,7 @@ export default function ResumeStudioPage() {
   ]);
 
   const filteredTemplates = useMemo(
-    () => ALL_TEMPLATES.filter((t) => t.kind === docKind || t.kind === "both"),
+    () => RESUME_TEMPLATES.filter((t) => t.kinds.includes(docKind)),
     [docKind]
   );
 
@@ -275,6 +185,39 @@ export default function ResumeStudioPage() {
   const [chatInput, setChatInput] = useState("");
   const [copilotBusy, setCopilotBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!dataReady || hydratedProfileSyncedRef.current || resumeDirty) return;
+    hydratedProfileSyncedRef.current = true;
+    setResume(profileToResume(profile));
+  }, [dataReady, profile, resumeDirty]);
+
+  useEffect(() => {
+    if (!dataReady || jobParamAppliedRef.current) return;
+    jobParamAppliedRef.current = true;
+    const jobParam = new URLSearchParams(window.location.search).get("job");
+    if (jobParam && applications.some((app) => app.id === jobParam)) {
+      setSelectedJobId(jobParam);
+    }
+  }, [dataReady, applications]);
+
+  const setManagedPdfUrl = useCallback((nextUrl: string | null, isObjectUrl = false) => {
+    if (pdfObjectUrlRef.current && pdfObjectUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(pdfObjectUrlRef.current);
+      pdfObjectUrlRef.current = null;
+    }
+    if (isObjectUrl && nextUrl) {
+      pdfObjectUrlRef.current = nextUrl;
+    }
+    setPdfUrl(nextUrl);
+  }, []);
+
+  useEffect(() => () => {
+    if (pdfObjectUrlRef.current) {
+      URL.revokeObjectURL(pdfObjectUrlRef.current);
+      pdfObjectUrlRef.current = null;
+    }
+  }, []);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const previewContainerRef = useRef<HTMLDivElement>(null);
@@ -331,36 +274,61 @@ export default function ResumeStudioPage() {
     updateLatexPreview(resume, selectedTemplate);
   }, [resume, selectedTemplate, updateLatexPreview]);
 
-  const compilePreview = useCallback(async () => {
+  const compilePreview = useCallback(async (overrideEngine?: "latex" | "typst") => {
+    const activeEngine = overrideEngine ?? engine;
     setPdfState("compiling");
     setPdfError(null);
+    setTypstNotice(null);
     const start = Date.now();
 
-    if (engine === "typst") {
+    if (activeEngine === "typst") {
       try {
         const res = await fetch("/api/resume/compile-typst", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ content: resume, templateId: selectedTemplate }),
         });
-        const data = await res.json();
+        const data = (await res.json()) as {
+          ok?: boolean;
+          pdfBase64?: string;
+          pdfAvailable?: boolean;
+          unavailableReason?: string;
+          durationMs?: number;
+          error?: string;
+        };
         setCompileLatencyMs(data.durationMs || Date.now() - start);
-        if (data.ok && data.pdfBase64) {
-          const blob = new Blob([Buffer.from(data.pdfBase64, "base64")], { type: "application/pdf" });
+        if (!res.ok || data.ok === false) {
+          setManagedPdfUrl(null);
+          setPdfError(data.error ?? "Typst compilation failed");
+          setPdfState("error");
+          return;
+        }
+        if (data.pdfAvailable && data.pdfBase64) {
+          const bytes = base64ToUint8Array(data.pdfBase64);
+          const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
           const url = URL.createObjectURL(blob);
-          setPdfUrl(url);
+          setManagedPdfUrl(url, true);
           setPdfState("ready");
         } else {
-          setPdfState("ready"); // HTML preview fallback
+          setManagedPdfUrl(null);
+          setTypstNotice(
+            data.unavailableReason || "Typst CLI is not installed locally — showing HTML preview below."
+          );
+          setPdfState("idle");
         }
-      } catch {
-        setPdfState("ready");
+      } catch (e: unknown) {
+        setManagedPdfUrl(null);
+        setPdfError(e instanceof Error ? e.message : String(e));
+        setPdfState("error");
       }
       return;
     }
 
     // LaTeX engine
-    if (!latexSource.trim()) return;
+    if (!latexSource.trim()) {
+      setPdfState("idle");
+      return;
+    }
     try {
       const compileRes = await fetch("/api/resume/compile", {
         method: "POST",
@@ -371,37 +339,46 @@ export default function ResumeStudioPage() {
       setCompileLatencyMs(Date.now() - start);
       if (compileData.ok && compileData.token) {
         setCompileToken(compileData.token);
-        setPdfUrl(`/api/resume/compile?token=${compileData.token}`);
+        setManagedPdfUrl(`/api/resume/compile?token=${compileData.token}`, false);
         setCompiledTex(latexSource);
         setPdfState("ready");
       } else {
-        setPdfError(compileData.error?.message ?? "Compile failed");
-        setPdfState("error");
+        const errMsg = compileData.error?.message ?? "Compile failed";
+        if (errMsg.includes("No LaTeX engine")) {
+          setManagedPdfUrl(null);
+          setPdfState("no-tex");
+        } else {
+          setManagedPdfUrl(null);
+          setPdfError(errMsg);
+          setPdfState("error");
+        }
       }
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
+      setManagedPdfUrl(null);
       if (msg.includes("No LaTeX engine")) setPdfState("no-tex");
       else {
         setPdfError(msg);
         setPdfState("error");
       }
     }
-  }, [engine, resume, selectedTemplate, latexSource]);
+  }, [engine, resume, selectedTemplate, latexSource, setManagedPdfUrl]);
 
   const compileSynctex = useCallback(async () => {
-    await compilePreview();
+    await compilePreview("latex");
   }, [compilePreview]);
 
   useEffect(() => {
-    if (latexSource && pdfState === "idle") {
+    if (latexSource && pdfState === "idle" && !typstNotice) {
       void compilePreview();
     }
-  }, [latexSource, pdfState, compilePreview]);
+  }, [latexSource, pdfState, typstNotice, compilePreview]);
 
   const applyUpdate = (newResume: ResumeContent, saveHistory = true) => {
     if (saveHistory) {
       setHistory((prev) => [resume, ...prev.slice(0, 10)]);
     }
+    setResumeDirty(true);
     setResume(newResume);
   };
 
@@ -409,6 +386,7 @@ export default function ResumeStudioPage() {
     if (history.length === 0) return;
     const [previous, ...rest] = history;
     setHistory(rest);
+    setResumeDirty(true);
     setResume(previous);
     success("Reverted to previous version.");
   };
@@ -540,14 +518,26 @@ export default function ResumeStudioPage() {
 
   const handleToggleDocKind = (kind: "resume" | "cv") => {
     setDocKind(kind);
-    const target = ALL_TEMPLATES.find((t) => t.kind === kind || t.kind === "both")?.id || (kind === "cv" ? "tabular-german" : "classic-ats");
+    const target =
+      RESUME_TEMPLATES.find((t) => t.kinds.includes(kind))?.id ||
+      (kind === "cv" ? "tabular-german" : "classic-ats");
     setSelectedTemplate(target);
-    handleSendMessage(`Switch mode to ${kind.toUpperCase()}. Rebuild and format my profile for a ${kind === "cv" ? "comprehensive, detailed multi-page curriculum vitae" : "compact 1-page high-impact industry resume"}.`);
   };
 
   const handleTemplateChange = (templateId: string) => {
     setSelectedTemplate(templateId);
-    handleSendMessage(`Rebuild and format my ${docKind.toUpperCase()} according to the ${templateId} template layout.`);
+  };
+
+  const attachToJob = () => {
+    if (!selectedJob) return;
+    const content = engine === "typst" ? typstSource || latexSource : latexSource || typstSource;
+    updateApplication(selectedJob.id, {
+      documents: {
+        ...(selectedJob.documents ?? {}),
+        tailoredResume: content,
+      },
+    });
+    success(`Attached ${docKind.toUpperCase()} to ${selectedJob.company} — ${selectedJob.title}.`);
   };
 
   const downloadPdf = async () => {
@@ -559,16 +549,26 @@ export default function ResumeStudioPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ content: resume, templateId: selectedTemplate }),
         });
-        const data = await res.json();
-        if (data.ok && data.pdfBase64) {
-          const blob = new Blob([Buffer.from(data.pdfBase64, "base64")], { type: "application/pdf" });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          pdfAvailable?: boolean;
+          pdfBase64?: string;
+          unavailableReason?: string;
+        };
+        if (data.ok && data.pdfAvailable && data.pdfBase64) {
+          const bytes = base64ToUint8Array(data.pdfBase64);
+          const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
           const url = URL.createObjectURL(blob);
           const a = document.createElement("a");
           a.href = url;
-          a.download = `${resume.header.name.replace(/\s+/g, "_")}_Resume.pdf`;
+          a.download = `${(resume.header.name || "Resume").replace(/\s+/g, "_")}_Resume.pdf`;
           a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 10_000);
           success("Typst PDF generated and downloaded!");
           return;
+        }
+        if (data.unavailableReason) {
+          setTypstNotice(data.unavailableReason);
         }
       }
 
@@ -739,7 +739,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             <button
               onClick={() => {
                 setEngine("typst");
-                void compilePreview();
+                void compilePreview("typst");
               }}
               className={cn(
                 "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
@@ -755,7 +755,7 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             <button
               onClick={() => {
                 setEngine("latex");
-                void compilePreview();
+                void compilePreview("latex");
               }}
               className={cn(
                 "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
@@ -997,6 +997,28 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
             </div>
           )}
 
+          {dataReady && !hasResumeContent(resume) && (
+            <div className="w-full max-w-xl rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-6 text-center">
+              <FileText className="mx-auto h-7 w-7 text-dim" />
+              <h3 className="mt-3 text-sm font-semibold text-[var(--paper)]">Your profile is empty</h3>
+              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-dim">
+                Resume Studio never fills in placeholder jobs or metrics. Add your real details in the Profile Vault or import an existing resume to start tailoring.
+              </p>
+              <a
+                href="/vault"
+                className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20"
+              >
+                Open Profile Vault
+              </a>
+            </div>
+          )}
+
+          {typstNotice && engine === "typst" && (
+            <div className="w-full max-w-xl rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+              {typstNotice}
+            </div>
+          )}
+
           <ResumePdfPreview
             pdfUrl={pdfUrl}
             pdfState={pdfState}
@@ -1059,15 +1081,22 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
               />
             </div>
             <div className="text-[10px] text-dim space-y-1 pt-1">
-              <div className="flex items-center justify-between">
-                <span>Standard Section Headings</span>
-                <span className="text-emerald-400 font-mono">100% Passed</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Quantified Bullet Impact</span>
-                <span className="text-emerald-400 font-mono">92% High</span>
-              </div>
-              <div className="flex items-center justify-between">
+              {atsReport.checks
+                .filter((check) => check.weight > 0)
+                .map((check) => (
+                  <div key={check.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate">{check.label}</span>
+                    <span
+                      className={cn(
+                        "shrink-0 font-mono",
+                        check.ok ? "text-emerald-400" : "text-amber-400"
+                      )}
+                    >
+                      {check.ok ? "Pass" : "Needs work"}
+                    </span>
+                  </div>
+                ))}
+              <div className="flex items-center justify-between pt-0.5 border-t border-[var(--line)]/60">
                 <span>Estimated Print Pages</span>
                 <span className="text-[var(--paper)] font-mono">{atsReport.estimatedPages} Page</span>
               </div>
@@ -1125,6 +1154,16 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
               ariaLabel="Tailor for Target Job"
               className="w-full"
             />
+            {selectedJob && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={attachToJob}
+                className="w-full justify-center border-[var(--chartreuse)]/30 text-[var(--chartreuse)] hover:bg-[var(--chartreuse)]/10"
+              >
+                <Save className="h-3.5 w-3.5" /> Attach to Job
+              </Button>
+            )}
           </div>
 
           {/* Template Switcher */}
@@ -1155,12 +1194,13 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
                       <span className="text-xs font-bold tracking-tight text-[var(--paper)] group-hover:text-[var(--chartreuse)] transition-colors">
                         {tmpl.name}
                       </span>
-                      <span className="shrink-0 text-[9px] font-mono font-bold tracking-wide text-[var(--chartreuse)] bg-[var(--chartreuse)]/10 px-2 py-0.5 rounded-full border border-[var(--chartreuse)]/20">
-                        {tmpl.badge}
+                      <span className="shrink-0 text-[9px] font-mono font-semibold tracking-wide text-dim bg-white/[0.04] px-2 py-0.5 rounded-full border border-[var(--line)]">
+                        {tmpl.recommendedFor[0] || tmpl.fontFamily}
                       </span>
                     </div>
 
-                    <p className="text-[10px] text-dim leading-relaxed">{tmpl.desc}</p>
+                    <p className="text-[10px] text-dim leading-relaxed">{tmpl.description}</p>
+                    <p className="text-[9px] font-mono text-dim/80">{tmpl.fontFamily}</p>
                   </div>
                 );
               })}
@@ -1179,18 +1219,19 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
         </div>
       </div>
 
-      {showVariantsModal && (
-        <Modal open={showVariantsModal} onClose={() => setShowVariantsModal(false)} title="Resume Archetypes & Conversion Funnels" wide>
-          <ResumeVariantsManager
-            onSelectVariant={(variant) => {
-              setResume(variant.content);
-              setSelectedTemplate(variant.templateId || "classic-ats");
-              setShowVariantsModal(false);
-              success(`Loaded archetype "${variant.name}" into editor.`);
-            }}
-          />
-        </Modal>
-      )}
+      <Modal open={showVariantsModal} onClose={() => setShowVariantsModal(false)} title="Resume Archetypes & Conversion Funnels" wide>
+        <ResumeVariantsManager
+          currentResume={resume}
+          currentTemplateId={selectedTemplate}
+          onSelectVariant={(variant) => {
+            setResumeDirty(true);
+            setResume(variant.content);
+            setSelectedTemplate(variant.templateId || "classic-ats");
+            setShowVariantsModal(false);
+            success(`Loaded archetype "${variant.name}" into editor.`);
+          }}
+        />
+      </Modal>
     </div>
   );
 }

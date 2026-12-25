@@ -1,5 +1,6 @@
 "use client";
 
+import { useApp } from "@/context/AppContext";
 import { useState } from "react";
 import { Award, BadgeCheck, Building2, Copy, FileSignature, Layers, Mail, MessageSquare, ShieldCheck, Sparkles, DollarSign, Check, Send } from "lucide-react";
 import { JobApplication } from "@/types";
@@ -43,6 +44,7 @@ function OutputCard({ icon: Icon, label, accent, children, copyText, copyLabel }
 }
 
 export default function AgentOutputsDashboard({ job }: { job: JobApplication }) {
+  const { profile } = useApp();
   const [mode, setMode] = useState<ViewMode>("cards");
   const [showTieredInterview, setShowTieredInterview] = useState(false);
   const [showOutreachSequence, setShowOutreachSequence] = useState(false);
@@ -170,7 +172,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
           <OutreachSequenceView
             plan={generateOutreachSequence(
               { company: job.company, title: job.title, url: job.url, jobDescription: job.jobDescription },
-              { name: "Candidate", topSkills: matching.length ? matching : ["Software Engineering"] }
+              { name: profile.name?.trim() || "[Your Name]", topSkills: matching.length ? matching : ["Software Engineering"] }
             )}
           />
         </div>
@@ -187,7 +189,7 @@ export default function AgentOutputsDashboard({ job }: { job: JobApplication }) 
         </div>
       )}
 
-      <p className="flex items-center gap-1.5 text-[10px] text-dim"><Award className="h-3 w-3 text-[var(--chartreuse)]" /> Grounded: skills are subset of your profile, missing are disjoint, ATS is parser-capped — nothing hallucinated.</p>
+      <p className="flex items-center gap-1.5 text-[11px] text-dim"><Award className="h-3 w-3 text-[var(--chartreuse)]" /> Grounded in profile and vault inputs — verify all claims before sending.</p>
     </div>
   );
 }

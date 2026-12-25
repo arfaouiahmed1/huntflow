@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   LayoutGrid,
   CreditCard,
@@ -16,7 +17,6 @@ import { Button } from "@/components/ui/Button";
 import { JobSwipeDeck } from "@/components/crawler/JobSwipeDeck";
 import { JobMatrixView } from "@/components/crawler/JobMatrixView";
 import { EmployerReviewModal } from "@/components/crawler/EmployerReviewModal";
-import JobDetailDrawer from "@/components/JobDetailDrawer";
 import CompanyDiscoveryModal from "@/components/crawler/CompanyDiscoveryModal";
 import { dedupKey, collapseDuplicateJobs } from "@/lib/dedup";
 import { BoardLiveGrid } from "@/components/crawler/BoardLiveCard";
@@ -75,6 +75,7 @@ interface InboxCounts {
   pending: number;
 }
 export default function JobsPage() {
+  const router = useRouter();
   const { agent: agentOn } = useFeatures();
   const {
     profile,
@@ -88,7 +89,6 @@ export default function JobsPage() {
 
   // Defaults from Settings → Workspace → Defaults & display (localStorage; server falls back to deck).
   const [viewMode, setViewMode] = useState<"deck" | "matrix">(() => getStoredWorkspacePrefs().jobsView);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   // Discovery Inbox: unreviewed crawler queue. Crawling only enqueues;
   // swipe-right promotes into the tracker, swipe-left dismisses the inbox row.
   const [jobs, setJobs] = useState<JobApplication[]>([]);
@@ -157,9 +157,10 @@ export default function JobsPage() {
   const runCrawl = useCallback(async () => {
     const startedAt = new Date().toISOString();
     const searchTerm = keyword.trim() || "developer";
+    const clientRunId = `run_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setCrawling(true);
     setOffline(false);
-    setLiveRunId(null);
+    setLiveRunId(clientRunId);
     setCrawlNotice(null);
     try {
       const concurrency = cloudinarySettings.concurrency || 1;
@@ -167,6 +168,7 @@ export default function JobsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          runId: clientRunId,
           channel: channel === "without_whiteboards" ? "ats" : channel,
           keyword: searchTerm,
           filters: {
@@ -276,7 +278,7 @@ export default function JobsPage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || data?.success === false) throw new Error(data?.error || `Could not save the search (HTTP ${res.status}).`);
-      success("Saved search registered! The crawler will monitor this query automatically.");
+      success("Saved search registered. Monitoring runs when the background crawler worker is active.");
     } catch (err) {
       error(err instanceof Error ? err.message : "Could not save the search.");
     }
@@ -378,6 +380,17 @@ export default function JobsPage() {
       if (promoted) reportBatch("Auto-apply", await triggerAutoApplyBatch([promoted.id], { submit: false }));
     },
     [promoteInbox, triggerAutoApplyBatch, reportBatch]
+  );
+
+  const handleTailorJob = useCallback(
+    (job: JobApplication) => {
+      void (async () => {
+        const promoted = await promoteInbox(job);
+        const targetId = promoted?.id ?? job.id;
+        router.push(`/resume?job=${encodeURIComponent(targetId)}`);
+      })();
+    },
+    [promoteInbox, router]
   );
 
   const handleSave = useCallback(
@@ -616,10 +629,10 @@ export default function JobsPage() {
           <div className="mb-3 flex items-center gap-2">
             <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--chartreuse)]" />
             <span className="text-[11px] font-bold uppercase tracking-[0.15em] text-[var(--paper)]">Live crawler telemetry</span>
-            <span className="font-mono text-[10px] text-dim">run {liveRunId ?? lastCrawl?.runId ?? "active"}</span>
+            <span className="font-mono text-[10px] text-dim">run {liveRunId ?? "active"}</span>
           </div>
           <BoardLiveGrid
-            runId={liveRunId ?? lastCrawl?.runId ?? null}
+            runId={liveRunId}
             sources={sources.map((s: CrawlerSourcePublic) => ({ id: s.id, name: s.name, category: s.channel, type: "static" as const, url: s.attribution?.url || "", enabledByDefault: s.enabled }))}
             concurrency={workerCount}
             selectedIds={new Set(sources.filter((s: CrawlerSourcePublic) => s.enabled).map((s: CrawlerSourcePublic) => s.id))}
@@ -630,8 +643,8 @@ export default function JobsPage() {
       {/* Zero filter state */}
       {hasZeroFilterResult && (
         <div className="p-8 rounded-3xl border border-[var(--line)] bg-white/[0.015] text-center space-y-3">
-          <FilterX className="h-8 w-8 text-amber-400 mx-auto" />
-          <h3 className="text-sm font-semibold text-white">No postings match current active filters</h3>
+          <FilterX className="h-8 w-8 text-[var(--amber)] mx-auto" />
+          <h3 className="text-sm font-semibold text-[var(--paper)]">No postings match current active filters</h3>
           <p className="text-xs text-[var(--paper-dim)] max-w-md mx-auto">
             {jobs.length} roles are waiting in the inbox, but active region, seniority, visa, or salary filters filtered them out.
           </p>
@@ -639,7 +652,7 @@ export default function JobsPage() {
             type="button"
             variant="outline"
             onClick={() => setFacets({})}
-            className="text-xs border-[var(--line)] text-[var(--paper)] hover:text-white"
+            className="text-xs border-[var(--line)] text-[var(--paper)]"
           >
             Clear active filters
           </Button>
@@ -666,10 +679,10 @@ export default function JobsPage() {
           <div className="flex items-center rounded-xl border border-[var(--line)] bg-white/[0.02] p-0.5">
             <button
               onClick={() => setViewMode("deck")}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === "deck"
-                  ? "bg-[var(--chartreuse)] text-black"
-                  : "text-dim hover:text-white"
+                  ? "bg-[var(--chartreuse)] text-[var(--ink)]"
+                  : "text-dim hover:text-[var(--paper)]"
               }`}
             >
               <CreditCard className="h-3.5 w-3.5" />
@@ -677,10 +690,10 @@ export default function JobsPage() {
             </button>
             <button
               onClick={() => setViewMode("matrix")}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                 viewMode === "matrix"
-                  ? "bg-[var(--chartreuse)] text-black"
-                  : "text-dim hover:text-white"
+                  ? "bg-[var(--chartreuse)] text-[var(--ink)]"
+                  : "text-dim hover:text-[var(--paper)]"
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
@@ -705,11 +718,10 @@ export default function JobsPage() {
       {visibleJobs.length > 0 && viewMode === "deck" && (
         <JobSwipeDeck
           jobs={visibleJobs}
+          removesOnDecision
           onSave={handleSave}
           onAutoApply={agentOn ? autoApplyPromoted : undefined}
-          onTailor={(job) => {
-            void promoteInbox(job);
-          }}
+          onTailor={handleTailorJob}
           onReviewed={(job: JobApplication, reason?: string) => handleReviewed(job, reason)}
           onRunEmployerReview={handleOpenEmployerReview}
         />
@@ -720,9 +732,7 @@ export default function JobsPage() {
           jobs={visibleJobs}
           onSave={handleSave}
           onAutoApply={agentOn ? autoApplyPromoted : undefined}
-          onTailor={(job) => {
-            void promoteInbox(job);
-          }}
+          onTailor={handleTailorJob}
           onBatchSave={handleBatchSave}
           onBatchAutoApply={agentOn ? handleBatchAutoApply : undefined}
           onBatchMatch={handleBatchMatch}
@@ -735,19 +745,12 @@ export default function JobsPage() {
         onIngestCompany={handleIngestCompany}
       />
 
-      <JobDetailDrawer
-        jobId={activeJobId}
-        onClose={() => setActiveJobId(null)}
-      />
-
       <EmployerReviewModal
         open={reviewModalOpen}
         onClose={() => setReviewModalOpen(false)}
         job={reviewJob}
         review={reviewData}
-        onTailor={(job) => {
-          void decideInbox(job, "saved");
-        }}
+        onTailor={handleTailorJob}
       />
     </div>
   );

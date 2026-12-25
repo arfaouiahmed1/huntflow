@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Bell, Check, Plus, Trash2 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Button } from "@/components/ui/Button";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import DateField from "@/components/ui/DateField";
 import { dayDiff, formatDateOnly, todayDateOnly } from "@/lib/dateOnly";
 import { addDaysDateOnly, formatDueLabel } from "@/lib/dueItems";
@@ -144,14 +145,13 @@ export default function JobRemindersPanel({ jobId, compact = false }: JobReminde
                     )}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  aria-label="Delete reminder"
-                  onClick={() => deleteReminder(r.id)}
-                  className="shrink-0 rounded p-1 text-dim transition-colors hover:text-[var(--coral)] cursor-pointer"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+                <ConfirmAction
+                  label={<Trash2 className="h-3.5 w-3.5" />}
+                  confirmLabel="Delete"
+                  triggerAriaLabel="Delete reminder"
+                  triggerClassName="shrink-0 p-1"
+                  onConfirm={() => deleteReminder(r.id)}
+                />
               </li>
             );
           })}

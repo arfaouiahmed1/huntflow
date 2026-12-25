@@ -1,15 +1,14 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
  * Reusable, theme-consistent select dropdown (replaces native <select>).
  *
- * Matches the visual language of StatusSelect: a styled trigger that opens a
- * floating menu of options. Unlike native <select>, it renders identically
- * across all browsers instead of falling back to the OS widget.
+ * Matches the visual language of StatusSelect with full keyboard navigation:
+ * ArrowDown/ArrowUp/Home/End move focus, Enter/Space select, Escape closes.
  */
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -42,9 +41,23 @@ export default function Select<T extends string = string>({
   align?: "left" | "right";
 }) {
   const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const id = useId();
   const active = options.find((o) => o.value === value);
+
+  const enabledIndices = useMemo(
+    () => options.map((o, idx) => (o.disabled ? -1 : idx)).filter((idx) => idx >= 0),
+    [options]
+  );
+
+  const openMenu = () => {
+    if (disabled) return;
+    const selectedIdx = options.findIndex((o) => o.value === value && !o.disabled);
+    setActiveIndex(selectedIdx >= 0 ? selectedIdx : (enabledIndices[0] ?? -1));
+    setOpen(true);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -52,7 +65,32 @@ export default function Select<T extends string = string>({
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
+      }
+      if (enabledIndices.length === 0) return;
+      const pos = enabledIndices.indexOf(activeIndex);
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex(enabledIndices[(pos + 1) % enabledIndices.length]);
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex(enabledIndices[(pos - 1 + enabledIndices.length) % enabledIndices.length]);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        setActiveIndex(enabledIndices[0]);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        setActiveIndex(enabledIndices[enabledIndices.length - 1]);
+      } else if ((e.key === "Enter" || e.key === " ") && activeIndex >= 0 && options[activeIndex] && !options[activeIndex].disabled) {
+        e.preventDefault();
+        onChange(options[activeIndex].value);
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", onKey);
@@ -60,28 +98,35 @@ export default function Select<T extends string = string>({
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [activeIndex, enabledIndices, onChange, open, options]);
 
   return (
     <div className={cn("relative", className)} ref={ref}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? `${id}-menu` : undefined}
+        aria-activedescendant={open && activeIndex >= 0 ? `${id}-opt-${activeIndex}` : undefined}
         aria-label={ariaLabel}
-        onClick={() => {
-          if (!disabled) setOpen((o) => !o);
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={(e) => {
+          if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            e.preventDefault();
+            openMenu();
+          }
         }}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-1.5 text-xs text-paper outline-none transition-colors",
-          "hover:border-line/60 focus:border-chartreuse/50",
+          "flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-1.5 text-xs text-paper outline-none transition-colors",
+          "hover:border-line/60 focus-visible:border-chartreuse",
           disabled && "cursor-not-allowed opacity-50",
-          open && "border-chartreuse/50"
+          open && "border-chartreuse"
         )}
       >
         <span className="flex min-w-0 items-center gap-2">
           {active?.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: active.dot }} />}
-          <span className={cn("truncate", active ? "text-paper" : "text-dim/70")}>
+          <span className={cn("truncate", active ? "text-paper" : "text-dim")}>
             {active ? active.label : placeholder}
           </span>
         </span>
@@ -98,37 +143,41 @@ export default function Select<T extends string = string>({
             menuClassName
           )}
         >
-          {options.map((o) => {
+          {options.map((o, idx) => {
             const activeOpt = o.value === value;
+            const highlighted = idx === activeIndex;
             return (
               <button
                 key={o.value}
+                id={`${id}-opt-${idx}`}
                 type="button"
                 role="option"
                 aria-selected={activeOpt}
                 aria-disabled={o.disabled}
                 disabled={o.disabled}
+                onMouseEnter={() => !o.disabled && setActiveIndex(idx)}
                 onClick={() => {
                   if (o.disabled) return;
                   onChange(o.value);
                   setOpen(false);
+                  triggerRef.current?.focus();
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
+                  "flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
                   o.disabled ? "cursor-not-allowed opacity-40" : "hover:bg-white/[0.05]",
+                  highlighted && "bg-white/[0.06]",
                   activeOpt ? "text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]"
                 )}
               >
                 {o.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: o.dot }} />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{o.label}</span>
-                  {o.hint && <span className="block truncate text-[10px] text-dim/70">{o.hint}</span>}
+                  {o.hint && <span className="block truncate text-[11px] text-dim">{o.hint}</span>}
                 </span>
                 {activeOpt && <Check className="h-3 w-3 shrink-0 text-[var(--chartreuse)]" />}
               </button>
             );
           })}
-          {options.length === 0 && <p className="px-2.5 py-2 text-xs text-dim/70">No options</p>}
         </div>
       )}
     </div>

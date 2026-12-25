@@ -31,6 +31,8 @@ import {
 import { useApp } from "@/context/AppContext";
 import { getStoredWorkspacePrefs, useFeatures } from "@/lib/workspacePrefs";
 import { scanGhostingRadar, GhostedApplication } from "@/lib/mail/ghostingRadar";
+import { todayDateOnly } from "@/lib/dateOnly";
+import { addDaysDateOnly } from "@/lib/dueItems";
 import { ApplicationStatus, LinkedInJob, EmployerReview, JobApplication, SkillsGapAnalysis } from "@/types";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toaster";
@@ -74,7 +76,7 @@ const SORT_OPTIONS: { id: SortKey; label: string }[] = [
 ];
 
 export default function TrackerPage() {
-  const { applications, dataReady, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, triggerAutoApply } = useApp();
+  const { applications, contacts, dataReady, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, adoptApplications, triggerAutoApply } = useApp();
   const router = useRouter();
   const openJob = useCallback((id: string) => router.push(`/jobs/${id}`), [router]);
   const { success, error } = useToast();
@@ -102,6 +104,35 @@ export default function TrackerPage() {
 
   const [selectedGhostedApp, setSelectedGhostedApp] = useState<GhostedApplication | null>(null);
   const [ghostFollowupCopied, setGhostFollowupCopied] = useState(false);
+
+  useEffect(() => {
+    if (!selectedGhostedApp) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedGhostedApp(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedGhostedApp]);
+
+  const ghostedRecipient = useMemo(() => {
+    if (!selectedGhostedApp) return "";
+    const compLower = selectedGhostedApp.company.trim().toLowerCase();
+    const match = contacts.find((c) => c.email && c.company?.trim().toLowerCase() === compLower);
+    return match?.email?.trim() || "";
+  }, [contacts, selectedGhostedApp]);
+
+  const logGhostFollowUp = useCallback(
+    (app: GhostedApplication, channelLabel: string) => {
+      const targetJob = applications.find((j) => j.id === app.jobId);
+      if (!targetJob) return;
+      const entry = `[${todayDateOnly()}] Follow-up (${channelLabel})${ghostedRecipient ? ` to ${ghostedRecipient}` : ""}`;
+      updateApplication(targetJob.id, {
+        followUpDue: addDaysDateOnly(7),
+        notes: targetJob.notes ? `${targetJob.notes}\n${entry}` : entry,
+      });
+    },
+    [applications, ghostedRecipient, updateApplication]
+  );
 
   const ghostedApplications = useMemo(
     () => scanGhostingRadar(applications, 14, profile.name || "Candidate", emails),
@@ -270,6 +301,7 @@ export default function TrackerPage() {
       });
       const data = await res.json();
       if (res.ok && data.review) {
+        if (data.job) adoptApplications([data.job]);
         setReviewData(data.review);
         setReviewModalOpen(true);
         success(`Employer Simulator evaluated ${job.title} — Acceptance Odds: ${data.review.acceptanceProbability}%`);
@@ -880,7 +912,7 @@ export default function TrackerPage() {
                     {jobs.length}
                   </motion.span>
                 </div>
-                <p className="mb-3 px-0.5 text-[10px] leading-snug text-dim/70">{col.hint}</p>
+                <p className="mb-3 px-0.5 text-[11px] leading-snug text-dim">{col.hint}</p>
                 <div className="flex flex-col gap-3">
                   {jobs.map((job, i) => (
                     <div key={job.id} className="space-y-1.5">
@@ -896,7 +928,7 @@ export default function TrackerPage() {
                     </div>
                   ))}
                   {jobs.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-[var(--line)]/50 p-6 text-center text-[11px] text-dim/50">
+                    <div className="rounded-2xl border border-dashed border-[var(--line)]/50 p-6 text-center text-[11px] text-dim">
                       {filter === "all" ? "No opportunities" : `Nothing in ${col.label.toLowerCase()} yet`}
                     </div>
                   )}
@@ -912,10 +944,16 @@ export default function TrackerPage() {
             <thead>
               <tr className="border-b border-[var(--line)] bg-white/[0.02] text-[10px] uppercase tracking-[0.18em] text-dim">
                 <th
-                  onClick={() => setSortKey(sortKey === "company" ? "newest" : "company")}
-                  className={cn("cursor-pointer select-none px-4 py-3 font-semibold hover:text-[var(--paper)]", sortKey === "company" && "text-[var(--chartreuse)]")}
+                  aria-sort={sortKey === "company" ? "ascending" : "none"}
+                  className={cn("select-none px-4 py-3 font-semibold", sortKey === "company" && "text-[var(--chartreuse)]")}
                 >
-                  <span className="inline-flex items-center gap-1">Position <ArrowUpDown className="h-3 w-3" /></span>
+                  <button
+                    type="button"
+                    onClick={() => setSortKey(sortKey === "company" ? "newest" : "company")}
+                    className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--paper)]"
+                  >
+                    Position <ArrowUpDown className="h-3 w-3" />
+                  </button>
                 </th>
                 <th className="px-4 py-3 font-semibold">Fit · Verdict</th>
                 {features.jobExtras && <th className="px-4 py-3 font-semibold">Salary intel</th>}
@@ -923,17 +961,29 @@ export default function TrackerPage() {
                 <th className="px-4 py-3 font-semibold">Location</th>
                 <th className="px-4 py-3 font-semibold">Salary</th>
                 <th
-                  onClick={() => setSortKey(sortKey === "match" ? "newest" : "match")}
-                  className={cn("cursor-pointer select-none px-4 py-3 font-semibold hover:text-[var(--paper)]", sortKey === "match" && "text-[var(--chartreuse)]")}
+                  aria-sort={sortKey === "match" ? "descending" : "none"}
+                  className={cn("select-none px-4 py-3 font-semibold", sortKey === "match" && "text-[var(--chartreuse)]")}
                 >
-                  <span className="inline-flex items-center gap-1">Match <ArrowUpDown className="h-3 w-3" /></span>
+                  <button
+                    type="button"
+                    onClick={() => setSortKey(sortKey === "match" ? "newest" : "match")}
+                    className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--paper)]"
+                  >
+                    Match <ArrowUpDown className="h-3 w-3" />
+                  </button>
                 </th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th
-                  onClick={() => setSortKey(sortKey === "applied" ? "newest" : "applied")}
-                  className={cn("cursor-pointer select-none px-4 py-3 font-semibold hover:text-[var(--paper)]", sortKey === "applied" && "text-[var(--chartreuse)]")}
+                  aria-sort={sortKey === "applied" ? "descending" : "none"}
+                  className={cn("select-none px-4 py-3 font-semibold", sortKey === "applied" && "text-[var(--chartreuse)]")}
                 >
-                  <span className="inline-flex items-center gap-1">Applied <ArrowUpDown className="h-3 w-3" /></span>
+                  <button
+                    type="button"
+                    onClick={() => setSortKey(sortKey === "applied" ? "newest" : "applied")}
+                    className="inline-flex cursor-pointer items-center gap-1 hover:text-[var(--paper)]"
+                  >
+                    Applied <ArrowUpDown className="h-3 w-3" />
+                  </button>
                 </th>
                 <th className="px-4 py-3 font-semibold">Explain</th>
               </tr>
@@ -942,8 +992,16 @@ export default function TrackerPage() {
               {sorted.map((job) => (
                 <tr
                   key={job.id}
+                  tabIndex={0}
                   onClick={() => openJob(job.id)}
-                  className="cursor-pointer border-b border-[var(--line)]/50 transition-colors hover:bg-white/[0.02]"
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      openJob(job.id);
+                    }
+                  }}
+                  className="cursor-pointer border-b border-[var(--line)]/50 transition-colors hover:bg-white/[0.02] focus-visible:bg-[var(--chartreuse)]/5"
                 >
                   <td className="px-4 py-3">
                     <p className="font-semibold text-[var(--paper)]">{job.title}</p>
@@ -1073,19 +1131,9 @@ export default function TrackerPage() {
         <JobSwipeDeck
           jobs={sorted}
           onAutoApply={features.agent ? (j) => triggerAutoApply(j.id, { submit: false }) : undefined}
-          onTailor={(j) => openJob(j.id)}
+          onTailor={(j) => router.push(`/resume?job=${encodeURIComponent(j.id)}`)}
           onRunEmployerReview={handleRunEmployerReview}
           onCrawlMore={handleCrawlWeb}
-          onSave={(j) => {
-            updateApplication(j.id, { status: "wishlist" });
-            success(`Saved "${j.title}" to wishlist.`);
-          }}
-          onReviewed={(j, reason) => {
-            if (reason) {
-              updateApplication(j.id, { skipReason: reason, status: "rejected" });
-              success(`Marked as skipped: ${reason.replace(/_/g, " ")}.`);
-            }
-          }}
         />
       )}
 
@@ -1095,11 +1143,14 @@ export default function TrackerPage() {
         job={reviewJob}
         review={reviewData}
         onClose={() => setReviewModalOpen(false)}
-        onTailor={(j) => openJob(j.id)}
+        onTailor={(j) => router.push(`/resume?job=${encodeURIComponent(j.id)}`)}
       />
       {/* Ghosting Follow-Up Modal */}
       {selectedGhostedApp && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Follow-up draft for ${selectedGhostedApp.company}`}
           onClick={() => setSelectedGhostedApp(null)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
         >
@@ -1109,44 +1160,53 @@ export default function TrackerPage() {
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
               <div className="flex items-center gap-2">
-                <span className="grid h-7 w-7 place-items-center rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400">
+                <span className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--amber)]/40 bg-[var(--amber)]/10 text-[var(--amber)]">
                   <Mail className="h-4 w-4" />
                 </span>
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--paper)]">
-                    Day 14 Polite Follow-Up Template
+                    Follow-Up Template
                   </h3>
                   <p className="text-[11px] text-dim">
-                    {selectedGhostedApp.company} · {selectedGhostedApp.jobTitle} ({selectedGhostedApp.daysElapsed} days since application)
+                    {selectedGhostedApp.company} · {selectedGhostedApp.jobTitle} ({selectedGhostedApp.daysElapsed} days since {selectedGhostedApp.appliedDate ? "application" : "saved"})
                   </p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="Close follow-up modal"
                 onClick={() => setSelectedGhostedApp(null)}
-                className="rounded-lg p-1 text-dim hover:text-[var(--paper)] hover:bg-white/10 transition-colors"
+                className="cursor-pointer rounded-lg p-1 text-dim hover:text-[var(--paper)] hover:bg-white/10 transition-colors"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="space-y-3 text-xs">
+              {ghostedRecipient && (
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Matched contact</p>
+                  <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-[11px] text-[var(--paper)]">
+                    {ghostedRecipient}
+                  </div>
+                </div>
+              )}
               <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-dim">Subject Line</label>
-                <div className="mt-1 rounded-xl border border-[var(--line)] bg-black/40 p-2.5 font-mono text-[11px] text-[var(--paper)]">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Subject Line</p>
+                <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-[11px] text-[var(--paper)]">
                   {selectedGhostedApp.suggestedFollowUp.subject}
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] font-bold uppercase tracking-wider text-dim">Email Body</label>
-                <div className="mt-1 rounded-xl border border-[var(--line)] bg-black/40 p-3 text-white/90 whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Email Body</p>
+                <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 text-[var(--paper)] whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
                   {selectedGhostedApp.suggestedFollowUp.body}
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 border-t border-[var(--line)] flex items-center justify-end gap-2">
+            <div className="pt-2 border-t border-[var(--line)] flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={async () => {
@@ -1156,19 +1216,33 @@ export default function TrackerPage() {
                   setTimeout(() => setGhostFollowupCopied(false), 2000);
                   success("Copied follow-up email to clipboard!");
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white/[0.04] px-4 py-2 text-xs font-semibold text-[var(--paper)] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white/[0.04] px-3 py-2 text-xs font-semibold text-[var(--paper)] hover:bg-white/[0.08] transition-colors cursor-pointer"
               >
                 {ghostFollowupCopied ? <Check className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> : <Copy className="h-3.5 w-3.5" />}
-                <span>{ghostFollowupCopied ? "Copied" : "Copy to Clipboard"}</span>
+                <span>{ghostFollowupCopied ? "Copied" : "Copy"}</span>
               </button>
               <button
                 type="button"
                 onClick={() => {
-                  const mailto = `mailto:?subject=${encodeURIComponent(selectedGhostedApp.suggestedFollowUp.subject)}&body=${encodeURIComponent(selectedGhostedApp.suggestedFollowUp.body)}`;
-                  window.open(mailto, "_blank");
+                  logGhostFollowUp(selectedGhostedApp, "marked sent");
+                  success("Follow-up logged; next check-in scheduled in 7 days.");
                   setSelectedGhostedApp(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-neutral-950 shadow-md transition-colors hover:bg-chartreuse-bright cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-3 py-2 text-xs font-semibold text-[var(--chartreuse)] hover:bg-[var(--chartreuse)]/20 transition-colors cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>Mark follow-up sent</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const mailto = `mailto:${encodeURIComponent(ghostedRecipient)}?subject=${encodeURIComponent(selectedGhostedApp.suggestedFollowUp.subject)}&body=${encodeURIComponent(selectedGhostedApp.suggestedFollowUp.body)}`;
+                  logGhostFollowUp(selectedGhostedApp, "mailto opened");
+                  window.open(mailto, "_blank");
+                  success("Opened email client and scheduled next follow-up in 7 days.");
+                  setSelectedGhostedApp(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-[var(--ink)] shadow-md transition-colors hover:bg-chartreuse-bright cursor-pointer"
               >
                 <Mail className="h-3.5 w-3.5" />
                 <span>Open in Email Client</span>

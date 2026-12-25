@@ -64,7 +64,7 @@
   --sky: #006ea8;
   --violet: #7253b5;
   --linkedin: #0a66c2;
-  --line: rgba(21, 33, 25, 0.14);
+  --line: rgba(21, 33, 25, 0.22);
   --glow: 0 0 24px color-mix(in srgb, var(--chartreuse) 20%, transparent);
   --glow-strong: 0 0 40px color-mix(in srgb, var(--chartreuse) 30%, transparent);
   --shadow-float: 0 10px 32px color-mix(in srgb, #152119 14%, transparent);
@@ -87,16 +87,16 @@ body {
 
 /* Keyboard navigation clarity */
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--chartreuse) 60%, transparent);
+  outline: 2px solid var(--chartreuse);
   outline-offset: 2px;
   border-radius: 4px;
 }
 
-/* Respect reduced-motion preferences */
+/* Respect reduced-motion preferences while keeping progress spinners animating */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *:not(.animate-spin),
+  *:not(.animate-spin)::before,
+  *:not(.animate-spin)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

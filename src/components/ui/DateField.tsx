@@ -8,8 +8,8 @@ import Calendar from "@/components/ui/Calendar";
 /**
  * Date picker field (replaces <input type="date">).
  *
- * A styled, read-only-looking trigger opens the Calendar popover; choosing a
- * day writes an ISO string. A clear affordance lets the user blank the value.
+ * A keyboard-focusable button trigger opens the Calendar popover; choosing a
+ * day writes an ISO string. A sibling clear button lets users blank the value.
  */
 export default function DateField({
   value,
@@ -18,6 +18,7 @@ export default function DateField({
   placeholder = "Pick a date…",
   minMonth,
   maxMonth,
+  ariaLabel,
 }: {
   value?: string;
   onChange: (iso: string) => void;
@@ -25,9 +26,11 @@ export default function DateField({
   placeholder?: string;
   minMonth?: string;
   maxMonth?: string;
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +38,10 @@ export default function DateField({
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", onKey);
@@ -50,39 +56,39 @@ export default function DateField({
     : "";
 
   return (
-    <div className={cn("relative", className)} ref={ref}>
-      <div
+    <div className={cn("relative flex items-center gap-1", className)} ref={ref}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={ariaLabel}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-1.5 text-xs outline-none transition-colors cursor-pointer select-none",
-          "hover:border-line/60 focus:border-chartreuse/50",
-          open && "border-chartreuse/50"
+          "flex min-w-0 flex-1 items-center justify-between gap-2 rounded-lg border border-line bg-white/[0.03] px-2.5 py-1.5 text-left text-xs outline-none transition-colors cursor-pointer select-none",
+          "hover:border-line/60 focus-visible:border-chartreuse",
+          open && "border-chartreuse"
         )}
       >
-        <span className={cn("flex min-w-0 items-center gap-2", value ? "text-paper" : "text-dim/70")}>
+        <span className={cn("flex min-w-0 items-center gap-2", value ? "text-paper" : "text-dim")}>
           <CalendarIcon className="h-3.5 w-3.5 shrink-0 text-dim" />
           <span className="truncate">{display || placeholder}</span>
         </span>
-        {value ? (
-          <button
-            type="button"
-            aria-label="Clear date"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange("");
-            }}
-            className="grid h-4 w-4 shrink-0 place-items-center rounded text-dim transition-colors hover:text-[var(--coral)]"
-          >
-            <X className="h-3 w-3" />
-          </button>
-        ) : (
-          <span />
-        )}
-      </div>
+      </button>
+      {value && (
+        <button
+          type="button"
+          aria-label="Clear date"
+          onClick={() => onChange("")}
+          className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-dim transition-colors hover:bg-white/[0.05] hover:text-[var(--coral)]"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      )}
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1.5">
-          <Calendar value={value ?? ""} onChange={onChange} minMonth={minMonth} maxMonth={maxMonth} />
+        <div role="dialog" aria-label={ariaLabel ? `${ariaLabel} calendar` : "Choose date"} className="absolute left-0 top-full z-50 mt-1.5">
+          <Calendar value={value ?? ""} onChange={(iso) => { onChange(iso); setOpen(false); triggerRef.current?.focus(); }} minMonth={minMonth} maxMonth={maxMonth} />
         </div>
       )}
     </div>

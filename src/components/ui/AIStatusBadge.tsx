@@ -38,8 +38,8 @@ export default function AIStatusBadge({
         "inline-flex items-center gap-1.5 rounded-full border font-mono transition-all select-none",
         size === "sm" ? "px-2.5 py-0.5 text-[10px]" : "px-3 py-1 text-xs",
         isLive
-          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.15)]"
-          : "border-amber-500/30 bg-amber-500/10 text-amber-300",
+          ? "border-[var(--chartreuse)]/35 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+          : "border-[var(--amber)]/35 bg-[var(--amber)]/10 text-[var(--amber)]",
         className
       )}
       title={
@@ -52,20 +52,17 @@ export default function AIStatusBadge({
     >
       {isLive ? (
         <>
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
-          </span>
-          <Sparkles className="h-3 w-3 text-emerald-400" />
+          <span className="h-2 w-2 rounded-full bg-[var(--chartreuse)]" />
+          <Sparkles className="h-3 w-3 text-[var(--chartreuse)]" />
           <span className="font-semibold tracking-wide">
             Live AI{model ? ` · ${model.split("/").pop()}` : ""}
           </span>
         </>
       ) : (
         <>
-          <Cpu className="h-3 w-3 text-amber-400" />
+          <Cpu className="h-3 w-3 text-[var(--amber)]" />
           <span className="font-semibold tracking-wide">Deterministic rules</span>
-          <span className="rounded bg-amber-500/20 px-1 py-0.2 text-[9px] font-bold uppercase text-amber-200">
+          <span className="rounded bg-[var(--amber)]/20 px-1 py-0.5 text-[10px] font-bold uppercase text-[var(--amber)]">
             Local
           </span>
         </>

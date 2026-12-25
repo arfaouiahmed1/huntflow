@@ -60,7 +60,7 @@ const REGIONS: { code: RegionCode; label: string }[] = [
 const SIDECAR_COMMAND = "uv run uvicorn server:app --port 8001";
 
 export default function AgentPage() {
-  const { applications, triggerAutoApply } = useApp();
+  const { applications, triggerAutoApply, adoptApplications } = useApp();
   const { success, error: errToast, warn } = useToast();
   const [health, setHealth] = useState<HealthState>("checking");
   const [targetId, setTargetId] = useState<string>("");
@@ -101,8 +101,15 @@ export default function AgentPage() {
     const onClick = (e: MouseEvent) => {
       if (overflowRef.current && !overflowRef.current.contains(e.target as Node)) setOverflowOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOverflowOpen(false);
+    };
     document.addEventListener("mousedown", onClick);
-    return () => document.removeEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onClick);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [overflowOpen]);
 
   useEffect(() => {
@@ -231,14 +238,15 @@ export default function AgentPage() {
 
           <div className="flex flex-col gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">Dispatch</span>
-            <div className="flex items-center rounded-lg border border-[var(--line)] bg-black/40 p-0.5">
+            <div className="flex items-center rounded-lg border border-[var(--line)] bg-[var(--ink-soft)] p-0.5">
               <button
                 type="button"
+                aria-pressed={submitMode === "review"}
                 onClick={() => setSubmitMode("review")}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all",
+                  "flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors",
                   submitMode === "review"
-                    ? "bg-[var(--chartreuse)] text-neutral-950"
+                    ? "bg-[var(--chartreuse)] text-[var(--ink)]"
                     : "text-dim hover:text-[var(--paper)]"
                 )}
               >
@@ -246,11 +254,12 @@ export default function AgentPage() {
               </button>
               <button
                 type="button"
+                aria-pressed={submitMode === "submit"}
                 onClick={() => setSubmitMode("submit")}
                 className={cn(
-                  "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-all",
+                  "flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors",
                   submitMode === "submit"
-                    ? "bg-[var(--coral)] text-white"
+                    ? "bg-[var(--coral)] text-[var(--ink)]"
                     : "text-dim hover:text-[var(--paper)]"
                 )}
               >
@@ -263,13 +272,15 @@ export default function AgentPage() {
             <button
               type="button"
               aria-label="More agent actions"
+              aria-expanded={overflowOpen}
+              aria-haspopup="menu"
               onClick={() => setOverflowOpen((v) => !v)}
               className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-[var(--line)] text-dim transition-colors hover:border-white/20 hover:text-[var(--paper)]"
             >
               <Ellipsis className="h-4 w-4" />
             </button>
             {overflowOpen && (
-              <div className="absolute right-0 top-full z-40 mt-1.5 w-60 space-y-0.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+              <div role="menu" className="absolute right-0 top-full z-40 mt-1.5 w-60 space-y-0.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/95 p-1.5 shadow-2xl backdrop-blur-xl">
                 <button
                   type="button"
                   disabled={batchRunning || runnable.length === 0}
@@ -323,6 +334,14 @@ export default function AgentPage() {
           job={target}
           submit={submitMode === "submit"}
           region={region}
+          onFinished={() => {
+            void fetch(`/api/data/jobs/${encodeURIComponent(target.id)}`, { cache: "no-store" })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (d?.item) adoptApplications([d.item]);
+              })
+              .catch(() => {});
+          }}
         />
       ) : (
         <section className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--ink-card)]/40 p-12 text-center">

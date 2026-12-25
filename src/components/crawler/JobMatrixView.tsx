@@ -1,7 +1,7 @@
 "use client";
 import Select from "@/components/ui/Select";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bookmark,
   Building,
@@ -52,6 +52,15 @@ export function JobMatrixView({
   const [activeJobId, setActiveJobId] = useState<string | null>(jobs[0]?.id || null);
   const [activeShot, setActiveShot] = useState<{ src: string; title: string; company: string } | null>(null);
 
+  useEffect(() => {
+    if (!activeShot) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActiveShot(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [activeShot]);
+
   const filteredJobs = jobs.filter((j) => {
     if (filterDirectFitOnly && (j.matchScore ?? 0) < 75) return false;
     if (filterScore > 0 && (j.matchScore ?? 0) < filterScore) return false;
@@ -66,8 +75,8 @@ export function JobMatrixView({
   });
 
   const inspectedJob = jobs.find((j) => j.id === activeJobId) || filteredJobs[0] || null;
-
-  const allSelected = filteredJobs.length > 0 && selectedIds.size === filteredJobs.length;
+  const visibleSelectedCount = filteredJobs.filter((j) => selectedIds.has(j.id)).length;
+  const allSelected = filteredJobs.length > 0 && visibleSelectedCount === filteredJobs.length;
 
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -85,7 +94,8 @@ export function JobMatrixView({
     setSelectedIds(next);
   };
 
-  const selectedJobs = jobs.filter((j) => selectedIds.has(j.id));
+  // Batch actions operate only on currently visible (filtered) selected rows.
+  const selectedJobs = filteredJobs.filter((j) => selectedIds.has(j.id));
 
   const handleBatchSave = () => {
     if (selectedJobs.length === 0) return;
@@ -145,18 +155,20 @@ export function JobMatrixView({
   return (
     <div className="space-y-4">
       {/* Action Toolbar & Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[#12141a]/90 p-3.5 backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/90 p-3.5 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-2.5">
           <button
+            type="button"
             onClick={toggleSelectAll}
-            className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-black/40 px-3 py-1.5 text-xs font-semibold text-[var(--paper)] hover:bg-white/5 transition-all cursor-pointer"
+            aria-pressed={allSelected}
+            className="flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--paper)] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             {allSelected ? (
               <CheckSquare className="h-4 w-4 text-[var(--chartreuse)]" />
             ) : (
               <Square className="h-4 w-4 text-dim" />
             )}
-            {selectedIds.size > 0 ? `${selectedIds.size} Selected` : "Select All"}
+            {selectedJobs.length > 0 ? `${selectedJobs.length} Selected` : "Select All"}
           </button>
 
           {/* Search Input */}
@@ -164,20 +176,23 @@ export function JobMatrixView({
             <Search className="absolute left-2.5 h-3.5 w-3.5 text-dim" />
             <input
               type="text"
+              aria-label="Filter matrix jobs"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search role, company..."
-              className="rounded-xl border border-[var(--line)] bg-black/30 pl-8 pr-3 py-1.5 text-xs text-[var(--paper)] outline-none focus:border-[var(--chartreuse)]/50 placeholder:text-dim w-44 sm:w-56"
+              className="rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] pl-8 pr-3 py-1.5 text-xs text-[var(--paper)] outline-none focus:border-[var(--chartreuse)] placeholder:text-dim w-44 sm:w-56"
             />
           </div>
 
           {/* Direct Fit Filter Toggle */}
           <button
+            type="button"
+            aria-pressed={filterDirectFitOnly}
             onClick={() => setFilterDirectFitOnly(!filterDirectFitOnly)}
             className={cn(
-              "flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer",
+              "flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
               filterDirectFitOnly
-                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-300"
+                ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/15 text-[var(--chartreuse)]"
                 : "border-[var(--line)] text-dim hover:text-[var(--paper)]"
             )}
           >
@@ -205,38 +220,38 @@ export function JobMatrixView({
 
         {/* Batch Operations & CSV Export */}
         <div className="flex items-center gap-2">
-          {selectedIds.size > 0 && (
+          {selectedJobs.length > 0 && (
             <>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleBatchSave}
-                className="border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+                className="border-[var(--sky)]/40 text-[var(--sky)] hover:bg-[var(--sky)]/10"
               >
-                <Bookmark className="h-3.5 w-3.5 text-sky-400" /> Save ({selectedIds.size})
+                <Bookmark className="h-3.5 w-3.5" /> Save ({selectedJobs.length})
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={handleBatchMatch}
                 disabled={batchBusy}
-                className="border-purple-500/40 text-purple-300 hover:bg-purple-500/10"
+                className="border-[var(--violet)]/40 text-[var(--violet)] hover:bg-[var(--violet)]/10"
               >
-                <Sparkles className="h-3.5 w-3.5 text-purple-400" /> Re-Match
+                <Sparkles className="h-3.5 w-3.5" /> Re-Match
               </Button>
               {onBatchAutoApply && (
                 <Button
                   size="sm"
                   onClick={handleBatchApply}
                   disabled={batchBusy}
-                  className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white"
+                  className="bg-[var(--chartreuse)] text-[var(--ink)] hover:bg-[var(--chartreuse-bright)]"
                 >
                   {batchBusy ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   ) : (
                     <Zap className="h-3.5 w-3.5" />
                   )}
-                  Run Agents ({selectedIds.size})
+                  Run Agents ({selectedJobs.length})
                 </Button>
               )}
             </>
@@ -257,19 +272,26 @@ export function JobMatrixView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* LEFT COLUMN: High-Density Table */}
         <div className={cn("space-y-2.5", inspectedJob ? "lg:col-span-8" : "lg:col-span-12")}>
-          <div className="rounded-2xl border border-[var(--line)] bg-[#12141a]/95 overflow-hidden">
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/95 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--line)] bg-white/[0.02] text-[10px] font-bold uppercase tracking-wider text-dim">
+                <thead className="border-b border-[var(--line)] bg-white/[0.02] text-[11px] font-bold uppercase tracking-wider text-dim">
                   <tr>
                     <th className="px-3 py-3 w-10 text-center">
-                      <button onClick={toggleSelectAll} className="cursor-pointer">
+                      <button
+                        type="button"
+                        role="checkbox"
+                        aria-checked={allSelected}
+                        aria-label={allSelected ? "Deselect all visible jobs" : "Select all visible jobs"}
+                        onClick={toggleSelectAll}
+                        className="cursor-pointer"
+                      >
                         {allSelected ? <CheckSquare className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> : <Square className="h-3.5 w-3.5" />}
                       </button>
                     </th>
-                    <th className="px-3 py-3">Role & Company</th>
+                    <th className="px-3 py-3">Role &amp; Company</th>
                     <th className="px-3 py-3">Location</th>
-                    <th className="px-3 py-3">Salary / PPP</th>
+                    <th className="px-3 py-3">Salary</th>
                     <th className="px-3 py-3 text-center">Match</th>
                     <th className="px-3 py-3 text-right">Actions</th>
                   </tr>
@@ -278,15 +300,33 @@ export function JobMatrixView({
                   {filteredJobs.map((job) => {
                     const isSelected = selectedIds.has(job.id);
                     const isActive = inspectedJob?.id === job.id;
-                    const isDirectFit = (job.matchScore ?? 0) >= 75;
+                    const hasScore = typeof job.matchScore === "number";
+                    const isDirectFit = hasScore && job.matchScore! >= 75;
+                    const hasEstimate = typeof job.salaryIntel?.estimateLow === "number" && typeof job.salaryIntel?.estimateHigh === "number";
+                    const salaryText = job.salary
+                      ? job.salary
+                      : job.salaryIntel?.disclosedRange
+                      ? job.salaryIntel.disclosedRange
+                      : hasEstimate
+                      ? `Est. ${job.salaryIntel!.estimateLow.toLocaleString()}–${job.salaryIntel!.estimateHigh.toLocaleString()}`
+                      : "Not disclosed";
+                    const isDisclosedSalary = Boolean(job.salary || job.salaryIntel?.disclosedRange);
                     const shotSrc = agentScreenshotUrl(job.screenshotUrl, job.cloudinaryUrl);
 
                     return (
                       <tr
                         key={job.id}
+                        tabIndex={0}
                         onClick={() => setActiveJobId(job.id)}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setActiveJobId(job.id);
+                          }
+                        }}
                         className={cn(
-                          "group transition-colors cursor-pointer",
+                          "group transition-colors cursor-pointer focus-visible:bg-[var(--chartreuse)]/5",
                           isActive
                             ? "bg-[var(--chartreuse)]/5 text-[var(--paper)]"
                             : isSelected
@@ -295,11 +335,18 @@ export function JobMatrixView({
                         )}
                       >
                         <td className="px-3 py-3 text-center" onClick={(e) => e.stopPropagation()}>
-                          <button onClick={(e) => toggleSelect(job.id, e)} className="cursor-pointer">
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={`Select ${displayJobTitle(job)} at ${displayJobCompany(job)}`}
+                            onClick={(e) => toggleSelect(job.id, e)}
+                            className="cursor-pointer"
+                          >
                             {isSelected ? (
                               <CheckSquare className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
                             ) : (
-                              <Square className="h-3.5 w-3.5 text-dim group-hover:text-white" />
+                              <Square className="h-3.5 w-3.5 text-dim group-hover:text-[var(--paper)]" />
                             )}
                           </button>
                         </td>
@@ -309,11 +356,11 @@ export function JobMatrixView({
                             {displayJobTitle(job)}
                           </div>
                           <div className="flex items-center gap-2 text-[11px] text-dim">
-                            <span className="flex items-center gap-1 font-medium text-white/80">
+                            <span className="flex items-center gap-1 font-medium text-[var(--paper)]/85">
                               <Building className="h-3 w-3 text-dim" /> {displayJobCompany(job)}
                             </span>
                             {job.source && (
-                              <span className="rounded bg-white/5 px-1.5 py-0.2 font-mono text-[9px]">
+                              <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px]">
                                 {job.source}
                               </span>
                             )}
@@ -323,26 +370,33 @@ export function JobMatrixView({
                         <td className="px-3 py-3 text-dim whitespace-nowrap">
                           <div className="flex items-center gap-1">
                             <MapPin className="h-3 w-3 text-dim" />
-                            <span>{job.location || "Remote"}</span>
+                            <span>{job.location || "Not specified"}</span>
                           </div>
                         </td>
 
-                        <td className="px-3 py-3 text-dim whitespace-nowrap">
-                          <span className="font-mono text-emerald-400">
-                            {job.salary || (job.salaryIntel?.disclosedRange ? job.salaryIntel.disclosedRange : "Est. $120k+")}
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <span
+                            className={cn(
+                              "font-mono text-[11px]",
+                              isDisclosedSalary ? "text-[var(--sky)]" : hasEstimate ? "text-[var(--amber)]" : "text-dim"
+                            )}
+                          >
+                            {salaryText}
                           </span>
                         </td>
 
                         <td className="px-3 py-3 text-center whitespace-nowrap">
                           <span
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-[10px] font-bold border",
-                              isDirectFit
-                                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                                : "border-purple-500/40 bg-purple-500/10 text-purple-400"
+                              "rounded-full px-2 py-0.5 text-[11px] font-bold border",
+                              !hasScore
+                                ? "border-[var(--line)] bg-white/[0.03] text-dim"
+                                : isDirectFit
+                                ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                                : "border-[var(--violet)]/40 bg-[var(--violet)]/10 text-[var(--violet)]"
                             )}
                           >
-                            {job.matchScore ?? 75}%
+                            {hasScore ? `${job.matchScore}%` : "Not scored"}
                           </span>
                         </td>
 
@@ -350,6 +404,7 @@ export function JobMatrixView({
                           <div className="flex items-center justify-end gap-1.5">
                             {shotSrc && (
                               <button
+                                type="button"
                                 onClick={() =>
                                   setActiveShot({
                                     src: shotSrc,
@@ -357,23 +412,28 @@ export function JobMatrixView({
                                     company: job.company,
                                   })
                                 }
-                                className="p-1 rounded text-dim hover:text-sky-400 cursor-pointer"
+                                className="p-1 rounded text-dim hover:text-[var(--sky)] cursor-pointer"
+                                aria-label={`View screenshot for ${displayJobTitle(job)}`}
                                 title="Visual Proof"
                               >
                                 <Camera className="h-3.5 w-3.5" />
                               </button>
                             )}
                             <button
+                              type="button"
                               onClick={() => onSave(job)}
-                              className="p-1 rounded text-dim hover:text-sky-400 cursor-pointer"
+                              className="p-1 rounded text-dim hover:text-[var(--sky)] cursor-pointer"
+                              aria-label={`Save ${displayJobTitle(job)} to Wishlist`}
                               title="Save to Wishlist"
                             >
                               <Bookmark className="h-3.5 w-3.5" />
                             </button>
                             {onAutoApply && (
                               <button
+                                type="button"
                                 onClick={() => onAutoApply(job)}
                                 className="p-1 rounded text-dim hover:text-[var(--chartreuse)] cursor-pointer"
+                                aria-label={`Run supervised agent for ${displayJobTitle(job)}`}
                                 title="Run Agent"
                               >
                                 <Zap className="h-3.5 w-3.5" />
@@ -393,20 +453,22 @@ export function JobMatrixView({
         {/* RIGHT COLUMN: Sticky Live Inspection Panel */}
         {inspectedJob && (
           <div className="lg:col-span-4 space-y-3 sticky top-4 self-start">
-            <div className="rounded-2xl border border-[var(--line)] bg-[#12141a]/95 p-5 shadow-xl backdrop-blur space-y-4">
+            <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/95 p-5 shadow-xl backdrop-blur space-y-4">
               <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-dim">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-dim">
                   Live Role Inspection
                 </span>
                 <span
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 text-[10px] font-bold border",
-                    (inspectedJob.matchScore ?? 0) >= 75
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-400"
-                      : "border-purple-500/40 bg-purple-500/10 text-purple-400"
+                    "rounded-full px-2.5 py-0.5 text-[11px] font-bold border",
+                    typeof inspectedJob.matchScore !== "number"
+                      ? "border-[var(--line)] bg-white/[0.03] text-dim"
+                      : inspectedJob.matchScore >= 75
+                      ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                      : "border-[var(--violet)]/40 bg-[var(--violet)]/10 text-[var(--violet)]"
                   )}
                 >
-                  {inspectedJob.matchScore ?? 75}% Match
+                  {typeof inspectedJob.matchScore === "number" ? `${inspectedJob.matchScore}% Match` : "Not scored"}
                 </span>
               </div>
 
@@ -415,14 +477,14 @@ export function JobMatrixView({
                   {displayJobTitle(inspectedJob)}
                 </h3>
                 <p className="text-xs text-dim flex items-center gap-1.5 mt-1">
-                  <Building className="h-3.5 w-3.5 text-accent" /> {displayJobCompany(inspectedJob)} · {inspectedJob.location || "Remote"}
+                  <Building className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> {displayJobCompany(inspectedJob)} · {inspectedJob.location || "Not specified"}
                 </p>
               </div>
 
               {/* Description Snippet */}
-              <div className="rounded-xl border border-[var(--line)] bg-black/40 p-3 space-y-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-dim">Highlights</span>
-                <p className="text-xs text-white/80 leading-relaxed line-clamp-4">
+              <div className="rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 space-y-1">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-dim">Highlights</span>
+                <p className="text-xs text-[var(--paper)]/85 leading-relaxed line-clamp-4">
                   {inspectedJob.jobDescription || "No full job description extracted."}
                 </p>
               </div>
@@ -431,7 +493,7 @@ export function JobMatrixView({
               {inspectedJob.skillsGap?.matchingSkills && inspectedJob.skillsGap.matchingSkills.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {inspectedJob.skillsGap.matchingSkills.map((t: string) => (
-                    <span key={t} className="rounded-md border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 text-[10px] text-dim">
+                    <span key={t} className="rounded-md border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 text-[11px] text-dim">
                       {t}
                     </span>
                   ))}
@@ -443,9 +505,9 @@ export function JobMatrixView({
                   <Button
                     size="sm"
                     onClick={() => onAutoApply(inspectedJob)}
-                    className="w-full justify-center bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md"
+                    className="w-full justify-center bg-[var(--chartreuse)] text-[var(--ink)] hover:bg-[var(--chartreuse-bright)] shadow-md"
                   >
-                    <Zap className="h-3.5 w-3.5" /> Launch 11-Node Agent Pipeline
+                    <Zap className="h-3.5 w-3.5" /> Run Supervised Agent
                   </Button>
                 )}
                 <div className="grid grid-cols-2 gap-2">
@@ -453,7 +515,7 @@ export function JobMatrixView({
                     size="sm"
                     variant="outline"
                     onClick={() => onSave(inspectedJob)}
-                    className="justify-center border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+                    className="justify-center border-[var(--sky)]/40 text-[var(--sky)] hover:bg-[var(--sky)]/10"
                   >
                     <Bookmark className="h-3.5 w-3.5" /> Save Role
                   </Button>
@@ -461,7 +523,7 @@ export function JobMatrixView({
                     size="sm"
                     variant="outline"
                     onClick={() => onTailor(inspectedJob)}
-                    className="justify-center border-purple-500/40 text-purple-300 hover:bg-purple-500/10"
+                    className="justify-center border-[var(--violet)]/40 text-[var(--violet)] hover:bg-[var(--violet)]/10"
                   >
                     <Sparkles className="h-3.5 w-3.5" /> Tailor CV
                   </Button>
@@ -475,6 +537,9 @@ export function JobMatrixView({
       {/* Lightbox for Screenshot Zoom */}
       {activeShot && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Screenshot proof for ${activeShot.company} — ${activeShot.title}`}
           onClick={() => setActiveShot(null)}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-md"
         >
@@ -483,10 +548,12 @@ export function JobMatrixView({
             className="relative max-h-[90vh] max-w-5xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--ink-card)] p-3"
           >
             <div className="flex items-center justify-between border-b border-[var(--line)] pb-2 mb-2 text-xs">
-              <span className="font-bold text-[var(--paper)]">
-                📸 {activeShot.company} — {activeShot.title}
+              <span className="flex items-center gap-1.5 font-bold text-[var(--paper)]">
+                <Camera className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> {activeShot.company} — {activeShot.title}
               </span>
               <button
+                type="button"
+                aria-label="Close screenshot preview"
                 onClick={() => setActiveShot(null)}
                 className="rounded-lg p-1 text-dim hover:bg-white/10 hover:text-[var(--paper)] cursor-pointer"
               >

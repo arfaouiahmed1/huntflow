@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   X,
@@ -25,38 +26,58 @@ interface EmployerReviewModalProps {
 }
 
 export function EmployerReviewModal({ open, job, review, onClose, onTailor }: EmployerReviewModalProps) {
-  if (!open || !job || !review) return null;
-  const research = review.companyIntel?.research;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  const research = review?.companyIntel?.research;
 
   const scoreColor =
-    review.acceptanceProbability >= 80
-      ? "text-emerald-400 border-emerald-500/30 bg-emerald-500/10"
+    !review
+      ? "text-dim border-[var(--line)] bg-white/[0.03]"
+      : review.acceptanceProbability >= 80
+      ? "text-[var(--chartreuse)] border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10"
       : review.acceptanceProbability >= 55
-      ? "text-amber-400 border-amber-500/30 bg-amber-500/10"
-      : "text-rose-400 border-rose-500/30 bg-rose-500/10";
+      ? "text-[var(--amber)] border-[var(--amber)]/30 bg-[var(--amber)]/10"
+      : "text-[var(--coral)] border-[var(--coral)]/30 bg-[var(--coral)]/10";
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
+      {open && job && review && (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Employer review for ${job.title} at ${job.company}`}
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+      >
         <motion.div
+          onClick={(e) => e.stopPropagation()}
           initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0.95, opacity: 0 }}
-          className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[#12141a] p-6 shadow-2xl"
+          className="relative w-full max-w-3xl overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--ink-card)] p-6 shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-start justify-between border-b border-[var(--line)] pb-4">
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-dim uppercase tracking-wider">
-                <FileText className="h-3.5 w-3.5 text-accent" /> Evidence-backed employer lens
+                <FileText className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Evidence-backed employer lens
               </div>
               <h2 className="text-xl font-bold text-[var(--paper)] mt-1">
                 {job.title} <span className="text-dim font-normal">at {job.company}</span>
               </h2>
             </div>
             <button
+              type="button"
+              aria-label="Close employer review"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-dim hover:bg-white/10 hover:text-[var(--paper)] transition-colors"
+              className="cursor-pointer rounded-lg p-1.5 text-dim hover:bg-white/10 hover:text-[var(--paper)] transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
@@ -69,17 +90,17 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
               <span className="text-xs font-medium uppercase tracking-wider mt-1 opacity-90">
                 Estimated callback fit
               </span>
-              <span className="mt-2 rounded-full bg-black/30 px-2.5 py-0.5 text-[11px] font-semibold">
+              <span className="mt-2 rounded-full bg-[var(--ink-soft)] px-2.5 py-0.5 text-[11px] font-semibold">
                 Verdict: {review.verdict.replace("_", " ").toUpperCase()}
               </span>
             </div>
 
-            <div className="flex flex-col items-center justify-center rounded-xl border border-blue-500/30 bg-blue-500/10 p-4 text-center text-blue-400">
+            <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--sky)]/30 bg-[var(--sky)]/10 p-4 text-center text-[var(--sky)]">
               <span className="text-4xl font-extrabold tracking-tight">{review.atsPassScore}%</span>
               <span className="text-xs font-medium uppercase tracking-wider mt-1 opacity-90">
                 ATS Screen Pass Score
               </span>
-              <span className="mt-2 text-[11px] text-blue-300">Keyword & Format Match</span>
+              <span className="mt-2 text-[11px] opacity-85">Keyword &amp; Format Match</span>
             </div>
           </div>
 
@@ -194,13 +215,13 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
 
             {/* Actionable Fixes */}
             <div>
-              <h4 className="flex items-center gap-2 text-xs font-bold text-accent uppercase tracking-wide mb-2">
+              <h4 className="flex items-center gap-2 text-xs font-bold text-[var(--violet)] uppercase tracking-wide mb-2">
                 <Sparkles className="h-4 w-4" /> Step-by-step document fixes
               </h4>
               <ul className="space-y-1.5 text-sm text-[var(--paper)]/90">
                 {review.actionableFixes.map((fix, i) => (
-                  <li key={i} className="flex items-start gap-2 rounded-lg bg-accent/10 border border-accent/20 p-2 text-xs text-purple-200">
-                    <ArrowRight className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+                  <li key={i} className="flex items-start gap-2 rounded-lg bg-[var(--violet)]/10 border border-[var(--violet)]/25 p-2 text-xs text-[var(--paper)]">
+                    <ArrowRight className="h-4 w-4 text-[var(--violet)] shrink-0 mt-0.5" />
                     <span>{fix}</span>
                   </li>
                 ))}
@@ -218,13 +239,14 @@ export function EmployerReviewModal({ open, job, review, onClose, onTailor }: Em
                 onClose();
                 onTailor(job);
               }}
-              className="flex items-center gap-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white"
+              className="flex items-center gap-2 bg-[var(--chartreuse)] text-[var(--ink)] hover:bg-[var(--chartreuse-bright)]"
             >
               <Sparkles className="h-4 w-4" /> Open Document Studio
             </Button>
           </div>
         </motion.div>
       </div>
+      )}
     </AnimatePresence>
   );
 }

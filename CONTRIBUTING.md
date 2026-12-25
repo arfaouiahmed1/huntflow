@@ -8,7 +8,7 @@ Thank you for your interest in contributing to HUNTFLOW! We welcome contribution
 
 - **Node.js**: `>=22.0.0 <23.0.0`
 - **npm**: `v10+`
-- **Python**: `>=3.10`
+- **Python**: 3.12 (uv installs it)
 - **uv**: `v0.4+` (Python package and environment manager)
 
 ### Installation

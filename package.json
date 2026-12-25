@@ -6,6 +6,7 @@
     "node": ">=22 <23"
   },
   "scripts": {
+    "setup": "node scripts/setup.mjs",
     "predev": "node scripts/predev.mjs",
     "dev": "concurrently -n \"next,scrapling\" -c \"green,magenta\" \"next dev -H 127.0.0.1\" \"node scripts/run-scrapling.mjs\"",
     "dev:all": "npm run dev",

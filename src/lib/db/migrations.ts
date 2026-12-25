@@ -153,6 +153,12 @@ export function migrate(database: DatabaseSync) {
       cost_est REAL NOT NULL DEFAULT 0,
       error TEXT
     );
+    CREATE TABLE IF NOT EXISTS llm_cache (
+      key TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      hits INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS memory (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       kind TEXT NOT NULL DEFAULT 'note',

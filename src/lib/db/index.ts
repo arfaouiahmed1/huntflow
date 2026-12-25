@@ -24,3 +24,4 @@ export { resetDatabase, exportAllData, importAllData } from "./backup";
 export type { BackupData } from "./backup";
 export { notificationsRepo } from "./notifications";
 export type { ResumeVariant, EmailMessage } from "@/types";
+export { llmCacheRepo } from "./llmCache";

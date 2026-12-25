@@ -32,6 +32,7 @@ async function expandQuery(original: string): Promise<string[]> {
           user: trimmed,
           json: true,
           agent: "vault",
+          cache: true,
           maxOutput: 150,
         },
         chain

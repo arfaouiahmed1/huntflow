@@ -448,7 +448,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
         2
       );
       const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "resumeCVTailor", json: true, maxOutput: 600 },
+        { system, user, agent: "resumeCVTailor", json: true, cache: true, maxOutput: 600 },
         chain
       );
       const rawMatching = Array.isArray((raw as Record<string, unknown>).matchingSkills)
@@ -683,7 +683,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
         2
       );
       const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "letterTailor", json: true, maxOutput: 400 },
+        { system, user, agent: "letterTailor", json: true, cache: true, maxOutput: 400 },
         chain
       );
       const s = typeof raw.salutation === "string" ? String(raw.salutation).trim() : "";
@@ -866,7 +866,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
         2
       );
       const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "interviewPrep", json: true, maxOutput: 900 },
+        { system, user, agent: "interviewPrep", json: true, cache: true, maxOutput: 900 },
         chain
       );
       const rawTopics = Array.isArray(raw.topics) ? (raw.topics as unknown[]) : null;
@@ -1131,7 +1131,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
         2
       );
       const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "salaryIntel", json: true, maxOutput: 400 },
+        { system, user, agent: "salaryIntel", json: true, cache: true, maxOutput: 400 },
         chain
       );
       let candidate: string | null = null;

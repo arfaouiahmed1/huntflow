@@ -2,6 +2,8 @@ import { agentRunHistoryRepo, usageRepo } from "@/lib/db";
 import type { AgentRunHistoryEntry } from "@/lib/db";
 import { getPerFieldHallucinationStats, legitAtsTest } from "@/lib/agents/evaluation";
 import { getNodeBreakdowns, getNodeCostStats } from "@/lib/llm/router";
+import { budgetStatus } from "@/lib/llm/budget";
+import { llmCacheRepo } from "@/lib/db";
 
 function parseLogsForHallucination(raw: string | undefined): boolean {
   if (!raw) return false;
@@ -89,6 +91,8 @@ export async function GET() {
     return Response.json({
       totals,
       totalCost,
+      budget: budgetStatus(),
+      cacheHits: llmCacheRepo.hits(),
       byProvider: Object.fromEntries(byProvider),
       recent,
       hallucinations: { totalRuns, hallucinatedRuns, hallucinationRate, atsCappedRuns, atsRate },

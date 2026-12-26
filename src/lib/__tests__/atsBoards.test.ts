@@ -25,6 +25,10 @@ describe("boardFromUrl", () => {
     expect(boardFromUrl(url)).toBeNull();
   });
 
+  it("reads a Pinpoint subdomain board", () => {
+    expect(boardFromUrl("https://acme.pinpointhq.com/en/postings/5")).toEqual({ provider: "pinpoint", token: "acme" });
+  });
+
   it("lists each company once", () => {
     const boards = boardsFromJobs([
       { url: "https://jobs.lever.co/acme/1", company: "Acme" },

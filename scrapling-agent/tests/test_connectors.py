@@ -33,7 +33,7 @@ class ConnectorRegistryTests(unittest.TestCase):
             "recruitee", "workable", "teamtailor", "workday", "bamboohr",
             "arbeitnow", "jobicy", "remotive", "himalayas", "reliefweb",
             "themuse", "adzuna", "jooble", "findwork", "usajobs",
-            "html_static", "html_stealth", "html_posts",
+            "html_static", "html_stealth", "hn_hiring",
             "directory_careerpanels", "directory_jobboardsearch",
         ]
         for conn_id in expected:

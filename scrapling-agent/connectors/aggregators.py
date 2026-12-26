@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Optional
 import httpx
@@ -789,7 +790,7 @@ class RemoteOKConnector(_FeedConnector):
 class WeWorkRemotelyConnector(_FeedConnector):
     """Public RSS feed. Terms: attribute the links back to We Work Remotely."""
 
-    url = "https://weworkremotely.com/categories/remote-programming-jobs.rss"
+    url = "https://weworkremotely.com/remote-jobs.rss"
 
     def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
         items: list[ConnectorItem] = []
@@ -845,3 +846,97 @@ class JobTechConnector(_FeedConnector):
                 )
             )
         return items
+
+
+class GetOnBoardConnector(_FeedConnector):
+    """Latin America. Free public API; terms: name Get on Board and send applicants to its page."""
+
+    url = "https://www.getonbrd.com/api/v0/search/jobs"
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        keyword = (query or {}).get("keyword") or "developer"
+        return {"query": keyword, "per_page": 100, "expand": '["company"]'}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json().get("data", []):
+            a = j.get("attributes") or {}
+            title = a.get("title") or "Untitled Role"
+            company = (((a.get("company") or {}).get("data") or {}).get("attributes") or {}).get("name") or "Unknown Company"
+            body = " ".join(a.get(k) or "" for k in ("projects", "functions", "description", "desirable"))
+            published = a.get("published_at")
+            items.append(
+                ConnectorItem(
+                    external_id=str(j.get("id", "")),
+                    title=title,
+                    company=company,
+                    location=", ".join(a.get("countries") or []) or "Latin America",
+                    url=(j.get("links") or {}).get("public_url", ""),
+                    description=clean_html(body) or f"{title} at {company}",
+                    posted_at=datetime.fromtimestamp(published, tz=timezone.utc).isoformat() if published else None,
+                    tags=[a["category_name"]] if a.get("category_name") else [],
+                )
+            )
+        return items
+
+
+_ROLE_WORDS = re.compile(
+    r"engineer|developer|designer|manager|scientist|analyst|architect|researcher|founding|lead\b|devops|sre\b|roles?\b|positions?\b",
+    re.I,
+)
+
+
+class HackerNewsHiringConnector:
+    """The monthly "Who is hiring?" thread, read through the public Algolia HN API.
+
+    Posters are asked to open with "Company | Role | Location", so only comments that do are jobs.
+    """
+
+    search = "https://hn.algolia.com/api/v1/search_by_date"
+    item = "https://hn.algolia.com/api/v1/items/{id}"
+
+    async def discover(self, target: str, client: httpx.AsyncClient) -> list[DiscoveredSource]:
+        return []
+
+    async def fetch_page(
+        self,
+        source: dict[str, Any],
+        state: dict[str, Any],
+        query: Optional[dict[str, Any]],
+        client: httpx.AsyncClient,
+    ) -> ConnectorPage:
+        try:
+            found = await client.get(self.search, params={"tags": "story,author_whoishiring", "hitsPerPage": 6}, timeout=15.0)
+            found.raise_for_status()
+            story = next(h["objectID"] for h in found.json()["hits"] if "who is hiring" in h["title"].lower())
+            thread = await client.get(self.item.format(id=story), timeout=30.0)
+            thread.raise_for_status()
+            items = [job for c in thread.json().get("children", []) if (job := self._job(c))]
+        except Exception as e:
+            return ConnectorPage(items=[], status="error", error_message=str(e) or type(e).__name__)
+        return ConnectorPage(
+            items=items,
+            content_hash=compute_content_hash([i.external_id for i in items]),
+            is_complete=True,
+            status="success",
+        )
+
+    @staticmethod
+    def _job(comment: dict[str, Any]) -> Optional[ConnectorItem]:
+        text = comment.get("text") or ""
+        heading = clean_html(text.split("<p>", 1)[0])
+        parts = [p.strip() for p in heading.split("|") if p.strip()]
+        if len(parts) < 2:
+            return None
+        place = next((p for p in parts[1:] if re.search(r"remote|on-?site|hybrid", p, re.I)), "")
+        # Some posters put only places after the company; a place must not become the title.
+        role = next((p for p in parts[1:] if _ROLE_WORDS.search(p)), "Several roles")
+        return ConnectorItem(
+            external_id=str(comment["id"]),
+            title=role[:200],
+            company=parts[0][:120],
+            location=place or (parts[2] if len(parts) > 2 else "Not stated"),
+            url=f"https://news.ycombinator.com/item?id={comment['id']}",
+            description=clean_html(text),
+            posted_at=comment.get("created_at"),
+        )

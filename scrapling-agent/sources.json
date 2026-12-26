@@ -773,7 +773,7 @@
     },
     {
       "id": "americas_weworkremotely",
-      "name": "WeWorkRemotely Dev Feed",
+      "name": "We Work Remotely",
       "channel": "aggregator",
       "connector": "weworkremotely",
       "regions": ["americas", "global"],
@@ -788,13 +788,13 @@
         "url": "https://weworkremotely.com"
       },
       "enabledByDefault": true,
-      "description": "Public RSS feed of remote programming jobs, linked back to We Work Remotely."
+      "description": "Public RSS feed of remote jobs in every category, linked back to We Work Remotely."
     },
     {
       "id": "hn_who_is_hiring",
       "name": "Hacker News Who Is Hiring",
       "channel": "community",
-      "connector": "html_posts",
+      "connector": "hn_hiring",
       "regions": ["global", "americas", "europe"],
       "capabilities": ["search"],
       "authMode": "none",
@@ -865,6 +865,44 @@
       },
       "enabledByDefault": true,
       "description": "Open API of the Swedish Public Employment Service."
+    },
+    {
+      "id": "pinpoint",
+      "name": "Pinpoint Public Job Boards",
+      "channel": "ats",
+      "connector": "pinpoint",
+      "regions": ["global", "europe"],
+      "capabilities": ["search"],
+      "authMode": "none",
+      "crawlPolicy": "automatic",
+      "cadenceMinutes": 240,
+      "perDomainRps": 2,
+      "termsUrl": "https://developers.pinpointhq.com/docs/jobs-json-endpoint",
+      "attribution": {
+        "name": "Pinpoint",
+        "url": "https://www.pinpointhq.com"
+      },
+      "enabledByDefault": true,
+      "description": "Documented JSON feed of a company's Pinpoint career site."
+    },
+    {
+      "id": "americas_getonboard",
+      "name": "Get on Board (Latin America)",
+      "channel": "aggregator",
+      "connector": "getonboard",
+      "regions": ["americas"],
+      "capabilities": ["search"],
+      "authMode": "none",
+      "crawlPolicy": "automatic",
+      "cadenceMinutes": 360,
+      "perDomainRps": 1,
+      "termsUrl": "https://www.getonbrd.com/help/how-can-i-use-get-on-board-public-api-to-show-jobs-on-my-site",
+      "attribution": {
+        "name": "Get on Board",
+        "url": "https://www.getonbrd.com"
+      },
+      "enabledByDefault": true,
+      "description": "Tech jobs in Latin America from the free public API."
     }
   ]
 }

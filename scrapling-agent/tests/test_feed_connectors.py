@@ -29,6 +29,15 @@ JOBTECH = {"hits": [{"id": "9", "headline": "Systemutvecklare", "employer": {"na
                      "description": {"text": "C#"}, "publication_date": "2026-12-24T10:00:00"}]}
 
 
+GETONBOARD = {"data": [{"id": "dev-acme", "attributes": {"title": "Developer", "countries": ["Chile"], "functions": "<p>Build</p>",
+              "published_at": 1797924046, "company": {"data": {"attributes": {"name": "Acme"}}}},
+              "links": {"public_url": "https://www.getonbrd.com/jobs/dev-acme"}}]}
+
+PINPOINT = {"data": [{"id": "5", "title": "Engineer", "description": "<p>Ship</p>", "workplace_type": "onsite",
+            "location": {"city": "London"}, "url": "https://acme.pinpointhq.com/en/postings/5",
+            "compensation": "secret", "compensation_visible": False}]}
+
+
 def fetch(connector_id: str, handler, query=None):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -38,6 +47,37 @@ def fetch(connector_id: str, handler, query=None):
 
 
 class FeedConnectorTests(unittest.TestCase):
+    def test_getonboard_reads_company_country_and_date(self) -> None:
+        [job] = fetch("getonboard", lambda _: httpx.Response(200, json=GETONBOARD)).items
+        self.assertEqual((job.company, job.location, job.description), ("Acme", "Chile", "Build"))
+        self.assertTrue(job.posted_at.startswith("2026-12-"))
+
+    def test_hn_takes_only_comments_that_open_like_a_job(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "search_by_date" in str(request.url):
+                return httpx.Response(200, json={"hits": [
+                    {"objectID": "2", "title": "Ask HN: Who wants to be hired?"},
+                    {"objectID": "1", "title": "Ask HN: Who is hiring?"}]})
+            self.assertTrue(str(request.url).endswith("/items/1"))
+            return httpx.Response(200, json={"children": [
+                {"id": 7, "text": "Acme | Backend Engineer | REMOTE (EU)<p>We build things."},
+                {"id": 8, "text": "Is this role still open?"},
+                {"id": 9, "text": "Globex | New York, NY | ONSITE"}]})
+
+        job, other = fetch("hn_hiring", handler).items
+        self.assertEqual((other.title, other.location), ("Several roles", "ONSITE"))
+        self.assertEqual((job.company, job.title, job.location), ("Acme", "Backend Engineer", "REMOTE (EU)"))
+        self.assertEqual(job.url, "https://news.ycombinator.com/item?id=7")
+
+    def test_pinpoint_hides_salary_the_company_does_not_show(self) -> None:
+        async def run():
+            transport = httpx.MockTransport(lambda _: httpx.Response(200, json=PINPOINT))
+            async with httpx.AsyncClient(transport=transport) as client:
+                return await get_connector("pinpoint").fetch_page({"token": "acme"}, {}, None, client)
+
+        [job] = asyncio.run(run()).items
+        self.assertEqual((job.location, job.salary), ("London", None))
+
     def test_remoteok_skips_the_legal_notice_and_repairs_encoding(self) -> None:
         page = fetch("remoteok", lambda _: httpx.Response(200, json=REMOTEOK))
         self.assertEqual(page.status, "success")

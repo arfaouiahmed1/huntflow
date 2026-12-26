@@ -28,6 +28,7 @@ npm run dev:scrapling  # sidecar only: cd scrapling-agent && uv run uvicorn serv
 npm run lint         # eslint (next/core-web-vitals + next/typescript)
 npx tsc --noEmit     # typecheck — no npm script alias
 npm test             # vitest run (forks pool, 60s timeout)
+npm run eval         # real-model pipeline eval; spends tokens. HUNTFLOW_EVAL_PROVIDER / _MODEL pick the model (default: claude CLI, sonnet)
 npm run build        # next build (standalone)
 ```
 

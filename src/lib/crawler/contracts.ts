@@ -62,6 +62,9 @@ export type ConnectorId =
   | "smartrecruiters"
   | "personio"
   | "recruitee"
+  | "pinpoint"
+  | "getonboard"
+  | "hn_hiring"
   | "workable"
   | "teamtailor"
   | "workday"
@@ -78,7 +81,6 @@ export type ConnectorId =
   | "usajobs"
   | "html_static"
   | "html_stealth"
-  | "html_posts"
   | "directory_careerpanels"
   | "directory_jobboardsearch"
   | (string & {});

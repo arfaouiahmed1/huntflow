@@ -24,6 +24,7 @@ ASHBY_URL = "https://api.ashbyhq.com/posting-api/job-board/{company}"
 SMARTRECRUITERS_URL = "https://api.smartrecruiters.com/v1/companies/{company}/postings"
 PERSONIO_URL = "https://{company}.jobs.personio.de/xml"
 RECRUITEE_URL = "https://{company}.recruitee.com/api/offers"
+PINPOINT_URL = "https://{company}.pinpointhq.com/postings.json"
 WORKABLE_URL = "https://apply.workable.com/api/v1/widget/accounts/{company}"
 TEAMTAILOR_URL = "https://api.teamtailor.com/v1/jobs"
 
@@ -88,6 +89,10 @@ def detect_ats_provider(target: str) -> tuple[str, str]:
     recruitee_match = re.search(r"([a-z0-9_-]{1,100})\.recruitee\.com", clean, re.I)
     if recruitee_match:
         return ("recruitee", recruitee_match.group(1).lower())
+
+    pinpoint_match = re.search(r"([a-z0-9_-]{1,100})\.pinpointhq\.com", clean, re.I)
+    if pinpoint_match:
+        return ("pinpoint", pinpoint_match.group(1).lower())
 
     workable_match = re.search(r"apply\.workable\.com/([^/?#]+)", clean, re.I)
     if workable_match:
@@ -762,3 +767,57 @@ class BambooHRConnector:
             status="manual_only",
             error_message="BambooHR public feeds are manual tenant-assisted connectors.",
         )
+
+
+class PinpointConnector:
+    """Documented public feed: https://developers.pinpointhq.com/docs/jobs-json-endpoint"""
+
+    async def discover(self, target: str, client: httpx.AsyncClient) -> list[DiscoveredSource]:
+        provider, token = detect_ats_provider(target)
+        if provider != "pinpoint":
+            return []
+        return [
+            DiscoveredSource(
+                id=f"pinpoint_{token}",
+                name=f"{token.replace('-', ' ').title()} (Pinpoint)",
+                channel="ats",
+                connector="pinpoint",
+                url=f"https://{token}.pinpointhq.com",
+                token=token,
+            )
+        ]
+
+    async def fetch_page(
+        self,
+        source: dict[str, Any],
+        state: dict[str, Any],
+        query: Optional[dict[str, Any]],
+        client: httpx.AsyncClient,
+    ) -> ConnectorPage:
+        token = _validated_token(source.get("token") or source.get("config", {}).get("token") or "", "Pinpoint")
+        try:
+            resp = await client.get(PINPOINT_URL.format(company=token), timeout=10.0)
+            if resp.status_code != 200:
+                return ConnectorPage(items=[], status="error", error_message=f"HTTP {resp.status_code}")
+            data = resp.json()
+        except Exception as e:
+            return ConnectorPage(items=[], status="error", error_message=str(e))
+
+        company = source.get("name") or token.replace("-", " ").title()
+        items: list[ConnectorItem] = []
+        for p in data.get("data", []):
+            title = p.get("title") or "Untitled Role"
+            body = " ".join(p.get(k) or "" for k in ("description", "key_responsibilities", "skills_knowledge_expertise"))
+            place = p.get("location") or {}
+            items.append(
+                ConnectorItem(
+                    external_id=str(p.get("id", "")),
+                    title=title,
+                    company=company,
+                    location=p.get("workplace_type_text") if p.get("workplace_type") == "remote" else place.get("city") or place.get("name") or "Not stated",
+                    url=p.get("url", ""),
+                    description=clean_html(body) or f"{title} at {company}",
+                    salary=p.get("compensation") if p.get("compensation_visible") else None,
+                )
+            )
+        return ConnectorPage(items=items, content_hash=compute_content_hash(data), status="success")

@@ -1,7 +1,7 @@
 /** The public job board behind a posting link, for the providers the sidecar has a JSON connector for. */
 
 export interface AtsBoard {
-  provider: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "recruitee" | "personio";
+  provider: "greenhouse" | "lever" | "ashby" | "smartrecruiters" | "workable" | "recruitee" | "personio" | "pinpoint";
   token: string;
   companyName: string;
 }
@@ -20,6 +20,7 @@ const PATH_HOSTS: Record<string, AtsBoard["provider"]> = {
 const SUBDOMAIN_HOSTS: [string, AtsBoard["provider"]][] = [
   [".recruitee.com", "recruitee"],
   [".jobs.personio.de", "personio"],
+  [".pinpointhq.com", "pinpoint"],
 ];
 
 // Path segments that are part of the portal, not a company.

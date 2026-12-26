@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock
 import apply_engine
 import browser_guard
 from connectors.aggregators import FindworkConnector, JobicyConnector, RemotiveConnector
-from connectors.html import PostsHtmlConnector
 
 
 class _FakeRoute:
@@ -59,33 +58,6 @@ def test_ssrf_route_guard_blocks_loopback_and_metadata() -> None:
     handler(r_pub)
     assert r_pub.aborted is None
     assert r_pub.continued is True
-
-
-def test_posts_html_connector_parses_modern_hn_div_commtext() -> None:
-    listing_html = '<a href="item?id=99999">Ask HN: Who is hiring? (May 2026)</a>'
-    thread_html = """
-    <table>
-      <tr class="athing comtr" id="424242">
-        <td>
-          <div class="comment">
-            <div class="commtext c00">Acme | Senior Engineer | Remote<p>Great systems team.</p></div>
-          </div>
-        </td>
-      </tr>
-    </table>
-    """
-    resp_list = MagicMock(status_code=200, text=listing_html)
-    resp_thread = MagicMock(status_code=200, text=thread_html)
-    client = AsyncMock()
-    client.get.side_effect = [resp_list, resp_thread]
-
-    page = asyncio.run(PostsHtmlConnector().fetch_page({"id": "hn_who_is_hiring"}, {}, None, client))
-    assert page.status == "success"
-    assert len(page.items) == 1
-    assert page.items[0].company == "Acme"
-    assert page.items[0].title == "Senior Engineer"
-    assert page.items[0].location == "Remote"
-    assert "Great systems team." in page.items[0].description
 
 
 def test_aggregator_connectors_pass_keyword_via_params() -> None:
@@ -209,5 +181,3 @@ def test_reliefweb_is_disabled_in_sources_json() -> None:
     entry = next(s for s in data["sources"] if s["id"] == "reliefweb")
     assert entry["enabledByDefault"] is False
     assert entry["crawlPolicy"] == "disabled"
-
-

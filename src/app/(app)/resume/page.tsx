@@ -5,30 +5,17 @@ import Select from "@/components/ui/Select";
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   FileText,
-  Sparkles,
   Bot,
   Send,
   Download,
   Check,
   Copy,
   Layers,
-  Award,
-  Zap,
   Save,
   Undo2,
   MessageSquarePlus,
-  FileCode,
-  Archive,
-  ChevronDown,
-  ChevronUp,
   ZoomIn,
   ZoomOut,
-  RotateCcw,
-  SlidersHorizontal,
-  GripVertical,
-  Code2,
-  Cpu,
-  ShieldCheck,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { useToast } from "@/components/ui/Toaster";
@@ -43,6 +30,7 @@ import { renderTypstResume } from "@/lib/pdf/typstRenderer";
 import { RESUME_TEMPLATES } from "@/lib/pdf/resumeTemplatesMeta";
 import ResumeVariantsManager from "@/components/resume/ResumeVariantsManager";
 import Modal from "@/components/ui/Modal";
+import PageTabs from "@/components/ui/PageTabs";
 
 interface ChatMessage {
   id: string;
@@ -51,6 +39,13 @@ interface ChatMessage {
   actionSummary?: string;
   timestamp: string;
 }
+
+type PanelId = "document" | "assistant";
+
+const PANEL_TABS = [
+  { id: "document", label: "Document", icon: FileText },
+  { id: "assistant", label: "Assistant", icon: Bot },
+] as const;
 
 function base64ToUint8Array(base64: string): Uint8Array {
   const binary = window.atob(base64);
@@ -66,7 +61,7 @@ const QUICK_PROMPTS = [
   { label: "Quantify Achievements", prompt: "Rewrite work experience bullets using the Google XYZ formula (Accomplished [X], measured by [Y], by doing [Z])." },
   { label: "Cut to Exact 1-Page", prompt: "Tighten spacing and condense bullet points so this resume fits perfectly on a single page." },
   { label: "Ingest Vault Evidence", prompt: "Scan my Profile Vault and pull in verified technical project metrics and production achievements." },
-  { label: "🇩🇪 DACH CV Style", prompt: "Format this into a German Tabellarischer Lebenslauf structure." },
+  { label: "DACH CV style", prompt: "Format this into a German Tabellarischer Lebenslauf structure." },
 ];
 
 function profileToResume(profile: ReturnType<typeof useApp>["profile"]): ResumeContent {
@@ -138,27 +133,10 @@ export default function ResumeStudioPage() {
   const [typstNotice, setTypstNotice] = useState<string | null>(null);
   const [compiledTex, setCompiledTex] = useState<string | null>(null);
   const [compileToken, setCompileToken] = useState<string | null>(null);
-  const [compileLatencyMs, setCompileLatencyMs] = useState<number | null>(null);
   const [htmlOpen, setHtmlOpen] = useState(true);
-  const [diffCollapsed, setDiffCollapsed] = useState(true);
-  const [changedSections] = useState<string[]>([]);
-  const [promptInspectorOpen, setPromptInspectorOpen] = useState(false);
   const [showVariantsModal, setShowVariantsModal] = useState(false);
-  // 3-Pane Resizing Widths
-  const [leftWidthPercent, setLeftWidthPercent] = useState(28);
-  const [rightWidthPercent, setRightWidthPercent] = useState(28);
-  const [isDraggingLeft, setIsDraggingLeft] = useState(false);
-  const [isDraggingRight, setIsDraggingRight] = useState(false);
   const [zoom, setZoom] = useState(100);
-
-  // Section Ordering
-  const [sectionOrder, setSectionOrder] = useState<string[]>([
-    "summary",
-    "skills",
-    "experience",
-    "projects",
-    "education",
-  ]);
+  const [panel, setPanel] = useState<PanelId>("document");
 
   const filteredTemplates = useMemo(
     () => RESUME_TEMPLATES.filter((t) => t.kinds.includes(docKind)),
@@ -178,7 +156,7 @@ export default function ResumeStudioPage() {
     {
       id: "msg-0",
       sender: "assistant",
-      text: "Welcome to the LaTeX & Typst Resume Studio!\n\nI operate across your live document canvas. You can ask me to rewrite bullet points with quantifiable impact, sync data from your Vault, or switch typesetting engines.\n\nTip: Highlight any text on the preview canvas to instantly quote and edit with AI.",
+      text: "Ask for a change to your resume, or select text in the preview to quote it here.",
       timestamp: "Just now",
     },
   ]);
@@ -280,7 +258,6 @@ export default function ResumeStudioPage() {
     setPdfState("compiling");
     setPdfError(null);
     setTypstNotice(null);
-    const start = Date.now();
 
     if (activeEngine === "typst") {
       try {
@@ -297,7 +274,6 @@ export default function ResumeStudioPage() {
           durationMs?: number;
           error?: string;
         };
-        setCompileLatencyMs(null);
         if (!res.ok || data.ok === false) {
           setManagedPdfUrl(null);
           setPdfError(data.error ?? "Typst compilation failed");
@@ -310,7 +286,6 @@ export default function ResumeStudioPage() {
           const url = URL.createObjectURL(blob);
           setManagedPdfUrl(url, true);
           setPdfState("ready");
-          setCompileLatencyMs(data.durationMs || Date.now() - start);
         } else {
           setManagedPdfUrl(null);
           setTypstNotice(
@@ -339,7 +314,6 @@ export default function ResumeStudioPage() {
       });
       const compileData = (await compileRes.json()) as { ok?: boolean; token?: string; error?: { message?: string } };
       if (compileData.ok && compileData.token) {
-        setCompileLatencyMs(Date.now() - start);
         setCompileToken(compileData.token);
         setManagedPdfUrl(`/api/resume/compile?token=${compileData.token}`, false);
         setCompiledTex(latexSource);
@@ -366,10 +340,6 @@ export default function ResumeStudioPage() {
     }
   }, [engine, resume, selectedTemplate, latexSource, setManagedPdfUrl]);
 
-  const compileSynctex = useCallback(async () => {
-    await compilePreview("latex");
-  }, [compilePreview]);
-
   useEffect(() => {
     if (latexSource && pdfState === "idle" && !typstNotice) {
       void compilePreview();
@@ -392,34 +362,6 @@ export default function ResumeStudioPage() {
     setResume(previous);
     success("Reverted to previous version.");
   };
-
-  // Resizing mouse handlers
-  useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
-      const totalWidth = window.innerWidth;
-      if (isDraggingLeft) {
-        const newLeftPercent = Math.min(Math.max((e.clientX / totalWidth) * 100, 20), 40);
-        setLeftWidthPercent(newLeftPercent);
-      } else if (isDraggingRight) {
-        const newRightPercent = Math.min(Math.max(((totalWidth - e.clientX) / totalWidth) * 100, 20), 40);
-        setRightWidthPercent(newRightPercent);
-      }
-    };
-
-    const handleMouseUp = () => {
-      setIsDraggingLeft(false);
-      setIsDraggingRight(false);
-    };
-
-    if (isDraggingLeft || isDraggingRight) {
-      window.addEventListener("mousemove", handleMouseMove);
-      window.addEventListener("mouseup", handleMouseUp);
-    }
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-    };
-  }, [isDraggingLeft, isDraggingRight]);
 
   // Text selection handler on preview
   const handlePreviewMouseUp = () => {
@@ -451,6 +393,7 @@ export default function ResumeStudioPage() {
     const quote = `Rewrite and optimize this section: "${selectionPopup.text}"`;
     setChatInput(quote);
     setSelectionPopup((p) => ({ ...p, visible: false }));
+    setPanel("assistant");
     window.getSelection()?.removeAllRanges();
     setTimeout(() => {
       chatInputRef.current?.focus();
@@ -663,17 +606,6 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
     success("Copied clean markdown to clipboard!");
   };
 
-  const moveSection = (idx: number, direction: "up" | "down") => {
-    const next = [...sectionOrder];
-    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
-    if (targetIdx < 0 || targetIdx >= next.length) return;
-    const temp = next[idx];
-    next[idx] = next[targetIdx];
-    next[targetIdx] = temp;
-    setSectionOrder(next);
-    success(`Moved ${temp} section ${direction}.`);
-  };
-
   return (
     <div className="flex min-h-0 flex-col h-[calc(100vh-5rem)] overflow-hidden space-y-2">
       {/* Floating Selection Popup: "Add to chat" */}
@@ -698,531 +630,236 @@ ${resume.projects && resume.projects.length > 0 ? `## PROJECTS\n${resume.project
         </div>
       )}
 
-      {/* Studio Header: Global Actions, Engine Switcher & ATS Score */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/80 px-4 py-2.5 backdrop-blur shrink-0">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-[15px] font-bold tracking-tight text-[var(--paper)] flex items-center gap-2">
-            <span className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10">
-              <FileText className="h-4 w-4 text-[var(--chartreuse)]" />
-            </span>
-            Resume & CV Studio
-          </h1>
-
-          {/* Resume vs CV Toggle Pill */}
-          <div className="flex items-center rounded-xl border border-[var(--line)] bg-black/40 p-0.5 shadow-inner">
+      <div className="flex flex-wrap items-center gap-3 shrink-0">
+        <h1 className="font-display text-lg font-bold tracking-tight text-[var(--paper)]">Resume Studio</h1>
+        <div className="flex rounded-lg border border-[var(--line)] p-0.5">
+          {(["resume", "cv"] as const).map((kind) => (
             <button
-              onClick={() => handleToggleDocKind("resume")}
+              key={kind}
+              type="button"
+              aria-pressed={docKind === kind}
+              onClick={() => handleToggleDocKind(kind)}
               className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
-                docKind === "resume"
-                  ? "bg-[var(--chartreuse)] text-neutral-950 shadow-sm"
-                  : "text-dim hover:text-[var(--paper)]"
+                "rounded-md px-3 py-1 text-xs font-semibold cursor-pointer",
+                docKind === kind ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]"
               )}
             >
-              <FileText className="h-3 w-3" />
-              <span>Resume</span>
+              {kind === "cv" ? "CV" : "Resume"}
             </button>
-            <button
-              onClick={() => handleToggleDocKind("cv")}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
-                docKind === "cv"
-                  ? "bg-[var(--chartreuse)] text-neutral-950 shadow-sm"
-                  : "text-dim hover:text-[var(--paper)]"
-              )}
-            >
-              <Layers className="h-3 w-3" />
-              <span>CV</span>
-            </button>
-          </div>
-
-          {/* Engine Switcher */}
-          <div className="flex items-center rounded-xl border border-[var(--line)] bg-black/40 p-0.5 shadow-inner">
-            <button
-              onClick={() => {
-                setEngine("typst");
-                void compilePreview("typst");
-              }}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
-                engine === "typst"
-                  ? "bg-sky-500 text-neutral-950 font-bold shadow-sm"
-                  : "text-dim hover:text-[var(--paper)]"
-              )}
-              title="Instant <30ms Typst Typesetting Engine"
-            >
-              <Zap className="h-3 w-3" />
-              <span>Typst (Fast)</span>
-            </button>
-            <button
-              onClick={() => {
-                setEngine("latex");
-                void compilePreview("latex");
-              }}
-              className={cn(
-                "flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer",
-                engine === "latex"
-                  ? "bg-emerald-500 text-neutral-950 font-bold shadow-sm"
-                  : "text-dim hover:text-[var(--paper)]"
-              )}
-              title="Full LaTeX TeX Live Compiler"
-            >
-              <FileCode className="h-3 w-3" />
-              <span>LaTeX (TeX)</span>
-            </button>
-          </div>
-
-          {atsReport && (
-            <div className="flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-xs font-bold tracking-tight text-[var(--chartreuse)] shadow-sm">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--chartreuse)] animate-pulse" aria-hidden />
-              <Award className="h-3 w-3" /> ATS {atsReport.score}/100
-            </div>
-          )}
+          ))}
         </div>
+        {atsReport && <span className="text-xs text-dim">ATS {atsReport.score}/100</span>}
 
-        {/* Action Controls & Zoom Toolbar */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setShowVariantsModal(true)}
-            className="border-[var(--line)] bg-white/[0.04] hover:bg-white/[0.06]"
-            title="Manage Master Resume Archetypes & Funnels"
-          >
-            <Layers className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-            <span>Archetypes</span>
-          </Button>
-
+        <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {history.length > 0 && (
-            <Button size="sm" variant="outline" onClick={undoLast} title="Undo last change" className="border-[var(--line)] bg-white/[0.04]">
+            <Button size="sm" variant="ghost" onClick={undoLast}>
               <Undo2 className="h-3.5 w-3.5" /> Undo
             </Button>
           )}
-          <div className="flex items-center gap-1 rounded-xl border border-[var(--line)] bg-black/40 px-1.5 py-1 shadow-inner">
-            <button
-              onClick={() => setZoom((z) => Math.max(z - 10, 50))}
-              className="grid h-6 w-6 place-items-center rounded-md text-dim hover:text-[var(--paper)] hover:bg-white/[0.06] transition-colors"
-              title="Zoom Out"
-            >
-              <ZoomOut className="h-3.5 w-3.5" />
-            </button>
-            <span className="font-mono text-xs font-semibold tabular-nums text-[var(--paper)] min-w-[36px] text-center">
-              {zoom}%
-            </span>
-            <button
-              onClick={() => setZoom((z) => Math.min(z + 10, 150))}
-              className="grid h-6 w-6 place-items-center rounded-md text-dim hover:text-[var(--paper)] hover:bg-white/[0.06] transition-colors"
-              title="Zoom In"
-            >
-              <ZoomIn className="h-3.5 w-3.5" />
-            </button>
-            <button
-              onClick={() => setZoom(100)}
-              className="grid h-6 w-6 place-items-center rounded-md text-dim hover:text-[var(--paper)] hover:bg-white/[0.06] transition-colors"
-              title="Reset Zoom (100%)"
-            >
-              <RotateCcw className="h-3 w-3" />
-            </button>
-          </div>
-
-          <Button size="sm" variant="outline" onClick={copyMarkdown} title="Copy Markdown" className="border-[var(--line)] bg-white/[0.04]">
-            {copied ? <Check className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> : <Copy className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{copied ? "Copied" : "Copy MD"}</span>
+          <Button size="sm" variant="ghost" onClick={() => setShowVariantsModal(true)}>
+            <Layers className="h-3.5 w-3.5" /> Versions
           </Button>
-
-          <Button size="sm" onClick={downloadPdf} loading={compilingPdf} className="shadow-[var(--glow)]">
+          <Button size="sm" variant="ghost" onClick={copyMarkdown}>
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} {copied ? "Copied" : "Copy text"}
+          </Button>
+          <Button size="sm" onClick={downloadPdf} loading={compilingPdf}>
             <Download className="h-3.5 w-3.5" /> Export PDF
           </Button>
-
-          <ResumeCompileControls
-            pdfState={pdfState}
-            diffCollapsed={diffCollapsed}
-            changedSections={changedSections}
-            onCompilePreview={compilePreview}
-            onCompileSynctex={compileSynctex}
-            onToggleDiff={() => setDiffCollapsed((v) => !v)}
-            onPinBaseline={() => success("Baseline pinned.")}
-          />
         </div>
       </div>
 
-      {/* Main 3-Pane Resizable Workbench Canvas */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-2xl border border-[var(--line)] bg-[var(--ink)] lg:flex-row lg:overflow-hidden">
-        {/* PANE 1 (LEFT): AI Resume Copilot with Prompt Inspector */}
-        <div
-          style={{ "--pane-width": String(leftWidthPercent) + "%" } as React.CSSProperties}
-          className="flex h-[420px] min-h-0 min-w-0 w-full flex-col border-r border-[var(--line)] bg-[var(--ink-card)]/90 backdrop-blur-xl shrink-0 shadow-[4px_0_20px_rgba(0,0,0,0.12)] lg:h-full lg:w-[var(--pane-width)] lg:min-w-[240px]"
-        >
-          {/* Copilot Header */}
-          <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--ink-soft)]/60 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <div className="relative grid h-7 w-7 place-items-center rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10">
-                <Bot className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-                <span className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--chartreuse)]" />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto rounded-xl border border-[var(--line)] lg:flex-row lg:overflow-hidden">
+        <div className="relative flex min-h-[420px] min-w-0 flex-1 flex-col lg:min-h-0">
+          <div
+            ref={previewContainerRef}
+            onMouseUp={handlePreviewMouseUp}
+            className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-auto bg-[var(--ink-deep)] p-6 pb-14 select-text"
+          >
+            {dataReady && !hasResumeContent(resume) && (
+              <div className="w-full max-w-xl rounded-xl border border-dashed border-[var(--line)] p-6 text-center">
+                <h2 className="text-sm font-semibold text-[var(--paper)]">Your profile is empty</h2>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-dim">
+                  Add your details in the Profile Vault or import an existing resume.
+                </p>
+                <a href="/vault" className="mt-3 inline-block text-xs font-semibold text-[var(--chartreuse)] hover:underline">
+                  Open Profile Vault
+                </a>
               </div>
-              <div>
-                <p className="font-display text-xs font-bold text-[var(--paper)]">AI Resume Copilot</p>
-                <p className="text-[11px] text-dim flex items-center gap-1">
-                  <Archive className="h-2.5 w-2.5 text-[var(--chartreuse)]" /> Vault RAG connected
+            )}
+
+            {typstNotice && engine === "typst" && (
+              <div className="w-full max-w-xl rounded-lg border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-xs text-[var(--amber)]">
+                {typstNotice}
+              </div>
+            )}
+
+            <ResumePdfPreview
+              pdfUrl={pdfUrl}
+              pdfState={pdfState}
+              pdfError={pdfError}
+              compiledTex={compiledTex}
+              latexSource={engine === "typst" ? typstSource : latexSource}
+              compileToken={compileToken}
+            />
+            <ResumeHtmlFallback
+              resume={resume}
+              selectedTemplate={selectedTemplate}
+              zoom={zoom}
+              isDragging={false}
+              htmlOpen={htmlOpen}
+              onToggle={() => setHtmlOpen((v) => !v)}
+              pdfUrl={pdfUrl}
+              pdfState={pdfState}
+            />
+          </div>
+
+          <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--ink-card)] p-1">
+            <button type="button" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(z - 10, 50))} className="grid h-6 w-6 place-items-center rounded text-dim hover:text-[var(--paper)] cursor-pointer">
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" aria-label="Reset zoom" onClick={() => setZoom(100)} className="min-w-10 text-xs tabular-nums text-[var(--paper)] cursor-pointer">
+              {zoom}%
+            </button>
+            <button type="button" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(z + 10, 150))} className="grid h-6 w-6 place-items-center rounded text-dim hover:text-[var(--paper)] cursor-pointer">
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <aside className="flex h-[520px] min-h-0 w-full shrink-0 flex-col border-t border-[var(--line)] bg-[var(--ink-card)] lg:h-full lg:w-[360px] lg:border-l lg:border-t-0">
+          <PageTabs label="Studio panel" tabs={PANEL_TABS} value={panel} onChange={setPanel} />
+
+          {panel === "assistant" ? (
+            <>
+              <div className="flex-1 space-y-3 overflow-y-auto p-4">
+                {chatMessages.map((msg) => (
+                  <div key={msg.id} className={cn("flex flex-col", msg.sender === "assistant" ? "items-start" : "items-end")}>
+                    <div
+                      className={cn(
+                        "max-w-[92%] rounded-xl px-3 py-2 text-xs leading-relaxed",
+                        msg.sender === "assistant"
+                          ? "bg-white/[0.04] text-[var(--paper)]"
+                          : "bg-[var(--chartreuse)] text-neutral-950"
+                      )}
+                    >
+                      <div className="whitespace-pre-wrap">{msg.text}</div>
+                      {msg.actionSummary && <div className="mt-2 text-[11px] text-dim">{msg.actionSummary}</div>}
+                    </div>
+                  </div>
+                ))}
+                {copilotBusy && <p className="text-xs text-dim">Working…</p>}
+                <div ref={messagesEndRef} />
+              </div>
+
+              <div className="space-y-2 border-t border-[var(--line)] p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_PROMPTS.map((qp) => (
+                    <button
+                      key={qp.label}
+                      type="button"
+                      disabled={copilotBusy}
+                      onClick={() => handleSendMessage(qp.prompt)}
+                      className="rounded-md border border-[var(--line)] px-2 py-1 text-[11px] text-dim hover:text-[var(--paper)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {qp.label}
+                    </button>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSendMessage();
+                  }}
+                  className="flex items-center gap-2"
+                >
+                  <input
+                    ref={chatInputRef}
+                    type="text"
+                    aria-label="Message the assistant"
+                    value={chatInput}
+                    disabled={copilotBusy}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Ask for a change"
+                    className="min-w-0 flex-1 rounded-lg border border-[var(--line)] bg-white/[0.04] px-3 py-2 text-xs text-[var(--paper)] outline-none placeholder:text-dim focus:border-[var(--chartreuse)]/50"
+                  />
+                  <Button type="submit" size="sm" aria-label="Send" disabled={!chatInput.trim() || copilotBusy} loading={copilotBusy}>
+                    <Send className="h-3.5 w-3.5" />
+                  </Button>
+                </form>
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 space-y-5 overflow-y-auto p-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-dim">Target job</p>
+                <Select
+                  value={selectedJobId}
+                  onChange={(v) => setSelectedJobId(v)}
+                  options={[
+                    { value: "", label: "No specific job" },
+                    ...applications.map((app) => ({ value: app.id, label: `${app.company}: ${app.title}` })),
+                  ]}
+                  ariaLabel="Target job"
+                  className="w-full"
+                />
+                {selectedJob && (
+                  <Button size="sm" variant="outline" onClick={attachToJob} className="w-full">
+                    <Save className="h-3.5 w-3.5" /> Attach to this job
+                  </Button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-dim">Template</p>
+                <Select
+                  value={selectedTemplate}
+                  onChange={(v) => handleTemplateChange(v)}
+                  options={filteredTemplates.map((t) => ({ value: t.id, label: t.name }))}
+                  ariaLabel="Template"
+                  className="w-full"
+                />
+                <p className="text-[11px] leading-relaxed text-dim">
+                  {filteredTemplates.find((t) => t.id === selectedTemplate)?.description}
                 </p>
               </div>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setPromptInspectorOpen(!promptInspectorOpen)}
-                className={cn(
-                  "p-1.5 rounded-lg border text-xs transition-colors",
-                  promptInspectorOpen
-                    ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/15 text-[var(--chartreuse)]"
-                    : "border-[var(--line)] text-dim hover:text-[var(--paper)] hover:bg-white/[0.04]"
-                )}
-                title="Toggle Live Prompt Inspector"
-              >
-                <Code2 className="h-3.5 w-3.5" />
-              </button>
-              {copilotBusy && (
-                <span className="flex items-center gap-1.5 text-[11px] text-[var(--chartreuse)] font-mono animate-pulse">
-                  <Sparkles className="h-3 w-3" /> Optimizing…
-                </span>
-              )}
-            </div>
-          </div>
 
-          {/* Real-time Prompt Inspector Panel */}
-          {promptInspectorOpen && (
-            <div className="border-b border-[var(--line)] bg-black/60 p-3 text-xs font-mono text-dim space-y-1.5 max-h-48 overflow-y-auto">
-              <div className="flex items-center justify-between text-[var(--chartreuse)]">
-                <span className="font-bold flex items-center gap-1"><Cpu className="h-3 w-3" /> Prompt Inspector</span>
-                <span>temp: 0.2 | top_p: 0.95</span>
-              </div>
-              <p className="text-white/80">System: Act as an elite career strategist and ATS optimization compiler.</p>
-              <p className="text-white/60">Template: {selectedTemplate} | Mode: {docKind}</p>
-              <p className="text-white/40 truncate">Active Context: {resume.experience?.length || 0} roles, {resume.skills?.length || 0} skills</p>
-            </div>
-          )}
-
-          {/* Quick Prompts Chips */}
-          <div className="flex gap-1.5 overflow-x-auto border-b border-[var(--line)] p-2.5 bg-black/20 no-scrollbar">
-            {QUICK_PROMPTS.map((qp, idx) => (
-              <button
-                key={idx}
-                disabled={copilotBusy}
-                onClick={() => handleSendMessage(qp.prompt)}
-                className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-3 py-1 text-[11px] font-semibold tracking-tight text-[var(--paper)] transition-all hover:border-[var(--chartreuse)]/40 hover:bg-[var(--chartreuse)]/10 hover:text-[var(--chartreuse)] active:scale-[0.98] disabled:opacity-50 cursor-pointer shadow-sm"
-              >
-                {qp.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Chat Messages */}
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {chatMessages.map((msg) => {
-              const isAssistant = msg.sender === "assistant";
-              return (
-                <div
-                  key={msg.id}
-                  className={cn("flex flex-col space-y-1", isAssistant ? "items-start" : "items-end")}
-                >
-                  <div
-                    className={cn(
-                      "max-w-[92%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed shadow-sm",
-                      isAssistant
-                        ? "border border-[var(--line)] bg-white/[0.04] text-[var(--paper)] backdrop-blur"
-                        : "bg-[var(--chartreuse)] text-neutral-950 font-medium"
-                    )}
-                  >
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
-
-                    {msg.actionSummary && (
-                      <div className="mt-2.5 flex items-center gap-1.5 rounded-xl border border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/10 px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--chartreuse)]">
-                        <Check className="h-3 w-3" /> {msg.actionSummary}
-                      </div>
-                    )}
-                  </div>
-                  <span className="text-[11px] font-medium tracking-tight text-dim/70 px-1">{msg.timestamp}</span>
-                </div>
-              );
-            })}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Chat Input Bar */}
-          <div className="border-t border-[var(--line)] p-3 bg-[var(--ink-soft)]/50 backdrop-blur">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendMessage();
-              }}
-              className="flex items-center gap-2"
-            >
-              <input
-                ref={chatInputRef}
-                type="text"
-                value={chatInput}
-                disabled={copilotBusy}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask AI Copilot to rewrite, enhance metrics, or optimize..."
-                className="flex-1 rounded-xl border border-[var(--line)] bg-white/[0.04] px-3.5 py-2 text-xs text-[var(--paper)] outline-none transition-all placeholder:text-dim focus:border-[var(--chartreuse)]/50 focus:bg-white/[0.06]"
-              />
-              <Button type="submit" size="sm" disabled={!chatInput.trim() || copilotBusy} loading={copilotBusy} className="shadow-[var(--glow)]">
-                <Send className="h-3.5 w-3.5" />
-              </Button>
-            </form>
-          </div>
-        </div>
-
-        {/* RESIZE DRAG HANDLE 1 */}
-        <div
-          onMouseDown={() => setIsDraggingLeft(true)}
-          className={cn(
-            "hidden lg:flex w-1.5 bg-[var(--line)] hover:bg-[var(--chartreuse)]/40 transition-colors cursor-col-resize items-center justify-center shrink-0 select-none",
-            isDraggingLeft && "bg-[var(--chartreuse)]/60"
-          )}
-        >
-          <GripVertical className="h-3 w-3 text-dim opacity-40 group-hover:opacity-80" />
-        </div>
-
-        {/* PANE 2 (MIDDLE): Live Document Typesetting Canvas with Dual-Engine Preview */}
-        <div
-          ref={previewContainerRef}
-          onMouseUp={handlePreviewMouseUp}
-          className="relative flex min-h-[420px] min-w-0 w-full flex-1 flex-col items-center gap-5 overflow-auto bg-[var(--ink-deep)] p-6 select-text lg:min-h-0 lg:min-w-0 lg:w-auto"
-          style={{
-            backgroundImage:
-              "radial-gradient(800px 500px at 50% -10%, color-mix(in srgb, var(--chartreuse) 4%, transparent), transparent 60%), radial-gradient(700px 400px at 100% 100%, color-mix(in srgb, var(--sky) 3%, transparent), transparent 55%)",
-          }}
-        >
-          {compileLatencyMs !== null && (
-            <div className="absolute top-3 left-4 flex items-center gap-2 rounded-full border border-line bg-black/60 px-3 py-1 text-[11px] font-mono text-dim backdrop-blur">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-              <span>{engine.toUpperCase()} compiled in {compileLatencyMs}ms</span>
-            </div>
-          )}
-
-          {dataReady && !hasResumeContent(resume) && (
-            <div className="w-full max-w-xl rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-6 text-center">
-              <FileText className="mx-auto h-7 w-7 text-dim" />
-              <h3 className="mt-3 text-sm font-semibold text-[var(--paper)]">Your profile is empty</h3>
-              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-dim">
-                Resume Studio never fills in placeholder jobs or metrics. Add your real details in the Profile Vault or import an existing resume to start tailoring.
-              </p>
-              <a
-                href="/vault"
-                className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-3 py-1.5 text-xs font-semibold text-[var(--chartreuse)] transition-colors hover:bg-[var(--chartreuse)]/20"
-              >
-                Open Profile Vault
-              </a>
-            </div>
-          )}
-
-          {typstNotice && engine === "typst" && (
-            <div className="w-full max-w-xl rounded-xl border border-amber-300/40 bg-amber-500/10 px-4 py-2.5 text-xs text-[var(--amber)]">
-              {typstNotice}
-            </div>
-          )}
-
-          <ResumePdfPreview
-            pdfUrl={pdfUrl}
-            pdfState={pdfState}
-            pdfError={pdfError}
-            compiledTex={compiledTex}
-            latexSource={engine === "typst" ? typstSource : latexSource}
-            compileToken={compileToken}
-          />
-          <ResumeHtmlFallback
-            resume={resume}
-            selectedTemplate={selectedTemplate}
-            zoom={zoom}
-            isDragging={isDraggingLeft || isDraggingRight}
-            htmlOpen={htmlOpen}
-            onToggle={() => setHtmlOpen((v) => !v)}
-            pdfUrl={pdfUrl}
-            pdfState={pdfState}
-          />
-        </div>
-
-        {/* RESIZE DRAG HANDLE 2 */}
-        <div
-          onMouseDown={() => setIsDraggingRight(true)}
-          className={cn(
-            "hidden lg:flex w-1.5 bg-[var(--line)] hover:bg-[var(--chartreuse)]/40 transition-colors cursor-col-resize items-center justify-center shrink-0 select-none",
-            isDraggingRight && "bg-[var(--chartreuse)]/60"
-          )}
-        >
-          <GripVertical className="h-3 w-3 text-dim opacity-40 group-hover:opacity-80" />
-        </div>
-
-        {/* PANE 3 (RIGHT): ATS Diagnostic Tree, Template Switcher & Section Reordering */}
-        <div
-          style={{ "--pane-width": String(rightWidthPercent) + "%" } as React.CSSProperties}
-          className="flex h-[420px] min-h-0 min-w-0 w-full flex-col border-l border-[var(--line)] bg-[var(--ink-card)]/95 backdrop-blur-xl p-4 overflow-y-auto space-y-6 shrink-0 shadow-[-12px_0_32px_rgba(0,0,0,0.2)] lg:h-full lg:w-[var(--pane-width)] lg:min-w-[240px]"
-        >
-          <div className="flex items-center justify-between border-b border-[var(--line)] pb-3.5">
-            <h3 className="text-xs font-bold text-[var(--paper)] flex items-center gap-2">
-              <span className="grid h-6 w-6 place-items-center rounded-lg bg-[var(--chartreuse)]/12 ring-1 ring-[var(--chartreuse)]/20">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-              </span>
-              Studio Diagnostics & Controls
-            </h3>
-          </div>
-
-          {/* ATS Diagnostic Tree */}
-          {atsReport && (
-            <div className="rounded-xl border border-[var(--line)] bg-black/30 p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-[var(--paper)] flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> ATS Parser Score
-                </span>
-                <span className="text-xs font-mono font-extrabold text-[var(--chartreuse)]">
-                  {atsReport.score}/100
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-[var(--chartreuse)] transition-all duration-500"
-                  style={{ width: `${atsReport.score}%` }}
-                />
-              </div>
-              <div className="text-[11px] text-dim space-y-1 pt-1">
-                {atsReport.checks
-                  .filter((check) => check.weight > 0)
-                  .map((check) => (
-                    <div key={check.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate">{check.label}</span>
-                      <span
-                        className={cn(
-                          "shrink-0 font-mono",
-                          check.ok ? "text-emerald-400" : "text-amber-400"
-                        )}
-                      >
-                        {check.ok ? "Pass" : "Needs work"}
-                      </span>
-                    </div>
+              {atsReport && (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-semibold text-dim">To improve</p>
+                  {atsReport.checks.filter((c) => c.weight > 0 && !c.ok).map((c) => (
+                    <p key={c.id} className="text-xs text-[var(--paper)]">{c.label}</p>
                   ))}
-                <div className="flex items-center justify-between pt-0.5 border-t border-[var(--line)]/60">
-                  <span>Estimated Print Pages</span>
-                  <span className="text-[var(--paper)] font-mono">{atsReport.estimatedPages} Page</span>
+                  <p className="text-[11px] text-dim">
+                    {atsReport.checks.filter((c) => c.weight > 0 && c.ok).length} checks pass. Estimated pages: {atsReport.estimatedPages}.
+                  </p>
                 </div>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-dim">PDF engine</p>
+                <Select
+                  value={engine}
+                  onChange={(v) => {
+                    const next = v === "latex" ? "latex" : "typst";
+                    setEngine(next);
+                    void compilePreview(next);
+                  }}
+                  options={[
+                    { value: "typst", label: "Typst (fast)" },
+                    { value: "latex", label: "LaTeX" },
+                  ]}
+                  ariaLabel="PDF engine"
+                  className="w-full"
+                />
+                <ResumeCompileControls pdfState={pdfState} onCompilePreview={compilePreview} />
               </div>
+
+              <Button size="sm" variant="outline" className="w-full" onClick={syncToProfile}>
+                <Save className="h-3.5 w-3.5" /> Save changes to profile
+              </Button>
             </div>
           )}
-
-          {/* Section Reordering & Layout Structure */}
-          <div className="space-y-2">
-            <label className="text-[11px] font-semibold text-dim flex items-center gap-1.5">
-              <Layers className="h-3 w-3 text-[var(--chartreuse)]" /> Section Hierarchy & Order
-            </label>
-            <div className="space-y-1.5">
-              {sectionOrder.map((sec, idx) => (
-                <div
-                  key={sec}
-                  className="flex items-center justify-between rounded-lg border border-[var(--line)] bg-white/[0.02] px-3 py-1.5 text-xs text-[var(--paper)]"
-                >
-                  <span className="capitalize font-medium">{sec}</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      disabled={idx === 0}
-                      onClick={() => moveSection(idx, "up")}
-                      className="p-1 rounded hover:bg-white/10 text-dim hover:text-white disabled:opacity-20 cursor-pointer"
-                    >
-                      <ChevronUp className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      disabled={idx === sectionOrder.length - 1}
-                      onClick={() => moveSection(idx, "down")}
-                      className="p-1 rounded hover:bg-white/10 text-dim hover:text-white disabled:opacity-20 cursor-pointer"
-                    >
-                      <ChevronDown className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Target Job Tailoring */}
-          <div className="space-y-2">
-            <label className="text-[11px] font-semibold text-dim">
-              Tailor for Target Job
-            </label>
-            <Select
-              value={selectedJobId}
-              onChange={(v) => setSelectedJobId(v)}
-              options={[
-                { value: "", label: "General Profile (No specific job)" },
-                ...applications.map((app) => ({ value: app.id, label: `${app.company} — ${app.title}` })),
-              ]}
-              placeholder="Select job…"
-              ariaLabel="Tailor for Target Job"
-              className="w-full"
-            />
-            {selectedJob && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={attachToJob}
-                className="w-full justify-center border-[var(--chartreuse)]/30 text-[var(--chartreuse)] hover:bg-[var(--chartreuse)]/10"
-              >
-                <Save className="h-3.5 w-3.5" /> Attach to Job
-              </Button>
-            )}
-          </div>
-
-          {/* Template Switcher */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[11px] font-semibold text-dim">
-                {docKind === "cv" ? "CV Formats" : "ATS Resume Formats"} ({filteredTemplates.length})
-              </label>
-              <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-mono font-semibold tracking-tight text-[var(--chartreuse)]">
-                {docKind} Mode
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-2.5">
-              {filteredTemplates.map((tmpl) => {
-                const isSelected = selectedTemplate === tmpl.id;
-                return (
-                  <div
-                    key={tmpl.id}
-                    onClick={() => handleTemplateChange(tmpl.id)}
-                    className={cn(
-                      "rounded-xl border p-3 cursor-pointer transition-all space-y-2 group",
-                      isSelected
-                        ? "border-[var(--chartreuse)] bg-[var(--chartreuse)]/10 ring-1 ring-[var(--chartreuse)]/20"
-                        : "border-[var(--line)] bg-black/20 hover:border-white/15 hover:bg-white/[0.03]"
-                    )}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold tracking-tight text-[var(--paper)] group-hover:text-[var(--chartreuse)] transition-colors">
-                        {tmpl.name}
-                      </span>
-                      <span className="shrink-0 text-[11px] font-mono font-semibold tracking-wide text-dim bg-white/[0.04] px-2 py-0.5 rounded-full border border-[var(--line)]">
-                        {tmpl.recommendedFor[0] || tmpl.fontFamily}
-                      </span>
-                    </div>
-
-                    <p className="text-[11px] text-dim leading-relaxed">{tmpl.description}</p>
-                    <p className="text-[11px] font-mono text-dim/80">{tmpl.fontFamily}</p>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="pt-3 border-t border-[var(--line)] space-y-2.5">
-            <Button size="sm" variant="outline" className="w-full justify-center border-[var(--line)] bg-white/[0.04] hover:bg-white/[0.06]" onClick={syncToProfile}>
-              <Save className="h-3.5 w-3.5" /> Sync with Main Profile
-            </Button>
-            <Button size="sm" className="w-full justify-center" onClick={downloadPdf} loading={compilingPdf}>
-              <Download className="h-3.5 w-3.5" /> Export {engine === "typst" ? "Typst" : "LaTeX"} PDF
-            </Button>
-          </div>
-        </div>
+        </aside>
       </div>
 
       <Modal open={showVariantsModal} onClose={() => setShowVariantsModal(false)} title="Resume Archetypes & Conversion Funnels" wide>

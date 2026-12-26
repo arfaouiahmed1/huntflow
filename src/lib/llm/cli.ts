@@ -499,11 +499,18 @@ function asTokenCount(value: unknown): number | null {
 function extractUsage(raw: unknown): CliUsage | null {
   const obj = asObject(raw);
   if (!obj) return null;
-  const promptTokens =
+  const uncached =
     asTokenCount(obj.input_tokens) ??
     asTokenCount(obj.prompt_tokens) ??
     asTokenCount(obj.promptTokens) ??
     asTokenCount(obj.input);
+  // Claude reports cached prompt tokens beside input_tokens, not inside it.
+  const promptTokens =
+    uncached === null
+      ? null
+      : uncached +
+        (asTokenCount(obj.cache_creation_input_tokens) ?? 0) +
+        (asTokenCount(obj.cache_read_input_tokens) ?? 0);
   const completionTokens =
     asTokenCount(obj.output_tokens) ??
     asTokenCount(obj.completion_tokens) ??

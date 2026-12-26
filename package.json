@@ -57,7 +57,7 @@
     "@types/pdf-parse": "^1.1.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "concurrently": "^8.2.2",
+    "concurrently": "^10.1.0",
     "eslint": "^9",
     "eslint-config-next": "^16.3.1",
     "playwright": "^1.62.1",

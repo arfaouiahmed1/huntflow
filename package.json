@@ -17,6 +17,7 @@
     "lint": "eslint",
     "check": "npm run lint && npx tsc --noEmit",
     "test": "vitest run",
+    "eval": "node scripts/eval-live.mjs",
     "test:crawler": "vitest run src/lib/__tests__/crawlerCatalog.validation.test.ts src/lib/__tests__/crawlerDb.test.ts src/lib/__tests__/crawlerDedupScale.test.ts src/lib/__tests__/crawlerNormalizer.test.ts src/lib/__tests__/crawlerRanking.test.ts src/lib/__tests__/sourceTaxonomy.test.ts src/lib/__tests__/directAts.test.ts",
     "test:sidecar": "cd scrapling-agent && uv run pytest",
     "test:agents": "vitest run src/agents/__tests__ src/lib/agents/__tests__ src/lib/__tests__/agent*.test.ts src/lib/__tests__/crawlerCatalog.validation.test.ts",

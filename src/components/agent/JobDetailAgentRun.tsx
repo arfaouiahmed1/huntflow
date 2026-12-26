@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Globe, ShieldAlert } from "lucide-react";
+import { useApp } from "@/context/AppContext";
 import { JobApplication } from "@/types";
 import AgentRunMonitor from "@/components/agent/AgentRunMonitor";
 import Select from "@/components/ui/Select";
@@ -31,6 +32,7 @@ const REGIONS: { code: RegionCode; label: string }[] = [
 ];
 
 export default function JobDetailAgentRun({ job }: { job: JobApplication }) {
+  const { adoptApplications } = useApp();
   const [region, setRegion] = useState<RegionCode>("US");
   const [submitAfterReview, setSubmitAfterReview] = useState(false);
 
@@ -61,7 +63,19 @@ export default function JobDetailAgentRun({ job }: { job: JobApplication }) {
           <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--amber)]" /> Submission remains disabled until the review acknowledgement is checked.
         </p>
       )}
-      <AgentRunMonitor job={job} region={region} submit={submitAfterReview} />
+      <AgentRunMonitor
+        job={job}
+        region={region}
+        submit={submitAfterReview}
+        onFinished={() => {
+          void fetch(`/api/data/jobs/${encodeURIComponent(job.id)}`, { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d) => {
+              if (d?.item) adoptApplications([d.item]);
+            })
+            .catch(() => {});
+        }}
+      />
     </div>
   );
 }

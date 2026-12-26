@@ -5,10 +5,14 @@ import { NextRequest } from "next/server";
 import { memoryRepo, agentStateRepo } from "@/lib/db";
 import { testProfile, providerWithKey } from "@/agents/__tests__/fixtures";
 
-vi.mock("@/lib/llm/router", () => ({
-  callLLM: vi.fn(),
-  resolveChain: vi.fn(),
-}));
+vi.mock("@/lib/llm/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/router")>();
+  return {
+    ...actual,
+    callLLM: vi.fn(),
+    resolveChain: vi.fn(),
+  };
+});
 
 const mockCallLLM = vi.mocked(callLLM);
 const mockResolveChain = vi.mocked(resolveChain);

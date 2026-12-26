@@ -7,7 +7,7 @@ import { agentScreenshotUrl } from "@/lib/agentScreenshot";
 import { JobApplication } from "@/types";
 import { cn, relativeDays, scoreColor } from "@/lib/utils";
 import { companyLogoUrl } from "@/lib/companyLogo";
-import { useApp } from "@/context/AppContext";
+import { useAppActions } from "@/context/AppContext";
 import { useToast } from "@/components/ui/Toaster";
 import StatusSelect from "@/components/ui/StatusSelect";
 import { statusConfig } from "@/components/ui/StatusBadge";
@@ -26,7 +26,7 @@ function JobCardComponent({
   onOpen: (id: string) => void;
   index: number;
 }) {
-  const { updateApplication } = useApp();
+  const { updateApplication } = useAppActions();
   const { success } = useToast();
   const [logoFailed, setLogoFailed] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -48,9 +48,10 @@ function JobCardComponent({
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ delay: index * 0.04, type: "spring", stiffness: 350, damping: 30 }}
+      transition={{ duration: 0.22, delay: Math.min(index, 8) * 0.03, ease: [0.22, 1, 0.36, 1] }}
       onClick={() => onOpen(job.id)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onOpen(job.id);
@@ -58,7 +59,7 @@ function JobCardComponent({
       }}
       role="button"
       tabIndex={0}
-      whileHover={{ y: -3 }}
+      whileHover={{ y: -3, transition: { duration: 0.14, delay: 0 } }}
       className={cn(
         "group relative w-full cursor-grab rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/80 p-4 text-left transition-colors hover:border-[var(--chartreuse)]/40 hover:shadow-[var(--shadow-float)] active:cursor-grabbing",
         dragging && "opacity-40"

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { LLMSettings } from "@/lib/llm/providers";
-import { extractJdTerms } from "@/lib/prompts";
-import { getRegionalRules, auditRegionalCompliance, RegionCode, RegionalRules } from "../regionalNorms";
+import { extractJdTerms, termMatchesText, countTermMatches } from "@/lib/prompts";
+import { getRegionalRules, auditRegionalCompliance, RegionCode, RegionalRules, REGIONAL_RULES_DATA } from "../regionalNorms";
 import { RESUME_TEMPLATES } from "@/lib/pdf/resumeTemplates";
 import { analyzeAts, CORE_HEADERS } from "@/lib/ats/analyze";
 import { generateJSON } from "@/lib/llm/client";
@@ -123,6 +123,8 @@ export const LetterTailorSchema = z.object({
   jobDescription: z.string(),
   region: z.string().default("US"),
   kind: z.enum(["cover_letter", "motivation_letter"]).optional().default("cover_letter"),
+  userSkills: z.array(z.string()).optional(),
+  summary: z.string().optional(),
 });
 
 export const InterviewPrepSchema = z.object({
@@ -507,7 +509,7 @@ CONSTRAINTS:
 - Stay grounded in baseRules/searchContext2025 — never invent regional statutes not in provided context; require verbatim evidence from searchContext2025 or baseRules.
 - Forbid hallucinated skills/metrics — this tool maps norms, not candidate skills.
 - Respect regionalNorms template: choose recommendedTemplate ONLY from allowlist: classic-ats, tabular-german, modern-french, modern-professional, nordic-clean, executive, creative-sidebar.
-- Keep pageLimit 1-2 (2025 preference; hard range 1-5); validate region is one of 11 REGIONS (US, DE, FR, TN, UK, ES, JP, CH, NL, UAE, INTL).
+- Keep pageLimit 1-2 (2025 preference; hard range 1-5); validate region is one of ${Object.keys(REGIONAL_RULES_DATA).length} supported regions (${Object.keys(REGIONAL_RULES_DATA).join(", ")}).
 - Respect 2025 photo/legal restrictions per region (e.g., US photoAllowed false, DE photoAllowed true, FR mandatorySections handling).
 - Be flagged by ruthless judge if generic: copying generic US rules for DE/FR yields score 1 — must be region-specific and verbatim-grounded.
 - Require verbatim evidence: every photo/mandatorySections choice must trace to searchContext2025 or baseRules.
@@ -997,6 +999,20 @@ async function scrapeInterviewStarSearch(company: string, jobTitle: string, jdSn
   return null;
 }
 
+async function getOrFetchCompanyResearch(company: string, jobUrl?: string): Promise<CompanyResearch | null> {
+  const cached = getCompanyResearchFromCache(company, jobUrl);
+  if (cached?.research) return cached.research as CompanyResearch;
+  try {
+    const research = await researchCompany({ company, jobUrl });
+    if (research) {
+      setCompanyResearchCache(company, research, jobUrl);
+    }
+    return research;
+  } catch {
+    return null;
+  }
+}
+
 export async function executeLetterTailorTool(
   input: z.infer<typeof LetterTailorSchema>,
   settings?: LLMSettings | null
@@ -1008,12 +1024,7 @@ export async function executeLetterTailorTool(
   const fallbackClosing = rules.closingFormat;
   const letterKind = (input.kind || rules.letterKind) as "cover_letter" | "motivation_letter";
 
-  let companyResearch: Awaited<ReturnType<typeof researchCompany>> | null = null;
-  try {
-    companyResearch = await researchCompany({ company: input.company });
-  } catch {
-    companyResearch = null;
-  }
+  const companyResearch = await getOrFetchCompanyResearch(input.company);
 
   let sidecarSnippet: string | null = null;
   try {
@@ -1035,6 +1046,7 @@ export async function executeLetterTailorTool(
   let llmUsed = false;
   let llmSalutation: string | null = null;
   let llmClosing: string | null = null;
+  let llmBody: string | null = null;
   let llmReasoning: string | null = null;
 
   try {
@@ -1061,6 +1073,7 @@ CONSTRAINTS:
 JSON SCHEMA — respond JSON ONLY:
 {
   "salutation": string, // 5-90 chars, formal region-appropriate opening, e.g., "Dear Hiring Manager," (US) or "Sehr geehrte Damen und Herren," (DE)
+  "body": string, // optional 2-4 sentences grounded strictly in userSkills, summary, and verified researchFacts — never invent metrics or unverified claims
   "closing": string, // 5-90 chars, formal closing, e.g., "Sincerely," / "Mit freundlichen Grüßen,"
   "reasoning": string // 1 sentence: why this fits region + company, citing source or etiquette rule
 }
@@ -1094,9 +1107,11 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
           sidecarSnippet: sidecarSnippet
             ? wrapUntrustedData("web_search", sanitizeJobDescription(sidecarSnippet.slice(0, 600)).cleanText)
             : "No sidecar snippet available.",
+          userSkills: (input.userSkills ?? []).slice(0, 12),
+          candidateSummary: (input.summary ?? "").slice(0, 400),
           letterKind,
           instruction:
-            "Return JSON with keys: salutation (string 5-90 chars), closing (string 5-90 chars), reasoning (1 sentence). CRITICAL: Only use skills from userSkills/vault, never invent — ground salutation/closing in baseSalutation/researchFacts (verbatim evidence). Respect regionalNorms template (US vs DE etiquette). Keep letterKind exactly. Must not dump jobDescription. Require JSON schema compliance, chain-of-thought verification (region → etiquette → research → output). Be flagged by ruthless judge if generic.",
+            "Return JSON with keys: salutation (string 5-90 chars), body (2-4 concise sentences grounded ONLY in userSkills, candidateSummary, and researchFacts — no invented metrics or employers), closing (string 5-90 chars), reasoning (1 sentence). Respect regionalNorms template (US vs DE etiquette). Keep letterKind exactly.",
         },
         null,
         2
@@ -1107,9 +1122,11 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
       );
       const s = typeof raw.salutation === "string" ? String(raw.salutation).trim() : "";
       const c = typeof raw.closing === "string" ? String(raw.closing).trim() : "";
+      const b = typeof raw.body === "string" ? String(raw.body).trim() : "";
       if (s && c && s.length <= 120 && c.length <= 120) {
         llmSalutation = s;
         llmClosing = c;
+        if (b && b.length >= 20 && b.length <= 1200) llmBody = b;
         llmUsed = true;
         if (typeof raw.reasoning === "string" && String(raw.reasoning).trim()) {
           llmReasoning = String(raw.reasoning).slice(0, 300);
@@ -1127,6 +1144,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
     success: true,
     salutation: llmSalutation || fallbackSalutation,
     closing: llmClosing || fallbackClosing,
+    ...(llmBody ? { body: llmBody } : {}),
     letterKind,
     llmUsed,
     llmReasoning,
@@ -1156,12 +1174,7 @@ export async function executeInterviewPrepTool(
   const terms = extractJdTerms(cleanJd, []).slice(0, 5).map((t) => t.term);
   const jd = cleanJd.toLowerCase();
 
-  let companyResearch: Awaited<ReturnType<typeof researchCompany>> | null = null;
-  try {
-    companyResearch = await researchCompany({ company: input.company });
-  } catch {
-    companyResearch = null;
-  }
+  const companyResearch = await getOrFetchCompanyResearch(input.company);
 
   let starSnippet: string | null = null;
   try {
@@ -1502,7 +1515,7 @@ export async function executeSalaryIntelTool(
 
 ROLE: You are a senior 2025 global compensation analyst specializing in tech market rates across 2025 glassdoor/levels.fyi benchmarks.
 
-CONTEXT: You receive jobTitle, company, location/region, disclosedRange (posting-extracted salary hint or "None disclosed"), searchContext2025 (2025 compensation scrape, 1200 chars), basePrompt (salaryIntelPrompt truncated). You must synthesize estimatedRange in correct LOCAL currency with confidence. Stay grounded in disclosedRange/searchContext2025/vault equivalent (posting text) — require verbatim evidence. Respect regionalNorms indirectly via currency mapping. Use cn() + semantic tokens not needed here but keep output: standalone JSON. Be flagged by ruthless judge if generic USD for TN/DE etc or hallucinated salary without evidence.
+CONTEXT: You receive jobTitle, company, location/region, disclosedRange (posting-extracted salary hint or "None disclosed"), searchContext2025 (2025 compensation scrape, 1200 chars), basePrompt (salaryIntelPrompt truncated). You must synthesize estimatedRange in correct LOCAL currency with confidence. Stay grounded in disclosedRange/searchContext2025/vault equivalent (posting text) — require verbatim evidence. Respect regionalNorms indirectly via currency mapping. Be flagged if generic USD for TN/DE etc or hallucinated salary without evidence.
 
 CONSTRAINTS:
 - Stay grounded in disclosedRange + searchContext2025 — if disclosedRange exists (e.g., "45,000 - 65,000 TND"), prefer it and mark confidence high with verbatim citation.
@@ -1544,7 +1557,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
           disclosedRange: disclosedHint ? disclosedHint : "None disclosed — estimate market",
           searchContext2025: searchSnippet
             ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1200)).cleanText)
-            : "No web search available — use market knowledge as fallback.",
+            : "No web search evidence available. Return confidence \"low\" and do not claim search evidence.",
           basePrompt: wrapUntrustedData("job_description", salaryIntelPrompt(input.jobTitle, input.company, input.location, jd, region).slice(0, 800)),
           instruction:
             "Return JSON with keys: estimatedRange (correct local currency), confidence (high/medium/low), reasoning (1 sentence grounding in searchContext2025 and disclosedRange, verbatim evidence required). CRITICAL: Only use skills from userSkills/vault, never invent — ground every figure in disclosedRange or searchContext2025. Respect regionalNorms template for currency (TN→TND, DE/FR/ES/NL→EUR, UK→GBP, CH→CHF, JP→JPY, UAE→AED, US→USD). Be flagged by ruthless judge if generic or wrong currency. Chain-of-thought: disclose→search→currency→order→output. estimatedRange must be low-high low <= high.",
@@ -1584,7 +1597,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
           searchPerformed,
           searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
           reasoning: typeof raw.reasoning === "string" ? String(raw.reasoning).slice(0, 300) : null,
-          meta: { llmUsed: true, searchPerformed, source: "llm+search" },
+          meta: { llmUsed: true, searchPerformed, source: searchPerformed ? "llm+search" : "llm" },
         };
       }
     }
@@ -1606,11 +1619,11 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
           role: input.jobTitle,
           company: input.company,
           estimatedRange: guarded,
-          confidence: legacy.confidence || "medium",
+          confidence: legacy.confidence || "low",
           llmUsed: true,
           searchPerformed,
           searchSnippet: searchSnippet ? searchSnippet.slice(0, 200) : null,
-          meta: { llmUsed: true, searchPerformed, source: "llm+search" },
+          meta: { llmUsed: true, searchPerformed, source: searchPerformed ? "llm+search" : "llm" },
         };
       }
     }
@@ -1895,16 +1908,14 @@ export async function executeAtsAuditTool(
   }
   const cleanJd = sanitizeJobDescription(input.jobDescription ?? "").cleanText;
   const terms = extractJdTerms(cleanJd, []);
-  const lowerText = input.resumeText.toLowerCase();
-  const matched = terms.filter((t) => lowerText.includes(t.term.toLowerCase())).map((t) => t.term);
-  const missing = terms.filter((t) => !lowerText.includes(t.term.toLowerCase())).map((t) => t.term);
+  const matched = terms.filter((t) => termMatchesText(input.resumeText, t.term)).map((t) => t.term);
+  const missing = terms.filter((t) => !termMatchesText(input.resumeText, t.term)).map((t) => t.term);
   const matchRate = terms.length ? Math.round((matched.length / terms.length) * 100) : 100;
 
   function keywordDensityScore(): number {
     let total = 0;
     for (const t of terms) {
-      const re = new RegExp(t.term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-      const hits = (input.resumeText.match(re) ?? []).length;
+      const hits = countTermMatches(input.resumeText, t.term);
       if (hits > 0) total += Math.min(hits, 3);
     }
     if (!terms.length) return 100;
@@ -1943,15 +1954,15 @@ CONSTRAINTS:
 - Stay grounded in jdTerms + resumeText verbatim — matchedKeywords must be substrings of resumeText (case-insensitive) and from jdTerms; missingKeywords must be jdTerms absent from resumeText.
 - Forbid hallucinated skills/metrics — never invent keywords not in jdTerms; never invent ATS score without evidence.
 - Require verbatim evidence: every matchedKeyword must appear verbatim in resumeText; if not, it is not matched.
-- overallScore 0-100 weighted by keyword density (repeated terms score higher) + parser readability from searchContext2025; usually differs 3-12 points from matchRate unless perfect (100 or 0) — do not just echo matchRate.
+- overallScore 0-100 weighted honestly by keyword density (repeated terms score higher) and parser readability from searchContext2025; it may match matchRate when appropriate.
 - Keep atsType exactly as provided — do not change it.
-- Be flagged by ruthless judge if generic: generic scoring without density/parserNotes is score 1; deterministic legitAtsTest will cap at 2 if CORE headers missing.
+- Ground every keyword in jdTerms + resumeText; deterministic legitAtsTest caps overallScore at 59 when CORE headers are missing.
 - Chain-of-thought: list jdTerms, check each in resumeText (density count), review searchContext for parser quirks (e.g., Greenhouse tolerates tables, Workday strict single-column), then weight score, then output.
 - Validate JSON: overallScore integer 0-100, keywordMatchRate 0-100, arrays 0-20, parserNotes 0-4 actionable tips.
 
 JSON SCHEMA — respond JSON ONLY:
 {
-  "overallScore": number, // 0-100 integer weighted by density + parser compatibility (must differ 3-12 from matchRate unless 0/100)
+  "overallScore": number, // 0-100 integer weighted honestly by density + parser compatibility
   "keywordMatchRate": number, // 0-100
   "matchedKeywords": string[], // 0-20 from jdTerms found verbatim in resumeText
   "missingKeywords": string[], // 0-20 from jdTerms not in resumeText
@@ -1985,7 +1996,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
             ? wrapUntrustedData("web_search", sanitizeJobDescription(searchSnippet.slice(0, 1000)).cleanText)
             : "No web search available — use ATS parser knowledge as fallback.",
           instruction:
-            "Return JSON with keys: overallScore (0-100 weighted by density+parser, must differ 3-12 from matchRate unless perfect), keywordMatchRate (0-100), matchedKeywords (0-20), missingKeywords (0-20), reasoning (1 sentence with density/parser verbatim), parserNotes (0-4 tips). CRITICAL: overallScore must reflect keyword density (repeated terms score higher) and ATS parser quirks from searchContext2025 — do not just echo matchRate. Only use skills from userSkills/vault, never invent — only keywords from jdTerms, verbatim in resumeText. Respect CORE headers for parserNotes. Be flagged by ruthless judge if generic. Chain-of-thought: verify each jdTerm in resumeText, compute density, check searchContext, weight score, then output. Keep atsType exactly.",
+            "Return JSON with keys: overallScore (0-100 weighted honestly by density+parser), keywordMatchRate (0-100), matchedKeywords (0-20), missingKeywords (0-20), reasoning (1 sentence with density/parser verbatim), parserNotes (0-4 tips). Only use keywords from jdTerms found verbatim in resumeText. Keep atsType exactly.",
         },
         null,
         2
@@ -2010,10 +2021,23 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
         else llmReasoning = `LLM ATS density+parser score ${llmScore} (deterministic ${matchRate}) via ${searchSnippet ? "search" : "knowledge"}`;
         if (llmMatched === null) llmMatched = matched;
         if (llmMissing === null) llmMissing = missing;
-        if (llmKeywordRate !== null && llmScore !== null && llmKeywordRate === matchRate && llmScore === matchRate) {
-          const adjusted = Math.min(100, Math.max(0, matchRate + (densityHint > matchRate ? 3 : densityHint < matchRate ? -3 : 5)));
-          if (adjusted !== matchRate) llmScore = adjusted;
+        // Verify every LLM-reported matched keyword belongs to jdTerms and appears in resumeText.
+        const jdTermSet = new Map(terms.map((t) => [t.term.toLowerCase(), t.term]));
+        const verifiedMatched: string[] = [];
+        const verifiedSet = new Set<string>();
+        for (const kw of llmMatched) {
+          const canonical = jdTermSet.get(kw.toLowerCase());
+          if (!canonical) continue;
+          if (termMatchesText(input.resumeText, canonical) && !verifiedSet.has(canonical.toLowerCase())) {
+            verifiedMatched.push(canonical);
+            verifiedSet.add(canonical.toLowerCase());
+          }
         }
+        llmMatched = verifiedMatched;
+        llmMissing = terms
+          .map((t) => t.term)
+          .filter((term) => !verifiedSet.has(term.toLowerCase()));
+        llmKeywordRate = terms.length ? Math.round((verifiedMatched.length / terms.length) * 100) : 100;
       }
     }
   } catch {
@@ -2038,7 +2062,7 @@ ${UNTRUSTED_DATA_INSTRUCTION}`;
     finalParserNotes = [...llmParserNotes];
     finalLlmUsed = true;
     finalReasoning = llmReasoning;
-    finalSource = "llm+search";
+    finalSource = searchPerformed ? "llm+search" : "llm";
   } else {
     finalOverall = matchRate;
     finalKeywordRate = matchRate;

@@ -1,4 +1,4 @@
-export { getDb, closeDb } from "./connection";
+export { getDb, closeDb, withTransaction } from "./connection";
 export { browserSessionsRepo } from "./browserSessions";
 export type { BrowserSessionConfig } from "./browserSessions";
 export { migrate } from "./migrations";

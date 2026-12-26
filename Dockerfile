@@ -22,21 +22,35 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HUNTFLOW_DATA_DIR=/app/data
 
-# The full image intentionally includes a compact TeX Live toolchain so the
-# Resume Studio can produce the same PDFs in Docker as it does locally.
+# The full image intentionally includes a compact TeX Live toolchain + Typst CLI
+# so Resume Studio can produce the same PDFs in Docker as locally.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       ca-certificates \
       tini \
+      curl \
+      xz-utils \
+      fonts-dejavu-core \
+      fonts-liberation \
       texlive-latex-base \
       texlive-latex-recommended \
       texlive-latex-extra \
       texlive-fonts-recommended \
-    && rm -rf /var/lib/apt/lists/*
-
-# Debian ships the Latin Modern package files separately from the font files.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends lmodern \
+      texlive-xetex \
+      lmodern \
+    && arch="$(dpkg --print-architecture)" \
+    && case "$arch" in \
+         amd64) typst_target="x86_64-unknown-linux-musl" ;; \
+         arm64) typst_target="aarch64-unknown-linux-musl" ;; \
+         *) echo "Unsupported arch: $arch" && exit 1 ;; \
+       esac \
+    && curl -fsSL "https://github.com/typst/typst/releases/download/v0.13.1/typst-${typst_target}.tar.xz" -o /tmp/typst.tar.xz \
+    && tar -xJf /tmp/typst.tar.xz -C /tmp \
+    && mv "/tmp/typst-${typst_target}/typst" /usr/local/bin/typst \
+    && chmod +x /usr/local/bin/typst \
+    && typst --version \
+    && rm -rf /tmp/typst.tar.xz "/tmp/typst-${typst_target}" \
+    && apt-get purge -y --auto-remove curl xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
   COPY --from=builder --chown=node:node /app/public ./public

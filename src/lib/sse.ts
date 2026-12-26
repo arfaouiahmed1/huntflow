@@ -39,6 +39,14 @@ export type AssistantSseEvent =
         steps: { kind: string; label: string; detail: string }[];
         usedTools: string[];
         llm: boolean;
+        pendingEmailDrafts?: Array<{
+          id: string;
+          to: string;
+          subject: string;
+          body: string;
+          createdAt: string;
+          status: string;
+        }>;
       };
     }
   | { event: "error"; data: { code?: string; message: string } };

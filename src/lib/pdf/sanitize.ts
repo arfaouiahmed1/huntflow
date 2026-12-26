@@ -4,18 +4,21 @@
  * so any text (fallback or LLM output) compiles without errors.
  */
 
+const LATEX_ESCAPE_MAP: Record<string, string> = {
+  "\\": "\\textbackslash{}",
+  "&": "\\&",
+  "%": "\\%",
+  "$": "\\$",
+  "#": "\\#",
+  "_": "\\_",
+  "{": "\\{",
+  "}": "\\}",
+  "~": "\\textasciitilde{}",
+  "^": "\\textasciicircum{}",
+};
+
 export function escapeLatex(text: string): string {
-  return text
-    .replace(/\\/g, "\\textbackslash{}")
-    .replace(/&/g, "\\&")
-    .replace(/%/g, "\\%")
-    .replace(/\$/g, "\\$")
-    .replace(/#/g, "\\#")
-    .replace(/_/g, "\\_")
-    .replace(/\{/g, "\\{")
-    .replace(/\}/g, "\\}")
-    .replace(/~/g, "\\textasciitilde{}")
-    .replace(/\^/g, "\\textasciicircum{}");
+  return text.replace(/[\\&%$#_{}~^]/g, (ch) => LATEX_ESCAPE_MAP[ch] ?? ch);
 }
 
 /** Convert a single line: markdown inline syntax + emphasis → LaTeX. */
@@ -38,12 +41,12 @@ function inlineToLatex(line: string): string {
 export function mdToLatex(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const out: string[] = [];
-  let inList = false;
+  let listEnv: "itemize" | "enumerate" | null = null;
 
   const closeList = () => {
-    if (inList) {
-      out.push("\\end{itemize}");
-      inList = false;
+    if (listEnv) {
+      out.push(`\\end{${listEnv}}`);
+      listEnv = null;
     }
   };
 
@@ -67,9 +70,10 @@ export function mdToLatex(markdown: string): string {
     // Bullet list
     const bullet = line.match(/^\s*[-•*]\s+(.*)$/);
     if (bullet) {
-      if (!inList) {
+      if (listEnv !== "itemize") {
+        closeList();
         out.push("\\begin{itemize}");
-        inList = true;
+        listEnv = "itemize";
       }
       out.push(`  \\item ${inlineToLatex(bullet[1])}`);
       continue;
@@ -78,9 +82,10 @@ export function mdToLatex(markdown: string): string {
     // Numbered list
     const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
     if (numbered) {
-      if (!inList) {
+      if (listEnv !== "enumerate") {
+        closeList();
         out.push("\\begin{enumerate}");
-        inList = true;
+        listEnv = "enumerate";
       }
       out.push(`  \\item ${inlineToLatex(numbered[1])}`);
       continue;
@@ -161,7 +166,8 @@ export function texToText(tex: string): string {
     .replace(/\\\[[^\]]*\]/g, " ")
     .replace(/\\\\/g, " ")
     .replace(/\\(?:hspace|vspace|hrule|rule|vfill)(?:\{[^}]*\})?/g, " ")
-    .replace(/\\[a-zA-Z]+\*?(?=[\s{}\\\[\]])/g, " ")
+    .replace(/\\pdfgentounicode\s*=\s*\d+/g, " ")
+    .replace(/\\[a-zA-Z]+\*?(?=[\s{}\\\[\]=]|$)/g, " ")
     .replace(/[{}]/g, " ")
     .replace(/\s+/g, " ")
     .trim();

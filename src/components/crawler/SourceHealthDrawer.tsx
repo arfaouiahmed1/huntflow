@@ -90,8 +90,18 @@ export function SourceHealthDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Source network and health"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm"
+    >
       <div
+        onClick={(e) => e.stopPropagation()}
         className={cn(
           "w-full max-w-xl h-full bg-[var(--ink-card)] border-l border-[var(--line)] shadow-2xl flex flex-col p-6 space-y-6 overflow-hidden",
           className
@@ -112,8 +122,9 @@ export function SourceHealthDrawer({
           </div>
           <button
             type="button"
+            aria-label="Close source health drawer"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.04] transition-colors"
+            className="p-1.5 rounded-lg text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -124,6 +135,7 @@ export function SourceHealthDrawer({
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[var(--paper-dim)]" />
           <input
             type="text"
+            aria-label="Search sources"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search source name, connector, region..."

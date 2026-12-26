@@ -69,7 +69,10 @@ export async function DELETE(req: NextRequest) {
     if (!id) {
       return NextResponse.json({ success: false, error: "Missing id parameter" }, { status: 400 });
     }
-    questionnaireRepo.remove(id);
+    const removed = questionnaireRepo.remove(id);
+    if (removed === 0) {
+      return NextResponse.json({ success: false, error: "Questionnaire item not found" }, { status: 404 });
+    }
     return NextResponse.json({ success: true });
   } catch (err) {
     return NextResponse.json(

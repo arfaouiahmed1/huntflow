@@ -34,6 +34,11 @@ jobs:
           fi
           echo "No sensitive .env files tracked. Secret audit passed."
 
+      - name: Scan history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Setup Node.js 22.x
         uses: actions/setup-node@v4
         with:
@@ -68,6 +73,9 @@ jobs:
       - name: Source Registry Schema Validation
         run: npm run sources:validate
 
+      - name: Design Token Validation
+        run: node scripts/validate-design-system.mjs
+
       - name: ESLint & TypeScript Typecheck
         run: npm run check
 
@@ -87,7 +95,7 @@ jobs:
           enable-cache: true
 
       - name: Setup Python
-        run: uv python install 3.10
+        run: uv python install 3.12
 
       - name: Install sidecar dependencies
         working-directory: scrapling-agent

@@ -261,12 +261,12 @@ describe('Milestone 2 Challenger 2 — State Resilience & Adversarial Stress Tes
       if (urlStr === '/api/data' || urlStr === '/api/data/stats') {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [jobA, jobB] }), { status: 200 }));
       }
-      if (urlStr === '/api/data/jobs' && opts?.method === 'POST') {
-        const body = JSON.parse(String(opts.body));
-        if (body.id === 'job-a') {
+      if ((urlStr === '/api/data/jobs' && opts?.method === 'POST') || (urlStr.startsWith('/api/data/jobs/') && opts?.method === 'PATCH')) {
+        const id = opts?.method === 'PATCH' ? urlStr.split('/').pop() : JSON.parse(String(opts.body)).id;
+        if (id === 'job-a') {
           return Promise.resolve(new Response(JSON.stringify({ success: true }), { status: 200 }));
         }
-        if (body.id === 'job-b') {
+        if (id === 'job-b') {
           return Promise.resolve(new Response(JSON.stringify({ error: 'Database constraint violation' }), { status: 500 }));
         }
       }
@@ -417,7 +417,7 @@ describe('Milestone 2 Challenger 2 — State Resilience & Adversarial Stress Tes
       if (urlStr === '/api/data' || urlStr === '/api/data/stats') {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [{ id: 'job-toast', title: 'Target', company: 'X', status: 'wishlist' }] }), { status: 200 }));
       }
-      if (urlStr === '/api/data/jobs' && opts?.method === 'POST') {
+      if ((urlStr === '/api/data/jobs' && opts?.method === 'POST') || (urlStr.startsWith('/api/data/jobs/') && opts?.method === 'PATCH')) {
         return Promise.resolve(new Response(JSON.stringify({ error: 'Database locked' }), { status: 500 }));
       }
       return Promise.resolve(new Response('{}', { status: 200 }));

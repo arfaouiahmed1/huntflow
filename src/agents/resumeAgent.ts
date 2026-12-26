@@ -1,6 +1,6 @@
 import { UserProfile, ResumeContent, ResumeDocKind } from "@/types";
 import { LLMSettings } from "@/lib/llm/providers";
-import { resolveChain, callLLM, callLLMJSON } from "@/lib/llm/router";
+import { resolveChain, callLLM, callLLMJSON, eligible } from "@/lib/llm/router";
 import { cleanResumeContent } from "@/lib/llm/sanitize";
 import { AgentBehaviorSettings, getAgentSettings, agentBehaviorPrompt } from "@/lib/agentConfig";
 import {
@@ -126,7 +126,7 @@ async function llmCall(
   agent: string
 ): Promise<ResumeContent | null> {
   const chain = resolveChain(input.llmSettings ?? null);
-  if (!chain.some((p) => p.apiKey)) return null;
+  if (!eligible(chain, true).length) return null;
   try {
     const result = await callLLMJSON<Record<string, unknown>>(
       { system: `${resumeSystemPrompt()}\n\n${UNTRUSTED_DATA_INSTRUCTION}`, user: buildUser(behavior), agent, json: true },
@@ -196,7 +196,7 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
       let vaultEvidenceBlock = "";
       try {
         const chain = resolveChain(input.llmSettings ?? null);
-        const hasProvider = chain.some((p) => Boolean(p.apiKey));
+        const hasProvider = eligible(chain, false).length > 0;
         if (hasProvider) {
           const { searchVault } = await import("@/lib/vault");
           const q = `${job.title} ${job.company} ${job.jobDescription.slice(0, 800)}`.trim();
@@ -250,9 +250,7 @@ export async function runResumeAgent(input: ResumeAgentInput): Promise<ResumeAge
         input,
         behavior,
         () =>
-          `${resumeSystemPrompt()}
-
-TASK: Parse this extracted resume text into structured JSON for rebuilding. Use the exact shape: header + summary/skills/experience/education/projects/certifications/languages. Preserve facts; only include text that is really in the document.
+          `TASK: Parse this extracted resume text into structured JSON for rebuilding. Use the exact shape: header + summary/skills/experience/education/projects/certifications/languages. Preserve facts; only include text that is really in the document.
 
 EXTRACTED TEXT:
 ${wrapUntrustedData("extracted_document", text)}`,
@@ -376,7 +374,7 @@ export function heuristicPatch(tex: string, logTail: string): string {
 
 export async function patchTexViaLLM(tex: string, logTail: string, llmSettings?: LLMSettings | null): Promise<string> {
   const chain = resolveChain(llmSettings ?? null);
-  const hasProvider = chain.some((p) => Boolean(p.apiKey));
+  const hasProvider = eligible(chain, false).length > 0;
   if (!hasProvider) return heuristicPatch(tex, logTail);
   try {
     const raw = await callLLM(

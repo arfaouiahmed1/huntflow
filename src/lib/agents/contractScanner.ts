@@ -29,34 +29,45 @@ export interface ContractScanReport {
   summary: string;
 }
 
+function extractQuote(contractText: string, match: RegExpMatchArray | null): string {
+  if (!match || match.index === undefined) return "";
+  const start = Math.max(0, contractText.lastIndexOf("\n", match.index) + 1);
+  const nextNewline = contractText.indexOf("\n", match.index + match[0].length);
+  const end = nextNewline === -1 ? contractText.length : nextNewline;
+  const line = contractText.slice(start, end).replace(/\s+/g, " ").trim();
+  if (line.length <= 220) return line;
+  const localStart = Math.max(0, match.index - 40);
+  const localEnd = Math.min(contractText.length, match.index + match[0].length + 120);
+  return contractText.slice(localStart, localEnd).replace(/\s+/g, " ").trim();
+}
+
 export function scanEmploymentContract(contractText: string): ContractScanReport {
   const text = contractText.toLowerCase();
   const findings: ContractFinding[] = [];
   let score = 10; // baseline
 
   // 1. IP Assignment & Moonlighting Overreach
-  if (
-    /all\s+(inventions|intellectual\s+property|works)\s+(created|authored|developed)\s+(during|throughout)\s+(employment|term)/i.test(contractText) ||
-    /whether\s+or\s+not\s+(during\s+working\s+hours|on\s+company\s+premises|using\s+company\s+equipment)/i.test(contractText)
-  ) {
+  const ipMatch =
+    contractText.match(/all\s+(inventions|intellectual\s+property|works)\s+(created|authored|developed)\s+(during|throughout)\s+(employment|term)/i) ||
+    contractText.match(/whether\s+or\s+not\s+(during\s+working\s+hours|on\s+company\s+premises|using\s+company\s+equipment)/i);
+  if (ipMatch) {
     score += 30;
     findings.push({
       id: "find_ip_overreach",
       category: "ip_assignment",
       title: "Overbroad IP Assignment (Weekend / Personal Project Risk)",
       riskLevel: "critical",
-      extractedSnippet: "All inventions developed whether or not during working hours or using company equipment...",
+      extractedSnippet: extractQuote(contractText, ipMatch),
       explanation: "Clause claims ownership over projects built on your personal time, outside working hours, and without company resources.",
       suggestedCounterClause: "Exclude inventions developed entirely on employee's personal time without use of company equipment, supplies, or trade secret information.",
     });
   }
 
   // 2. Non-Compete Clauses
-  if (
-    /non-?compete|(shall|agrees?\s+to|agrees?)\s+not\s+(to\s+)?(engage\s+in|work\s+for|render\s+services\s+to)\s+any\s+(competing|similar)\s+business/i.test(
-      contractText
-    )
-  ) {
+  const nonCompeteMatch = contractText.match(
+    /non-?compete|(shall|agrees?\s+to|agrees?)\s+not\s+(to\s+)?(engage\s+in|work\s+for|render\s+services\s+to)\s+any\s+(competing|similar)\s+business/i
+  );
+  if (nonCompeteMatch) {
     const isOver1Year = /12\s*months|1\s*year|2\s*years|24\s*months/i.test(contractText);
     const riskLevel: ContractRiskLevel = isOver1Year ? "high" : "medium";
     score += isOver1Year ? 25 : 15;
@@ -66,7 +77,7 @@ export function scanEmploymentContract(contractText: string): ContractScanReport
       category: "non_compete",
       title: "Restrictive Non-Compete Covenant",
       riskLevel,
-      extractedSnippet: "Employee agrees not to render services to any competing business for a period of...",
+      extractedSnippet: extractQuote(contractText, nonCompeteMatch),
       explanation: "Restricts your ability to work for industry peers post-employment. Check local state/national enforceability (e.g. FTC rules in US, mandatory garden leave compensation in Germany).",
       suggestedCounterClause: "Narrow to direct key competitors named in an explicit schedule, or limit strictly to non-solicitation of clients and staff.",
     });
@@ -74,14 +85,17 @@ export function scanEmploymentContract(contractText: string): ContractScanReport
 
   // 3. Equity Vesting & Exercise Window Traps
   if (/options|equity|rsus|vesting/i.test(text)) {
-    if (/90\s*days\s+(following|after)\s+termination/i.test(text) || /exercise\s+period\s+of\s+90\s*days/i.test(text)) {
+    const equityMatch =
+      contractText.match(/90\s*days\s+(following|after)\s+termination/i) ||
+      contractText.match(/exercise\s+period\s+of\s+90\s*days/i);
+    if (equityMatch) {
       score += 20;
       findings.push({
         id: "find_equity_short_exercise",
         category: "equity_cliff",
         title: "PTE Window Trap (90-Day Post-Termination Exercise)",
         riskLevel: "high",
-        extractedSnippet: "Stock options must be exercised within 90 days of termination...",
+        extractedSnippet: extractQuote(contractText, equityMatch),
         explanation: "Forces you to purchase vested options within 90 days of leaving or forfeit equity, creating large unexpected tax burdens.",
         suggestedCounterClause: "Request an extended post-termination exercise window (PTEW) of 7 to 10 years for vested options.",
       });
@@ -89,10 +103,10 @@ export function scanEmploymentContract(contractText: string): ContractScanReport
   }
 
   // 4. Bonus Clawbacks
-  if (
-    (/clawback|repaid|repay|reimburse|reimbursement/i.test(text) && /bonus|relocation|signing/i.test(text)) ||
-    /signing\s+bonus[^\n]{0,120}repaid/i.test(text)
-  ) {
+  const clawbackMatch =
+    (/bonus|relocation|signing/i.test(text) ? contractText.match(/clawback|repaid|repay|reimburse|reimbursement/i) : null) ||
+    contractText.match(/signing\s+bonus[^\n]{0,120}repaid/i);
+  if (clawbackMatch) {
     const isTwoYears = /24\s*months|2\s*years/i.test(text);
     score += isTwoYears ? 15 : 10;
     findings.push({
@@ -100,7 +114,7 @@ export function scanEmploymentContract(contractText: string): ContractScanReport
       category: "bonus_clawback",
       title: "Bonus Repayment Clawback Window",
       riskLevel: isTwoYears ? "medium" : "low",
-      extractedSnippet: "Signing bonus must be repaid in full if employment terminates within 24 months...",
+      extractedSnippet: extractQuote(contractText, clawbackMatch),
       explanation: "Full repayment requirement without pro-rated monthly vesting locks you into the role.",
       suggestedCounterClause: "Make clawback pro-rated monthly (1/12th or 1/24th forgiven per month worked) and void upon termination without cause.",
     });

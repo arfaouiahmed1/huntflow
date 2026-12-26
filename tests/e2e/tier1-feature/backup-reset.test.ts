@@ -256,7 +256,7 @@ describe("Tier 1: Feature Coverage — Database Backup, Export, Import & Full Re
 
     const req = createJsonRequest("http://localhost/api/data/import", "POST", badPayload);
     const res = await POST_IMPORT(req);
-    expect([400, 500]).toContain(res.status);
+    expect(res.status).toBe(400);
 
     // Database should retain pre-existing state or have cleanly recovered
     expect(jobsRepo.count()).toBe(preCount);

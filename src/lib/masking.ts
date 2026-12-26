@@ -11,9 +11,11 @@ export const PRESERVED_ON_RESET_SETTING_KEYS = [
   "gmail_settings",
   "google_client_id",
   "google_client_secret",
+  "crawler_connector_keys",
+  "crawler_keys",
 ] as const;
 
-export const PRESERVED_ON_RESET_SETTING_PREFIXES = ["connector_key:"] as const;
+export const PRESERVED_ON_RESET_SETTING_PREFIXES = ["connector_key:", "browser_session:"] as const;
 
 const PRESERVED_ON_RESET_SET: ReadonlySet<string> = new Set(PRESERVED_ON_RESET_SETTING_KEYS);
 
@@ -41,47 +43,89 @@ export function redactSettings(all: Record<string, string>): Record<string, stri
     if (k === "llm_providers") {
       try {
         const chain = JSON.parse(v) as { apiKey?: string }[];
-        out[k] = JSON.stringify(chain.map((p) => ({ ...p, apiKey: p.apiKey ? maskSecret(p.apiKey) : "" })));
+        if (!Array.isArray(chain)) {
+          out[k] = "[]";
+        } else {
+          out[k] = JSON.stringify(chain.map((p) => ({ ...p, apiKey: p.apiKey ? maskSecret(p.apiKey) : "" })));
+        }
       } catch {
-        out[k] = v;
+        out[k] = "[]";
       }
     } else if (k === "mail_settings") {
       try {
         const ms = JSON.parse(v) as { imapPass?: string; smtpPass?: string };
-        out[k] = JSON.stringify({
-          ...ms,
-          imapPass: ms.imapPass ? maskSecret(ms.imapPass) : "",
-          smtpPass: ms.smtpPass ? maskSecret(ms.smtpPass) : "",
-        });
+        if (!isPlainObject(ms)) {
+          out[k] = "{}";
+        } else {
+          out[k] = JSON.stringify({
+            ...ms,
+            imapPass: ms.imapPass ? maskSecret(ms.imapPass) : "",
+            smtpPass: ms.smtpPass ? maskSecret(ms.smtpPass) : "",
+          });
+        }
       } catch {
-        out[k] = v;
+        out[k] = "{}";
       }
     } else if (k === "cloudinary_settings") {
       try {
         const cs = JSON.parse(v) as { cloudName?: string; apiKey?: string; apiSecret?: string; concurrency?: number };
-        out[k] = JSON.stringify({
-          ...cs,
-          apiKey: cs.apiKey ? maskSecret(cs.apiKey) : "",
-          apiSecret: cs.apiSecret ? maskSecret(cs.apiSecret) : "",
-        });
+        if (!isPlainObject(cs)) {
+          out[k] = "{}";
+        } else {
+          out[k] = JSON.stringify({
+            ...cs,
+            apiKey: cs.apiKey ? maskSecret(cs.apiKey) : "",
+            apiSecret: cs.apiSecret ? maskSecret(cs.apiSecret) : "",
+          });
+        }
       } catch {
-        out[k] = v;
+        out[k] = "{}";
       }
     } else if (k === "gmail_oauth" || k === "gmail_settings") {
       // Gmail OAuth tokens never round-trip through the browser — hand back
       // only a harmless status shape, never the access/refresh tokens.
       try {
         const t = JSON.parse(v) as { email?: string; expiry?: number; expiresAt?: number; connected?: boolean };
-        out[k] = JSON.stringify({
-          connected: Boolean(t.connected ?? true),
-          email: t.email ?? "",
-          expiry: t.expiry ?? t.expiresAt ?? 0,
-        });
+        if (!isPlainObject(t)) {
+          out[k] = JSON.stringify({ connected: false, email: "", expiry: 0 });
+        } else {
+          out[k] = JSON.stringify({
+            connected: Boolean(t.connected ?? true),
+            email: t.email ?? "",
+            expiry: t.expiry ?? t.expiresAt ?? 0,
+          });
+        }
       } catch {
-        out[k] = v;
+        out[k] = JSON.stringify({ connected: false, email: "", expiry: 0 });
       }
     } else if (k === "google_client_secret") {
       out[k] = maskSecret(v);
+    } else if (k.startsWith("browser_session:")) {
+      try {
+        const bs = JSON.parse(v) as {
+          cookies?: Array<{ name?: string; value?: string; domain?: string }>;
+          proxyUrl?: string;
+          [key: string]: unknown;
+        };
+        if (!isPlainObject(bs)) {
+          out[k] = maskSecret(v);
+        } else {
+          const maskedSession: Record<string, unknown> = { ...bs };
+          if (Array.isArray(bs.cookies)) {
+            maskedSession.cookies = bs.cookies.map((c) =>
+              isPlainObject(c)
+                ? { ...c, value: typeof c.value === "string" && c.value ? maskSecret(c.value) : "" }
+                : c
+            );
+          }
+          if (typeof bs.proxyUrl === "string" && bs.proxyUrl) {
+            maskedSession.proxyUrl = maskSecret(bs.proxyUrl);
+          }
+          out[k] = JSON.stringify(maskedSession);
+        }
+      } catch {
+        out[k] = maskSecret(v);
+      }
     } else if (k === "crawler_connector_keys" || k.startsWith("connector_key:") || k === "crawler_keys") {
       try {
         const keys = JSON.parse(v) as Record<string, string>;
@@ -122,28 +166,72 @@ const isConnectorKeys = (k: string) => k === "crawler_connector_keys" || k.start
 export function restoreRedactedSetting(key: string, incoming: string, stored: string | undefined): string | null {
   if (key === "llm_providers") {
     const chain = parseJson<unknown>(incoming);
-    if (!Array.isArray(chain)) return incoming;
+    if (!Array.isArray(chain)) return stored ?? null;
     const storedChain = parseJson<unknown>(stored);
-    const keyById = new Map(
-      (Array.isArray(storedChain) ? (storedChain as { id: string; apiKey?: string }[]) : []).map((p) => [
-        p.id,
-        p.apiKey ?? "",
-      ])
+    const storedById = new Map(
+      (Array.isArray(storedChain)
+        ? (storedChain as { id: string; providerId?: string; baseURL?: string; apiKey?: string }[])
+        : []
+      ).map((p) => [p.id, p])
     );
     return JSON.stringify(
-      (chain as { id: string; apiKey?: string }[]).map((p) =>
-        isMasked(p.apiKey) ? { ...p, apiKey: keyById.get(p.id) ?? "" } : p
-      )
+      (chain as { id: string; providerId?: string; baseURL?: string; apiKey?: string }[]).map((p) => {
+        if (!isMasked(p.apiKey)) return p;
+        const prev = storedById.get(p.id);
+        if (!prev) return { ...p, apiKey: "" };
+        const sameProvider = (p.providerId ?? p.id) === (prev.providerId ?? prev.id);
+        const sameBaseUrl = (p.baseURL ?? "").trim() === (prev.baseURL ?? "").trim();
+        return { ...p, apiKey: sameProvider && sameBaseUrl ? (prev.apiKey ?? "") : "" };
+      })
     );
   }
   if (key === "mail_settings" || key === "cloudinary_settings") {
-    const fields = key === "mail_settings" ? ["imapPass", "smtpPass"] : ["apiKey", "apiSecret"];
     const value = parseJson<unknown>(incoming);
-    if (!isPlainObject(value)) return incoming;
+    if (!isPlainObject(value)) return stored ?? null;
     const storedParsed = parseJson<unknown>(stored);
     const current = isPlainObject(storedParsed) ? storedParsed : {};
-    for (const f of fields) {
-      if (isMasked(value[f] as string | undefined)) value[f] = current[f] ?? "";
+    if (key === "mail_settings") {
+      if (isMasked(value.imapPass as string | undefined)) {
+        const sameImapHost =
+          String(value.imapHost ?? "").trim().toLowerCase() === String(current.imapHost ?? "").trim().toLowerCase();
+        const sameImapPort = Number(value.imapPort ?? 0) === Number(current.imapPort ?? 0);
+        value.imapPass = sameImapHost && sameImapPort ? (current.imapPass ?? "") : "";
+      }
+      if (isMasked(value.smtpPass as string | undefined)) {
+        const sameSmtpHost =
+          String(value.smtpHost ?? "").trim().toLowerCase() === String(current.smtpHost ?? "").trim().toLowerCase();
+        const sameSmtpPort = Number(value.smtpPort ?? 0) === Number(current.smtpPort ?? 0);
+        value.smtpPass = sameSmtpHost && sameSmtpPort ? (current.smtpPass ?? "") : "";
+      }
+    } else {
+      for (const f of ["apiKey", "apiSecret"]) {
+        if (isMasked(value[f] as string | undefined)) value[f] = current[f] ?? "";
+      }
+    }
+    return JSON.stringify(value);
+  }
+  if (key.startsWith("browser_session:")) {
+    const value = parseJson<unknown>(incoming);
+    if (!isPlainObject(value)) return stored ?? null;
+    const storedParsed = parseJson<unknown>(stored);
+    const current = isPlainObject(storedParsed) ? storedParsed : {};
+    if (typeof value.proxyUrl === "string" && isMasked(value.proxyUrl)) {
+      value.proxyUrl = typeof current.proxyUrl === "string" ? current.proxyUrl : "";
+    }
+    if (Array.isArray(value.cookies)) {
+      const storedCookies = new Map<string, string>();
+      if (Array.isArray(current.cookies)) {
+        for (const c of current.cookies) {
+          if (isPlainObject(c) && typeof c.name === "string" && typeof c.domain === "string" && typeof c.value === "string") {
+            storedCookies.set(`${c.domain}\0${c.name}`, c.value);
+          }
+        }
+      }
+      value.cookies = value.cookies.map((c) => {
+        if (!isPlainObject(c) || typeof c.value !== "string" || !isMasked(c.value)) return c;
+        const lookup = typeof c.name === "string" && typeof c.domain === "string" ? `${c.domain}\0${c.name}` : "";
+        return { ...c, value: storedCookies.get(lookup) ?? "" };
+      });
     }
     return JSON.stringify(value);
   }

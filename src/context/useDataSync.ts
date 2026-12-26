@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   Company,
   JobApplication,
@@ -151,20 +151,24 @@ export function useDataSync(d: DataSyncDeps) {
     [setAgentModelRoutes, setApplications, setCloudinarySettings, setCompanies, setContacts, setEmails, setInsights, setInterviews, setLLMSettings, setMailSettings, setProfile, setProviders, setReminders]
   );
 
+  const refreshSeqRef = useRef(0);
   const refreshData = useCallback(async () => {
+    const seq = ++refreshSeqRef.current;
     const results = await Promise.allSettled([
       fetch('/api/data', { cache: 'no-store' }),
       fetch('/api/vault', { cache: 'no-store' }),
     ]);
+    if (seq !== refreshSeqRef.current) return;
     const dataResult = results[0];
     const vaultResult = results[1];
 
     if (dataResult.status === 'fulfilled' && dataResult.value.ok) {
       try {
         const data = await dataResult.value.json();
+        if (seq !== refreshSeqRef.current) return;
         applyDataPayload(data);
       } catch (err) {
-        showToastError(`Data refresh failed: ${toErrorMessage(err)}`);
+        if (seq === refreshSeqRef.current) showToastError(`Data refresh failed: ${toErrorMessage(err)}`);
       }
     } else if (dataResult.status === 'fulfilled' && !dataResult.value.ok) {
       showToastError(`Data refresh failed: ${dataResult.value.status}`);
@@ -175,11 +179,12 @@ export function useDataSync(d: DataSyncDeps) {
     if (vaultResult.status === 'fulfilled' && vaultResult.value.ok) {
       try {
         const v = await vaultResult.value.json();
+        if (seq !== refreshSeqRef.current) return;
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('huntflow:vault-refreshed', { detail: v }));
         }
       } catch (err) {
-        showToastError(`Vault refresh failed: ${toErrorMessage(err)}`);
+        if (seq === refreshSeqRef.current) showToastError(`Vault refresh failed: ${toErrorMessage(err)}`);
       }
     } else if (vaultResult.status === 'rejected') {
       showToastError(`Vault refresh failed: ${toErrorMessage(vaultResult.reason)}`);
@@ -187,11 +192,11 @@ export function useDataSync(d: DataSyncDeps) {
 
     try {
       const data = await fetchStats();
-      setStats(data);
+      if (seq === refreshSeqRef.current) setStats(data);
     } catch (err) {
-      showToastError(`Stats unavailable: ${toErrorMessage(err)}`);
+      if (seq === refreshSeqRef.current) showToastError(`Stats unavailable: ${toErrorMessage(err)}`);
     }
-    setDataReady(true);
+    if (seq === refreshSeqRef.current) setDataReady(true);
   }, [applyDataPayload, setStats, showToastError]);
 
   /* Hydrate from the DB once on mount; localStorage is the offline fallback. */

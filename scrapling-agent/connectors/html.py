@@ -138,13 +138,19 @@ class PostsHtmlConnector:
         if thread_resp.status_code != 200:
             return ConnectorPage(items=[], status="error", error_message=f"HTTP {thread_resp.status_code}")
 
-        # Extract comments
-        comments = re.findall(r'<tr class="athing comtr" id="(\d+)".*?<div class="comment">.*?<span class="commtext[^"]*">(.*?)</span>', thread_resp.text, re.DOTALL)
+        # Extract comments (HN renders <div class="commtext ...">, legacy pages used <span>)
+        comments = re.findall(
+            r'<tr class="athing comtr" id="(\d+)".*?<div class="comment">.*?<(?:div|span) class="commtext[^"]*">(.*?)</(?:div|span)>',
+            thread_resp.text,
+            re.DOTALL,
+        )
         items: list[ConnectorItem] = []
 
         for comment_id, comment_html in comments[:50]:
-            clean_text = clean_html(comment_html)
-            first_line = clean_text.split("\n")[0].strip()
+            normalized_html = re.sub(r"</?p\b[^>]*>|<br\s*/?>", "\n", comment_html, flags=re.IGNORECASE)
+            header_raw = normalized_html.split("\n", 1)[0]
+            first_line = clean_html(header_raw).strip()
+            clean_text = clean_html(normalized_html)
             if "|" not in first_line and " - " not in first_line:
                 continue
 

@@ -5,6 +5,7 @@ import { Bell, CheckCircle2, AlertTriangle, Info, XCircle, ShieldAlert, Trash2, 
 import { NotificationItem } from "@/types";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toaster";
+import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { toErrorMessage } from "@/lib/errors";
 
 const KIND_CONFIG: Record<NotificationItem["kind"], { color: string; bg: string; icon: typeof Info }> = {
@@ -26,17 +27,29 @@ export default function NotificationCenter() {
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const prevFocusRef = useRef<HTMLElement | null>(null);
+  const pollErroredRef = useRef(false);
   const { error: toastError } = useToast();
   useEffect(() => {
     let ignore = false;
     const poll = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       fetch("/api/notifications").then((res) => (res.ok ? res.json() : null)).then((data) => {
-        if (!ignore && data && Array.isArray(data.notifications)) setNotifications(data.notifications);
-      }).catch((err) => { if (!ignore) toastError(`Notifications unavailable: ${toErrorMessage(err)}`); });
+        if (!ignore && data && Array.isArray(data.notifications)) {
+          pollErroredRef.current = false;
+          setNotifications(data.notifications);
+        }
+      }).catch((err) => {
+        if (!ignore && !pollErroredRef.current) {
+          pollErroredRef.current = true;
+          toastError(`Notifications unavailable: ${toErrorMessage(err)}`);
+        }
+      });
     };
+    const onVisibility = () => { if (!document.hidden) poll(); };
     poll();
     const interval = setInterval(poll, 10_000);
-    return () => { ignore = true; clearInterval(interval); };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => { ignore = true; clearInterval(interval); document.removeEventListener("visibilitychange", onVisibility); };
   }, [toastError]);
   useEffect(() => {
     const handle = (e: MouseEvent) => { if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) setOpen(false); };
@@ -70,26 +83,34 @@ export default function NotificationCenter() {
   const unreadCount = notifications.filter((n) => !n.read).length;
   const filtered = filter === "all" ? notifications : notifications.filter((n) => !n.read);
   const markRead = async (id: string) => {
+    const snapshot = notifications;
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
-    try { const res = await fetch(`/api/notifications/${id}`, { method: "PATCH" }); if (!res.ok) throw new Error(`Mark read ${res.status}`); } catch (err) { toastError(`Failed to mark read: ${toErrorMessage(err)}`); }
+    try { const res = await fetch(`/api/notifications/${id}`, { method: "PATCH" }); if (!res.ok) throw new Error(`Mark read ${res.status}`); }
+    catch (err) { setNotifications(snapshot); toastError(`Failed to mark read: ${toErrorMessage(err)}`); }
   };
   const markAllRead = async () => {
+    const snapshot = notifications;
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
-    try { const res = await fetch("/api/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "markAllRead" }) }); if (!res.ok) throw new Error(`Mark all ${res.status}`); } catch (err) { toastError(`Failed to mark all read: ${toErrorMessage(err)}`); }
+    try { const res = await fetch("/api/notifications", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "markAllRead" }) }); if (!res.ok) throw new Error(`Mark all ${res.status}`); }
+    catch (err) { setNotifications(snapshot); toastError(`Failed to mark all read: ${toErrorMessage(err)}`); }
   };
   const clearAll = async () => {
+    const snapshot = notifications;
     setNotifications([]);
-    try { const res = await fetch("/api/notifications", { method: "DELETE" }); if (!res.ok) throw new Error(`Clear ${res.status}`); } catch (err) { toastError(`Failed to clear: ${toErrorMessage(err)}`); }
+    try { const res = await fetch("/api/notifications", { method: "DELETE" }); if (!res.ok) throw new Error(`Clear ${res.status}`); }
+    catch (err) { setNotifications(snapshot); toastError(`Failed to clear: ${toErrorMessage(err)}`); }
   };
   const deleteOne = async (id: string) => {
+    const snapshot = notifications;
     setNotifications((prev) => prev.filter((n) => n.id !== id));
-    try { const res = await fetch(`/api/notifications/${id}`, { method: "DELETE" }); if (!res.ok) throw new Error(`Delete ${res.status}`); } catch (err) { toastError(`Failed to delete: ${toErrorMessage(err)}`); }
+    try { const res = await fetch(`/api/notifications/${id}`, { method: "DELETE" }); if (!res.ok) throw new Error(`Delete ${res.status}`); }
+    catch (err) { setNotifications(snapshot); toastError(`Failed to delete: ${toErrorMessage(err)}`); }
   };
   return (
     <div ref={dropdownRef} className="relative">
-      <button ref={triggerRef} onClick={() => setOpen((p) => !p)} className={cn("relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-dim transition-colors hover:bg-white/[0.05] hover:text-[var(--paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60", open && "bg-white/[0.05] text-[var(--chartreuse)]")} aria-label="Notifications" aria-expanded={open} aria-haspopup="dialog">
+      <button ref={triggerRef} type="button" onClick={() => setOpen((p) => !p)} className={cn("relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg text-dim transition-colors hover:bg-white/[0.05] hover:text-[var(--paper)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", open && "bg-white/[0.05] text-[var(--chartreuse)]")} aria-label="Notifications" aria-expanded={open} aria-haspopup="dialog">
         <Bell className="h-4 w-4" />
-        {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--chartreuse)] font-mono text-[9px] font-bold text-black shadow-sm">{unreadCount > 9 ? "9+" : unreadCount}</span>}
+        {unreadCount > 0 && <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[var(--chartreuse)] font-mono text-[9px] font-bold text-[var(--ink)] shadow-sm">{unreadCount > 9 ? "9+" : unreadCount}</span>}
       </button>
       <AnimatePresence>
         {open && (
@@ -99,13 +120,13 @@ export default function NotificationCenter() {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] bg-white/[0.02] px-4 py-3">
                 <div className="flex items-center gap-2"><Bell className="h-4 w-4 text-[var(--chartreuse)]" /><span className="text-xs font-bold text-[var(--paper)]">Notifications</span>{unreadCount > 0 && <span className="rounded-full bg-[var(--chartreuse)]/20 px-2 py-0.5 font-mono text-[10px] font-bold text-[var(--chartreuse)]">{unreadCount} new</span>}</div>
                 <div className="flex items-center gap-2">
-                  {unreadCount > 0 && <button onClick={markAllRead} className="flex items-center gap-1 text-[10px] font-medium text-dim hover:text-[var(--chartreuse)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60 rounded"><Check className="h-3 w-3" /> Mark all read</button>}
-                  {notifications.length > 0 && <button onClick={clearAll} className="text-dim hover:text-[var(--coral)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--coral)]/60 rounded p-1" title="Clear all" aria-label="Clear all notifications"><Trash2 className="h-3.5 w-3.5" /></button>}
+                  {unreadCount > 0 && <button type="button" onClick={markAllRead} className="flex cursor-pointer items-center gap-1 text-[10px] font-medium text-dim hover:text-[var(--chartreuse)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)] rounded"><Check className="h-3 w-3" /> Mark all read</button>}
+                  {notifications.length > 0 && <ConfirmAction label={<Trash2 className="h-3.5 w-3.5" />} confirmLabel="Clear" prompt="Clear all?" triggerAriaLabel="Clear all notifications" triggerClassName="p-1" onConfirm={clearAll} />}
                 </div>
               </div>
               <div className="flex border-b border-[var(--line)] px-3 py-1.5 text-[11px]">
-                <button onClick={() => setFilter("all")} className={cn("rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60", filter === "all" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>All ({notifications.length})</button>
-                <button onClick={() => setFilter("unread")} className={cn("rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]/60", filter === "unread" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>Unread ({unreadCount})</button>
+                <button type="button" onClick={() => setFilter("all")} className={cn("cursor-pointer rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", filter === "all" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>All ({notifications.length})</button>
+                <button type="button" onClick={() => setFilter("unread")} className={cn("cursor-pointer rounded-lg px-2.5 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--chartreuse)]", filter === "unread" ? "bg-white/10 text-[var(--paper)]" : "text-dim hover:text-[var(--paper)]")}>Unread ({unreadCount})</button>
               </div>
               <div className="grid grid-cols-1 divide-y divide-[var(--line)]/40">
                 {filtered.length === 0 ? <div className="py-8 text-center text-xs text-dim">{filter === "unread" ? "No unread notifications" : "No notifications yet"}</div> : filtered.map((item) => {
@@ -115,11 +136,11 @@ export default function NotificationCenter() {
                     <div key={item.id} onClick={() => !item.read && markRead(item.id)} className={cn("group relative flex items-start gap-3 p-3.5 transition-colors hover:bg-white/[0.03]", !item.read && "bg-[var(--chartreuse)]/[0.02]")}>
                       <div className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border", conf.bg)}><Icon className={cn("h-3.5 w-3.5", conf.color)} /></div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-1"><p className={cn("truncate text-xs font-semibold", item.read ? "text-[var(--paper)]/80" : "text-[var(--paper)]")}>{item.title}</p><span className="shrink-0 font-mono text-[9px] text-dim">{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
+                        <div className="flex items-center justify-between gap-1"><p className={cn("truncate text-xs font-semibold", item.read ? "text-[var(--paper)]/80" : "text-[var(--paper)]")}>{item.title}</p><span className="shrink-0 font-mono text-[10px] text-dim">{new Date(item.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span></div>
                         <p className="mt-0.5 text-[11px] leading-relaxed text-dim break-words">{item.message}</p>
-                        {item.link && <a href={item.link} className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--sky)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--sky)]/60 rounded">View details <ExternalLink className="h-2.5 w-2.5" /></a>}
+                        {item.link && <a href={item.link} className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--sky)] hover:underline rounded">View details <ExternalLink className="h-2.5 w-2.5" /></a>}
                       </div>
-                      <button onClick={(e) => { e.stopPropagation(); deleteOne(item.id); }} className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 p-1 text-dim hover:text-[var(--coral)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--coral)]/60 rounded" aria-label="Delete notification"><Trash2 className="h-3 w-3" /></button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); deleteOne(item.id); }} className="cursor-pointer opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 p-1 text-dim hover:text-[var(--coral)] rounded" aria-label="Delete notification"><Trash2 className="h-3 w-3" /></button>
                     </div>
                   );
                 })}

@@ -41,14 +41,15 @@ Worker discoveries land in the Discovery Inbox (`/jobs`); nothing is written dir
 - `USAJOBS_AUTH_KEY` & `USAJOBS_USER_AGENT`: Authorization key and contact email for USAJobs API.
 
 ### LLM Providers
-- `HUNTFLOW_PROVIDER`: Default active LLM provider (`openrouter` | `gemini` | `anthropic` | `openai` | `groq` | `deepseek` | `ollama`).
 - `OPENROUTER_API_KEY` & `OPENROUTER_MODEL`: OpenRouter gateway.
 - `GEMINI_API_KEY` & `GEMINI_MODEL`: Google Gemini API.
 - `ANTHROPIC_API_KEY` & `ANTHROPIC_MODEL`: Anthropic Claude API.
 - `OPENAI_API_KEY` & `OPENAI_MODEL`: OpenAI API.
 - `GROQ_API_KEY` & `GROQ_MODEL`: Groq fast inference API.
 - `DEEPSEEK_API_KEY` & `DEEPSEEK_MODEL`: DeepSeek API.
-- `OLLAMA_BASE_URL` & `OLLAMA_MODEL`: Local Ollama instance (default: `http://127.0.0.1:11434`).
+- Ollama needs no variables: pick it in Settings (default `http://127.0.0.1:11434`).
+- `HUNTFLOW_ALLOW_BROWSER_SUBMIT`, `HUNTFLOW_UPLOAD_SCREENSHOTS`: opt-ins (`1`) for auto-apply submit and screenshot upload.
+- `HUNTFLOW_ALLOWED_INTERNAL_HOSTS`: internal hostnames the web app accepts with a valid agent token (Docker).
 
 ### Gmail OAuth & Notifications
 - `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET`: OAuth credentials for Gmail integration.
@@ -57,4 +58,3 @@ Worker discoveries land in the Discovery Inbox (`/jobs`); nothing is written dir
 ### Image Storage & Tracing
 - `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: Cloudinary CDN for screenshots. If left unset, screenshots are stored locally in `.agent_runs/`.
 - `LANGCHAIN_TRACING_V2`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT`: LangSmith tracing.
-- `OTEL_EXPORTER_OTLP_ENDPOINT`: OpenTelemetry collector endpoint.

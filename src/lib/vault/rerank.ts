@@ -56,7 +56,8 @@ const PHRASE_BOOST_BASE = 4.0;
 const PHRASE_BOOST_MULTI_TERM_EXTRA = 2.0;
 const DENSITY_WEIGHT = 1.8;
 const PROXIMITY_WEIGHT = 2.2;
-const ORIGINAL_SCORE_WEIGHT = 1.5;
+const LEXICAL_FUSION_WEIGHT = 0.62;
+const ORIGINAL_FUSION_WEIGHT = 0.38;
 const LENGTH_PENALTY_STRENGTH = 0.55;
 const EXCERPT_LEN = 160;
 
@@ -81,12 +82,13 @@ function normalizePhrase(text: string): string {
 function extractExcerpt(
   text: string,
   queryLower: string,
-  queryTerms: string[]
+  queryTerms: string[],
+  maxLen: number = EXCERPT_LEN
 ): string {
   if (!text) return "";
   const cleanedText = text.replace(/\s+/g, " ").trim();
   if (!cleanedText) return "";
-  if (cleanedText.length <= EXCERPT_LEN) return cleanedText;
+  if (cleanedText.length <= maxLen) return cleanedText;
 
   const lower = text.toLowerCase();
   let bestIdx = -1;
@@ -124,23 +126,23 @@ function extractExcerpt(
   }
 
   if (bestIdx === -1) {
-    return cleanedText.slice(0, EXCERPT_LEN).trim();
+    return cleanedText.slice(0, maxLen).trim();
   }
 
-  const half = Math.floor(EXCERPT_LEN / 2);
+  const half = Math.floor(maxLen / 2);
   const termCenter = bestIdx + Math.floor(bestTerm.length / 2);
   let start = Math.max(0, termCenter - half);
-  let end = start + EXCERPT_LEN;
+  let end = start + maxLen;
 
   if (end > text.length) {
     end = text.length;
-    start = Math.max(0, end - EXCERPT_LEN);
+    start = Math.max(0, end - maxLen);
   }
 
   let excerpt = text.slice(start, end).replace(/\s+/g, " ").trim();
 
-  if (excerpt.length > EXCERPT_LEN) {
-    excerpt = excerpt.slice(0, EXCERPT_LEN).trim();
+  if (excerpt.length > maxLen) {
+    excerpt = excerpt.slice(0, maxLen).trim();
   }
 
   const hasBefore = start > 0;
@@ -149,13 +151,20 @@ function extractExcerpt(
     const prefix = hasBefore ? "…" : "";
     const suffix = hasAfter ? "…" : "";
     const reserve = prefix.length + suffix.length;
-    if (excerpt.length + reserve > EXCERPT_LEN) {
-      excerpt = excerpt.slice(0, EXCERPT_LEN - reserve).trimEnd();
+    if (excerpt.length + reserve > maxLen) {
+      excerpt = excerpt.slice(0, maxLen - reserve).trimEnd();
     }
     excerpt = prefix + excerpt + suffix;
   }
 
   return excerpt;
+}
+
+/** Return a whitespace-normalized excerpt window centered on the query match. */
+export function extractCenteredWindow(text: string, query: string, maxLen: number = 800): string {
+  const normalizedQuery = normalizePhrase(query);
+  const queryTerms = [...new Set(tokenizeForRerank(normalizedQuery))];
+  return extractExcerpt(text, normalizedQuery, queryTerms, Math.max(40, maxLen));
 }
 
 function proximityRatio(tokens: string[], queryTerms: string[]): number {
@@ -198,6 +207,12 @@ function proximityRatio(tokens: string[], queryTerms: string[]): number {
   return matchedTerms.length / bestWindow;
 }
 
+export interface RerankOptions {
+  expandedQueries?: string[];
+  corpusDocFreq?: Map<string, number>;
+  corpusSize?: number;
+}
+
 export function rerankVaultChunks<
   T extends {
     id: string;
@@ -210,7 +225,8 @@ export function rerankVaultChunks<
 >(
   query: string,
   candidates: T[],
-  limit?: number
+  limit?: number,
+  options?: RerankOptions
 ): Array<T & { rerankScore: number; provenance: ChunkProvenance }> {
   if (!candidates.length) return [];
   const normalizedQuery = normalizePhrase(query);
@@ -222,7 +238,14 @@ export function rerankVaultChunks<
   if (effectiveLimit === 0) return [];
 
   const queryTerms = [...new Set(tokenizeForRerank(normalizedQuery))];
-  const hasMeaningfulQuery = queryTerms.length > 0;
+  const expandedTermSet = new Set<string>();
+  for (const eq of options?.expandedQueries ?? []) {
+    for (const term of tokenizeForRerank(normalizePhrase(eq))) {
+      if (!queryTerms.includes(term)) expandedTermSet.add(term);
+    }
+  }
+  const expandedTerms = [...expandedTermSet];
+  const hasMeaningfulQuery = queryTerms.length > 0 || expandedTerms.length > 0;
 
   interface ScoredInternal {
     candidate: T;
@@ -232,6 +255,8 @@ export function rerankVaultChunks<
     phraseBoost: number;
     densityBoost: number;
     proximityBoost: number;
+    rawLexical: number;
+    originalScore: number;
     originalBoost: number;
     lengthPenalty: number;
     rerankScore: number;
@@ -253,7 +278,12 @@ export function rerankVaultChunks<
 
   const docFreq = new Map<string, number>();
   if (hasMeaningfulQuery) {
-    for (const term of queryTerms) {
+    for (const term of [...queryTerms, ...expandedTerms]) {
+      const corpusDf = options?.corpusDocFreq?.get(term);
+      if (typeof corpusDf === "number" && Number.isFinite(corpusDf)) {
+        docFreq.set(term, corpusDf);
+        continue;
+      }
       let df = 0;
       for (const tc of tokenized) {
         if (tc.tokens.includes(term)) df++;
@@ -262,9 +292,9 @@ export function rerankVaultChunks<
     }
   }
 
-  const N = candidates.length;
+  const N = Math.max(candidates.length, options?.corpusSize ?? candidates.length);
 
-  const scored: ScoredInternal[] = tokenized.map((tc) => {
+  const preScored = tokenized.map((tc) => {
     const { candidate, tokens, lowerText, text } = tc;
 
     const freq = new Map<string, number>();
@@ -272,7 +302,7 @@ export function rerankVaultChunks<
 
     let bm25 = 0;
     let matchedUnique = 0;
-    if (hasMeaningfulQuery) {
+    if (queryTerms.length) {
       for (const term of queryTerms) {
         const tf = freq.get(term) ?? 0;
         if (!tf) continue;
@@ -284,6 +314,16 @@ export function rerankVaultChunks<
         bm25 += termScore;
       }
     }
+    if (expandedTerms.length) {
+      for (const term of expandedTerms) {
+        const tf = freq.get(term) ?? 0;
+        if (!tf) continue;
+        const df = docFreq.get(term) ?? 0;
+        const idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+        const lenNorm = tf + K1 * (1 - B + B * (tokens.length / avgLen));
+        bm25 += 0.5 * idf * ((tf * (K1 + 1)) / lenNorm);
+      }
+    }
 
     let phraseBoost = 0;
     if (normalizedQuery.length > 2 && lowerText.includes(normalizedQuery)) {
@@ -293,7 +333,7 @@ export function rerankVaultChunks<
     }
 
     let densityBoost = 0;
-    if (hasMeaningfulQuery && queryTerms.length) {
+    if (queryTerms.length) {
       const density = matchedUnique / queryTerms.length;
       densityBoost = density * DENSITY_WEIGHT;
       if (matchedUnique === queryTerms.length && queryTerms.length > 1) {
@@ -302,27 +342,24 @@ export function rerankVaultChunks<
     }
 
     let proximityBoost = 0;
-    if (hasMeaningfulQuery) {
+    if (queryTerms.length) {
       const ratio = proximityRatio(tokens, queryTerms);
       proximityBoost = ratio * PROXIMITY_WEIGHT;
     }
 
     const originalScore =
       typeof candidate.score === "number" && Number.isFinite(candidate.score)
-        ? candidate.score
+        ? Math.max(0, candidate.score)
         : 0;
-    const originalBoost = originalScore * ORIGINAL_SCORE_WEIGHT;
+    const rawLexical = bm25 + phraseBoost + densityBoost + proximityBoost;
 
     const len = tokens.length || 1;
     const ratio = len / avgLen;
     const deviation = Math.abs(Math.log(ratio));
-    // Extra penalty for severely bloated chunks (e.g. len > 3 * avgLen)
     const bloatFactor = len > avgLen * 2 ? (len / avgLen) * 0.4 : 0;
     const lengthPenalty = 1 / (1 + (deviation + bloatFactor) * LENGTH_PENALTY_STRENGTH);
-    const withoutPenalty = bm25 + phraseBoost + densityBoost + proximityBoost + originalBoost;
-    const rerankScore = withoutPenalty * lengthPenalty;
 
-    const excerpt = extractExcerpt(text, normalizedQuery, queryTerms);
+    const excerpt = extractExcerpt(text, normalizedQuery, [...queryTerms, ...expandedTerms]);
 
     return {
       candidate,
@@ -332,10 +369,26 @@ export function rerankVaultChunks<
       phraseBoost,
       densityBoost,
       proximityBoost,
-      originalBoost,
+      rawLexical,
+      originalScore,
       lengthPenalty,
-      rerankScore,
       excerpt,
+    };
+  });
+
+  const maxLexical = Math.max(...preScored.map((s) => s.rawLexical), 0);
+  const maxOrig = Math.max(...preScored.map((s) => s.originalScore), 0);
+
+  const scored: ScoredInternal[] = preScored.map((item) => {
+    const normLexical = maxLexical > 0 ? item.rawLexical / maxLexical : 0;
+    const normOrig = maxOrig > 0 ? item.originalScore / maxOrig : 0;
+    const originalBoost = normOrig * ORIGINAL_FUSION_WEIGHT;
+    const withoutPenalty = normLexical * LEXICAL_FUSION_WEIGHT + originalBoost;
+    const rerankScore = withoutPenalty * item.lengthPenalty;
+    return {
+      ...item,
+      originalBoost,
+      rerankScore,
     };
   });
 

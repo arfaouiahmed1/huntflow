@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { routeError } from "@/lib/errors";
-import { ingestDocument, listDocuments, deleteDocument, vaultStats, setDocLabel, setDocEmbedModel } from "@/lib/vault";
+import { ingestDocument, listDocuments, deleteDocument, vaultStats, setDocLabel, reembedDocument } from "@/lib/vault";
 
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_LABEL_LENGTH = 40;
@@ -46,9 +46,15 @@ export async function PATCH(req: NextRequest) {
     if (!id) return Response.json({ error: "id is required." }, { status: 400 });
     if (typeof body.embedModel === "string") {
       const rawModel = body.embedModel.trim();
-      if (!setDocEmbedModel(id, rawModel)) {
-        const exists = listDocuments().some((d) => d.id === id);
-        if (!exists) return Response.json({ error: "not found." }, { status: 404 });
+      const res = await reembedDocument(id, rawModel);
+      if (!res.ok) {
+        if (res.reason === "not_found") return Response.json({ error: "not found." }, { status: 404 });
+        if (res.reason === "provider_unavailable") {
+          return Response.json(
+            { error: `Embedding model "${rawModel}" is unavailable with current provider settings.` },
+            { status: 503 }
+          );
+        }
         return Response.json({ error: "Invalid embedModel. Use \"local\" or \"provider|model\"." }, { status: 400 });
       }
       return Response.json({ ok: true, embedModel: rawModel });

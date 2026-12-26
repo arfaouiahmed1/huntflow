@@ -25,6 +25,8 @@ import Modal from "@/components/ui/Modal";
 import Select from "@/components/ui/Select";
 import DateTimeField from "@/components/ui/DateTimeField";
 import { useToast } from "@/components/ui/Toaster";
+import { toLocalDateTimeInput } from "@/lib/dateOnly";
+import type { TieredInterviewQuestion } from "@/lib/agents/interviewTiers";
 import { cn } from "@/lib/utils";
 import { palette } from "@/lib/theme";
 import { useFeatures } from "@/lib/workspacePrefs";
@@ -61,14 +63,16 @@ function fmtTime(iso: string) {
 }
 
 export default function InterviewsPage() {
-  const { interviews, applications, addInterview, updateInterview, deleteInterview, updateApplication } = useApp();
+  const { interviews, applications, profile, addInterview, updateInterview, deleteInterview, updateApplication } = useApp();
   const { success } = useToast();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<InterviewEvent | null>(null);
   const [reviewing, setReviewing] = useState<InterviewEvent | null>(null);
-  const [reviewRating, setReviewRating] = useState(4);
+  const [reviewRating, setReviewRating] = useState(3);
   const [reviewText, setReviewText] = useState("");
+  const [reviewMarkOffer, setReviewMarkOffer] = useState(false);
   const [simOpen, setSimOpen] = useState(false);
+  const [simPromptIdx, setSimPromptIdx] = useState(0);
   const { voiceStar } = useFeatures();
   const [form, setForm] = useState({
     jobId: "",
@@ -94,6 +98,69 @@ export default function InterviewsPage() {
   const upcoming = interviews.filter((i) => i.status === "scheduled").length;
   const done = interviews.filter((i) => i.status === "done").length;
 
+  const nextScheduled = useMemo(
+    () => sorted.find((i) => i.status === "scheduled") ?? null,
+    [sorted]
+  );
+
+  const practicePrompts = useMemo<TieredInterviewQuestion[]>(() => {
+    const nextJob = nextScheduled?.jobId ? applications.find((j) => j.id === nextScheduled.jobId) : undefined;
+    const roleLabel = nextJob?.title || profile.targetTitle?.trim() || "your target role";
+    const companyLabel = nextJob?.company ? ` at ${nextJob.company}` : "";
+    return [
+      {
+        id: "sim_role_story",
+        tier: "hiring_manager",
+        topic: nextScheduled ? `${nextScheduled.title} — Impact Story` : `Impact Story for ${roleLabel}`,
+        question: `Walk me through a project you are proud of that best shows you can deliver as ${roleLabel}${companyLabel}.`,
+        starGuidance: {
+          situation: "Set the context, team, and constraints.",
+          task: "State the specific outcome you owned.",
+          action: "Describe the decisions and concrete steps you took.",
+          result: "Share measurable outcomes or what changed afterward.",
+        },
+        followUpProbes: [
+          "What trade-off mattered most in that decision?",
+          "What would you change if you ran it again?",
+        ],
+      },
+      {
+        id: "sim_conflict",
+        tier: "screening",
+        topic: "Collaboration & Trade-offs",
+        question: "Tell me about a time you disagreed with a teammate or stakeholder on scope, priority, or design.",
+        starGuidance: {
+          situation: "Describe the disagreement objectively.",
+          task: "Explain the shared goal both sides cared about.",
+          action: "Show how you listened, gathered evidence, and moved forward.",
+          result: "Close with the resolution and impact on the team.",
+        },
+        followUpProbes: [
+          "How did you handle pushback after the decision?",
+          "What did you learn about working with different priorities?",
+        ],
+      },
+      {
+        id: "sim_recovery",
+        tier: "hiring_manager",
+        topic: "Debugging & Recovery Under Pressure",
+        question: "Describe a setback, bug, or missed assumption you caught and how you recovered.",
+        starGuidance: {
+          situation: "Briefly outline what broke and who was affected.",
+          task: "State your role in stabilizing or resolving it.",
+          action: "Walk through diagnosis, communication, and fix steps.",
+          result: "Mention the follow-up safeguard you put in place.",
+        },
+        followUpProbes: [
+          "How early did you communicate risk to stakeholders?",
+          "How did you prevent the same class of issue from returning?",
+        ],
+      },
+    ];
+  }, [applications, nextScheduled, profile.targetTitle]);
+
+  const activePrompt = practicePrompts[simPromptIdx % practicePrompts.length] ?? practicePrompts[0];
+
   const openNew = () => {
     setEditing(null);
     setForm({ jobId: "", title: "", type: "video", scheduledAt: "", durationMin: 45, location: "", notes: "", prep: [] });
@@ -106,7 +173,7 @@ export default function InterviewsPage() {
       jobId: i.jobId ?? "",
       title: i.title,
       type: i.type,
-      scheduledAt: i.scheduledAt.slice(0, 16),
+      scheduledAt: toLocalDateTimeInput(i.scheduledAt),
       durationMin: i.durationMin,
       location: i.location,
       notes: i.notes,
@@ -150,25 +217,28 @@ export default function InterviewsPage() {
 
   const complete = (i: InterviewEvent) => {
     setReviewing(i);
-    setReviewRating(4);
+    setReviewRating(i.rating ?? 3);
     setReviewText(i.review ?? "");
+    setReviewMarkOffer(false);
   };
 
   const saveReview = () => {
     if (!reviewing) return;
-    const positive = reviewRating >= 4;
     updateInterview(reviewing.id, {
       status: "done",
       rating: reviewRating,
       review: reviewText,
     });
-    if (reviewing.jobId) {
+    if (reviewing.jobId && reviewMarkOffer) {
       const j = jobFor(reviewing.jobId);
-      if (j && positive && j.status !== "rejected") {
-        updateApplication(j.id, { status: "offer", notes: `🏆 Positive interview review (${reviewRating}/5).` + (j.notes ? `\n${j.notes}` : "") });
+      if (j && j.status !== "rejected") {
+        updateApplication(j.id, {
+          status: "offer",
+          notes: `Offer recorded after interview review (${reviewRating}/5).` + (j.notes ? `\n${j.notes}` : ""),
+        });
       }
     }
-    success(positive ? "Interview logged — job promoted to offer!" : "Interview logged.");
+    success(reviewMarkOffer ? "Interview logged and job marked as offer." : "Interview logged.");
     setReviewing(null);
   };
 
@@ -444,9 +514,15 @@ export default function InterviewsPage() {
                     className="w-full resize-none rounded-lg border border-[var(--line)] bg-white/[0.03] px-3 py-2 text-sm text-[var(--paper)] focus:border-[var(--chartreuse)]/50 focus:outline-none"
                   />
                 </label>
-                <p className="mt-3 text-[10px] leading-relaxed text-dim">
-                  Rating 4+ automatically promotes the linked application to <span className="font-bold text-[var(--amber)]">offer</span>.
-                </p>
+                <label className="mt-3 flex items-center gap-2 text-xs text-[var(--paper)]">
+                  <input
+                    type="checkbox"
+                    checked={reviewMarkOffer}
+                    onChange={(e) => setReviewMarkOffer(e.target.checked)}
+                    className="h-4 w-4 rounded border border-[var(--line)] accent-[var(--chartreuse)]"
+                  />
+                  <span>Mark the linked job as Offer received</span>
+                </label>
           </div>
           <div className="flex justify-end gap-2 border-t border-[var(--line)] bg-white/[0.02] px-5 py-4">
             <Button variant="outline" onClick={() => setReviewing(null)}>
@@ -457,27 +533,37 @@ export default function InterviewsPage() {
       </Modal>
 
       {/* Live Voice STAR Practice Modal */}
-      {voiceStar && simOpen && (
+      {voiceStar && (
         <Modal open={simOpen} onClose={() => setSimOpen(false)} title="Live Voice STAR Practice Simulator" wide>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {practicePrompts.map((p, idx) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setSimPromptIdx(idx)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                  simPromptIdx === idx
+                    ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                    : "border-[var(--line)] text-dim hover:text-[var(--paper)]"
+                )}
+              >
+                {p.topic}
+              </button>
+            ))}
+          </div>
           <VoiceStarSimulator
-            question={{
-              id: "sim_q1",
-              tier: "hiring_manager",
-              topic: "Distributed Systems & Latency Optimization",
-              question: "Describe a complex production or scaling challenge you solved in your past systems, and how you verified performance.",
-              starGuidance: {
-                situation: "Set context on high-throughput or latency-sensitive architecture.",
-                task: "Define your technical responsibility and service constraints.",
-                action: "Explain concrete indexing, caching, and algorithmic changes you made.",
-                result: "End with quantifiable business metrics (e.g. 45% p99 latency drop).",
-              },
-              followUpProbes: [
-                "What were the trade-offs of using caching over database replicas?",
-                "How did you monitor cache hit ratios and eviction rates in production?",
-              ],
-            }}
+            question={activePrompt}
             onComplete={(res) => {
-              success(`Practice session complete — scored ${res.score}/100!`);
+              if (nextScheduled && res.transcript.trim()) {
+                const entry = `[VoiceSTAR ${new Date().toLocaleDateString()}] ${activePrompt.topic}: ${res.score}/100 (${res.durationSeconds}s, ${res.fillerWordCount} filler words)`;
+                updateInterview(nextScheduled.id, {
+                  notes: nextScheduled.notes ? `${nextScheduled.notes}\n${entry}` : entry,
+                });
+                success(`Practice saved to "${nextScheduled.title}" (${res.score}/100 heuristic).`);
+              } else {
+                success(`Practice session complete — ${res.score}/100 (heuristic check).`);
+              }
             }}
           />
         </Modal>

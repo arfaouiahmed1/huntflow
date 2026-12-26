@@ -12,6 +12,23 @@
  */
 
 import type { CanonicalJobCandidate } from "./contracts";
+import { normalizeSkill } from "@/lib/prompts/commonPrompts";
+
+const SKILL_ALIASES: Record<string, string> = {
+  golang: "go",
+  k8s: "kubernetes",
+  postgres: "postgresql",
+  ts: "typescript",
+  js: "javascript",
+  reactjs: "react",
+  nodejs: "node js",
+  nextjs: "next js",
+};
+
+function canonicalSkill(skill: string): string {
+  const norm = normalizeSkill(skill);
+  return SKILL_ALIASES[norm] ?? norm;
+}
 
 export interface RankingProfile {
   targetTitle?: string;
@@ -38,12 +55,13 @@ export interface RankedResult {
 export function rankCandidate(candidate: CanonicalJobCandidate, profile: RankingProfile = {}): RankedResult {
   let skillScore = 0;
   if (profile.skills && profile.skills.length > 0 && candidate.techTags && candidate.techTags.length > 0) {
-    const userSkills = new Set(profile.skills.map((s) => s.toLowerCase()));
-    let matches = 0;
+    const userSkills = new Set(profile.skills.map(canonicalSkill));
+    const matchedSkills = new Set<string>();
     for (const t of candidate.techTags) {
-      if (userSkills.has(t.toLowerCase())) matches++;
+      const c = canonicalSkill(t);
+      if (userSkills.has(c)) matchedSkills.add(c);
     }
-    const ratio = matches / Math.max(1, Math.min(profile.skills.length, 10));
+    const ratio = matchedSkills.size / Math.max(1, Math.min(profile.skills.length, 10));
     skillScore = Math.min(30, Math.round(ratio * 30));
   } else if (candidate.techTags && candidate.techTags.length > 0) {
     skillScore = Math.min(15, candidate.techTags.length * 3);
@@ -75,7 +93,10 @@ export function rankCandidate(candidate: CanonicalJobCandidate, profile: Ranking
   }
 
   let salaryScore = 5;
-  if (profile.minSalary && candidate.salaryMin) {
+  const targetCurrency = (profile.currency || "USD").toUpperCase();
+  const candCurrency = candidate.salaryCurrency?.toUpperCase();
+  const currenciesCompatible = !candCurrency || candCurrency === targetCurrency;
+  if (profile.minSalary && candidate.salaryMin && currenciesCompatible) {
     if (candidate.salaryMin >= profile.minSalary) salaryScore = 10;
     else if (candidate.salaryMax && candidate.salaryMax >= profile.minSalary) salaryScore = 8;
     else salaryScore = 3;

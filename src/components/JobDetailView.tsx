@@ -21,6 +21,7 @@ import JobDetailOverview from "@/components/detail/JobDetailOverview";
 import JobDetailSkillsPanel from "@/components/detail/JobDetailSkillsPanel";
 import JobRemindersPanel from "@/components/detail/JobRemindersPanel";
 import JobCompanyContactsPanel from "@/components/detail/JobCompanyContactsPanel";
+import OfferContractPanel from "@/components/detail/OfferContractPanel";
 import AgentOutputsDashboard from "@/components/agent/AgentOutputsDashboard";
 const MatchAnalysis = dynamic(() => import("@/components/match/MatchAnalysis"), { ssr: false, loading: () => <SectionPlaceholder label="Loading match analysis…" /> });
 const DocumentsPanel = dynamic(() => import("@/components/documents/DocumentsPanel"), { ssr: false, loading: () => <SectionPlaceholder label="Loading documents…" /> });
@@ -33,7 +34,7 @@ function SectionPlaceholder({ label }: { label: string }) {
 }
 
 export type JobDetailTab = "overview" | "docs" | "flashcards" | "questions" | "agent";
-export interface JobDetailViewProps { job: JobApplication; mode?: "drawer" | "page"; initialTab?: JobDetailTab; onTabChange?: (tab: JobDetailTab) => void; onClose?: () => void; onDelete?: () => void; headerActions?: React.ReactNode; className?: string; }
+export interface JobDetailViewProps { job: JobApplication; mode?: "drawer" | "page"; initialTab?: JobDetailTab; onTabChange?: (tab: JobDetailTab) => void; onClose?: () => void; onDelete?: () => void; headerActions?: React.ReactNode; backLabel?: string; className?: string; }
 export const JOB_DETAIL_TABS: { id: JobDetailTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard },
   { id: "docs", label: "Documents", icon: FileText },
@@ -64,10 +65,10 @@ function KeyFact({ label, children, tone = "default" }: { label: string; childre
   );
 }
 
-export default function JobDetailView({ job, mode = "page", initialTab = "overview", onTabChange, onClose, onDelete, headerActions, className }: JobDetailViewProps) {
+export default function JobDetailView({ job, mode = "page", initialTab = "overview", onTabChange, onClose, onDelete, headerActions, backLabel = "Back to Applications", className }: JobDetailViewProps) {
   const { deleteApplication, updateApplication } = useApp();
   const { success, error } = useToast();
-  const { agent: agentOn } = useFeatures();
+  const { agent: agentOn, jobExtras } = useFeatures();
   const [selectedTab, setTab] = useState<JobDetailTab>(initialTab);
   // A parked Auto-Apply tab (deep link or stale state) falls back to the overview.
   const tab: JobDetailTab = selectedTab === "agent" && !agentOn ? "overview" : selectedTab;
@@ -104,6 +105,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
             </section>
             <LazyReveal minHeight={260}><JobDetailOverview job={job} /></LazyReveal>
             <LazyReveal minHeight={220}><JobDetailSkillsPanel skillsGap={job.skillsGap} /></LazyReveal>
+            {jobExtras && job.status === "offer" && <OfferContractPanel company={job.company} title={job.title} />}
             {agentOn && <LazyReveal minHeight={320}><AgentOutputsDashboard job={job} /></LazyReveal>}
           </div>
         );
@@ -194,7 +196,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
                   )}
                 </div>
                 <div data-testid="multi-agent-outputs" className="mt-3 rounded-xl border border-[var(--line)] bg-white/[0.03] p-3">
-                  <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-dim"><Bot className="h-3 w-3 text-[var(--sky)]" /> Multi-agent chips</p>
+                  <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-dim"><Bot className="h-3 w-3 text-[var(--sky)]" /> Agent outputs</p>
                   {job.multiAgentOutputs && Object.keys(job.multiAgentOutputs).length > 0 ? (
                     <div className="flex flex-wrap gap-1.5">
                       {typeof job.multiAgentOutputs.atsScore === "number" && <span className="rounded-full border border-[var(--violet)]/30 bg-[var(--violet)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--violet)]">ATS {job.multiAgentOutputs.atsScore}</span>}
@@ -275,7 +277,7 @@ export default function JobDetailView({ job, mode = "page", initialTab = "overvi
 
   return (
     <div className={cn("space-y-5", className)}>
-      {onClose && <button onClick={onClose} className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-dim hover:text-[var(--paper)]"><ArrowLeft className="h-4 w-4" /> Back to Job Finder</button>}
+      {onClose && <button onClick={onClose} className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold text-dim hover:text-[var(--paper)]"><ArrowLeft className="h-4 w-4" /> {backLabel}</button>}
       <JobDetailHeader job={job} mode="page" headerActions={headerActions} />
       <section className="flex flex-col gap-4 rounded-2xl border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.045] p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--chartreuse)]">Recommended next step</p><h2 className="mt-1 font-display text-base font-semibold text-[var(--paper)]">{recommendation.title}</h2><p className="mt-1 max-w-4xl text-xs leading-relaxed text-dim">{recommendation.detail}</p></div>

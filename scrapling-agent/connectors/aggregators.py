@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from typing import Any, Optional
 import httpx
@@ -110,10 +111,13 @@ class JobicyConnector:
     ) -> ConnectorPage:
         count = query.get("limit", 50) if query else 50
         tag = query.get("keyword", "dev") if query and query.get("keyword") else "dev"
-        url = f"https://jobicy.com/api/v2/remote-jobs?count={count}&tag={tag}"
 
         try:
-            resp = await client.get(url, timeout=10.0)
+            resp = await client.get(
+                "https://jobicy.com/api/v2/remote-jobs",
+                params={"count": count, "tag": tag},
+                timeout=10.0,
+            )
         except Exception as e:
             return ConnectorPage(items=[], status="error", error_message=str(e))
 
@@ -178,16 +182,16 @@ class RemotiveConnector:
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
         search = query.get("keyword", "software-dev") if query and query.get("keyword") else ""
-        url = "https://remotive.com/api/remote-jobs?limit=50&category=software-dev"
+        params: dict[str, Any] = {"limit": 50, "category": "software-dev"}
         if search:
-            url += f"&search={search}"
+            params["search"] = search
 
         headers = {"Accept": "application/json"}
         if state.get("etag"):
             headers["If-None-Match"] = state["etag"]
 
         try:
-            resp = await client.get(url, headers=headers, timeout=10.0)
+            resp = await client.get("https://remotive.com/api/remote-jobs", params=params, headers=headers, timeout=10.0)
         except Exception as e:
             return ConnectorPage(items=[], status="error", error_message=str(e))
 
@@ -384,7 +388,7 @@ class TheMuseConnector:
         query: Optional[dict[str, Any]],
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
-        api_key = source.get("api_key") or source.get("config", {}).get("api_key")
+        api_key = source.get("api_key") or source.get("config", {}).get("api_key") or os.environ.get("THEMUSE_API_KEY")
         page = state.get("cursor") or "1"
         url = f"https://www.themuse.com/api/public/jobs?page={page}"
         if api_key:
@@ -454,18 +458,22 @@ class AdzunaConnector:
         query: Optional[dict[str, Any]],
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
-        app_id = source.get("app_id") or source.get("config", {}).get("app_id")
-        app_key = source.get("app_key") or source.get("config", {}).get("app_key")
+        app_id = source.get("app_id") or source.get("config", {}).get("app_id") or os.environ.get("ADZUNA_APP_ID")
+        app_key = source.get("app_key") or source.get("config", {}).get("app_key") or os.environ.get("ADZUNA_APP_KEY")
         if not app_id or not app_key:
             return ConnectorPage(items=[], status="not_configured", error_message="Adzuna app_id/app_key not configured")
 
         country = source.get("country_code", "gb").lower()
         page = state.get("cursor") or "1"
         search = query.get("keyword", "developer") if query and query.get("keyword") else "developer"
-        url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}?app_id={app_id}&app_key={app_key}&what={search}&results_per_page=50"
+        url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/{page}"
 
         try:
-            resp = await client.get(url, timeout=10.0)
+            resp = await client.get(
+                url,
+                params={"app_id": app_id, "app_key": app_key, "what": search, "results_per_page": 50},
+                timeout=10.0,
+            )
         except Exception as e:
             return ConnectorPage(items=[], status="error", error_message=str(e))
 
@@ -517,7 +525,7 @@ class JoobleConnector:
         query: Optional[dict[str, Any]],
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
-        api_key = source.get("api_key") or source.get("config", {}).get("api_key")
+        api_key = source.get("api_key") or source.get("config", {}).get("api_key") or os.environ.get("JOOBLE_API_KEY")
         if not api_key:
             return ConnectorPage(items=[], status="not_configured", error_message="Jooble API key not configured")
 
@@ -573,16 +581,20 @@ class FindworkConnector:
         query: Optional[dict[str, Any]],
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
-        api_key = source.get("api_key") or source.get("config", {}).get("api_key")
+        api_key = source.get("api_key") or source.get("config", {}).get("api_key") or os.environ.get("FINDWORK_API_KEY")
         if not api_key:
             return ConnectorPage(items=[], status="not_configured", error_message="Findwork.dev API token not configured")
 
         headers = {"Authorization": f"Token {api_key}"}
         search = query.get("keyword", "python") if query and query.get("keyword") else "python"
-        url = f"https://findwork.dev/api/jobs/?search={search}"
 
         try:
-            resp = await client.get(url, headers=headers, timeout=10.0)
+            resp = await client.get(
+                "https://findwork.dev/api/jobs/",
+                params={"search": search},
+                headers=headers,
+                timeout=10.0,
+            )
         except Exception as e:
             return ConnectorPage(items=[], status="error", error_message=str(e))
 
@@ -629,8 +641,8 @@ class USAJobsConnector:
         query: Optional[dict[str, Any]],
         client: httpx.AsyncClient,
     ) -> ConnectorPage:
-        auth_key = source.get("auth_key") or source.get("config", {}).get("auth_key")
-        user_agent = source.get("user_agent") or source.get("config", {}).get("user_agent") or "huntflow@example.com"
+        auth_key = source.get("auth_key") or source.get("config", {}).get("auth_key") or os.environ.get("USAJOBS_AUTH_KEY")
+        user_agent = source.get("user_agent") or source.get("config", {}).get("user_agent") or os.environ.get("USAJOBS_USER_AGENT") or "huntflow@example.com"
         if not auth_key:
             return ConnectorPage(items=[], status="not_configured", error_message="USAJobs Authorization-Key not configured")
 
@@ -640,10 +652,14 @@ class USAJobsConnector:
             "Host": "data.usajobs.gov",
         }
         keyword = query.get("keyword", "technology") if query and query.get("keyword") else "technology"
-        url = f"https://data.usajobs.gov/api/search?Keyword={keyword}&ResultsPerPage=50"
 
         try:
-            resp = await client.get(url, headers=headers, timeout=10.0)
+            resp = await client.get(
+                "https://data.usajobs.gov/api/search",
+                params={"Keyword": keyword, "ResultsPerPage": 50},
+                headers=headers,
+                timeout=10.0,
+            )
         except Exception as e:
             return ConnectorPage(items=[], status="error", error_message=str(e))
 

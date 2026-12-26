@@ -62,8 +62,8 @@ flowchart TD
 
 - **Node.js**: `>=22.0.0 <23.0.0`
 - **npm**: `v10+`
-- **Python**: `>=3.10`
-- **uv**: `v0.4+` (for Python sidecar)
+- **uv**: `v0.4+` (installs Python 3.12 for the crawler sidecar; optional)
+- **TeX Live** and **Typst**: only for PDF export outside Docker
 
 ### Native Setup (Development)
 
@@ -72,22 +72,11 @@ flowchart TD
 git clone https://github.com/arfaouiahmed1/huntflow.git
 cd huntflow
 
-# 2. Install Node dependencies
+# 2. Install, then set up (.env, crawler sidecar, checks)
 npm ci
+npm run setup
 
-# 3. Setup Python sidecar environment
-cd scrapling-agent
-uv sync --group dev
-uv run scrapling install   # installs browser binaries (once)
-cd ..
-
-# 4. Create environment configuration
-cp .env.example .env
-
-# 5. Run diagnostic check
-npm run doctor
-
-# 6. Start development servers concurrently (Next.js :3000 + Sidecar :8001)
+# 3. Start the app on :3000 and the sidecar on :8001
 npm run dev
 ```
 
@@ -117,6 +106,7 @@ The compose files publish on `127.0.0.1` only, and the API rejects non-loopback 
 | Command | Description |
 | --- | --- |
 | `npm run check` | Runs ESLint and full TypeScript compilation (`tsc --noEmit`). |
+| `npm run setup` | Creates `.env`, installs the sidecar and runs the doctor. Safe to repeat. |
 | `npm run doctor` | Runs repository diagnostics (Node, npm, uv, SQLite, sources schema, sidecar status). |
 | `npm run test:crawler` | Runs deterministic Vitest suite for crawler contracts, normalization, deduplication, and SQLite. |
 | `npm run test:sidecar` | Runs Python pytest suite for all connector adapters and rate limiters. |

@@ -36,8 +36,18 @@ export async function POST(req: NextRequest) {
     }
 
     const configured = getProvider(providerId);
-    const apiKey = body.apiKey && !isMasked(body.apiKey) ? body.apiKey : stored?.apiKey || "";
-    const baseURL = body.baseURL?.trim() || stored?.baseURL || configured.baseURL || "";
+    const hasPlaintextKey = Boolean(body.apiKey && !isMasked(body.apiKey));
+    const storedBaseURL = (stored?.baseURL || configured.baseURL || "").trim();
+    const requestedBaseURL = body.baseURL?.trim() || "";
+    const reusingStoredKey = !hasPlaintextKey && Boolean(stored?.apiKey);
+    if (reusingStoredKey && requestedBaseURL && requestedBaseURL !== storedBaseURL) {
+      return Response.json(
+        { error: "Re-enter your API key when changing the provider URL." },
+        { status: 400 }
+      );
+    }
+    const apiKey = hasPlaintextKey ? body.apiKey! : stored?.apiKey || "";
+    const baseURL = requestedBaseURL || storedBaseURL;
     if (!validBaseURL(baseURL)) {
       return Response.json({ error: "Use a valid HTTP(S) provider URL." }, { status: 400 });
     }

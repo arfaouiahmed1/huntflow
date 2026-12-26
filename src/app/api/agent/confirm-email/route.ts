@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { contactsRepo, settingsRepo } from "@/lib/db";
+import { contactsRepo } from "@/lib/db";
 import { resolveMailAuth } from "@/lib/gmailAuth";
+import { loadMailSettings, MAIL_SOCKET_TIMEOUTS, sanitizeHeaderDisplayName } from "@/lib/mail/settings";
 import {
   EMAIL_ADDRESS_RE,
   getPendingEmailDraft,
@@ -8,28 +9,6 @@ import {
 } from "@/lib/agents/pendingEmailDrafts";
 
 const confirmingDrafts = new Set<string>();
-
-interface MailSettingsRow {
-  smtpHost?: string;
-  smtpPort?: number;
-  smtpUser?: string;
-  smtpPass?: string;
-  fromName?: string;
-  fromEmail?: string;
-}
-
-function loadMailSettings() {
-  const raw = settingsRepo.get("mail_settings");
-  const parsed = raw ? (JSON.parse(raw) as MailSettingsRow) : {};
-  return {
-    smtpHost: String(parsed.smtpHost || ""),
-    smtpPort: Number(parsed.smtpPort) || 587,
-    smtpUser: String(parsed.smtpUser || ""),
-    smtpPass: String(parsed.smtpPass || ""),
-    fromName: String(parsed.fromName || ""),
-    fromEmail: String(parsed.fromEmail || ""),
-  };
-}
 
 export async function POST(req: NextRequest) {
   let body: unknown;
@@ -84,17 +63,7 @@ export async function POST(req: NextRequest) {
     }
 
     const gmail = await resolveMailAuth();
-    let settings = { smtpHost: "", smtpPort: 587, smtpUser: "", smtpPass: "", fromName: "", fromEmail: "" };
-    try {
-      settings = loadMailSettings();
-    } catch (err) {
-      if (!gmail?.smtp) {
-        return NextResponse.json(
-          { error: `Invalid mail_settings configuration: ${err instanceof Error ? err.message : String(err)}` },
-          { status: 500 },
-        );
-      }
-    }
+    const settings = loadMailSettings();
     const smtpConfigured = Boolean(settings.smtpHost && settings.smtpUser && settings.smtpPass);
     if (!smtpConfigured && !gmail?.smtp) {
       return NextResponse.json({ error: "Email is not configured in Settings." }, { status: 400 });
@@ -107,17 +76,20 @@ export async function POST(req: NextRequest) {
           port: gmail.smtp.port,
           secure: gmail.smtp.secure,
           auth: gmail.smtp.auth,
+          ...MAIL_SOCKET_TIMEOUTS,
         })
       : nodemailer.createTransport({
           host: settings.smtpHost,
           port: settings.smtpPort,
           secure: settings.smtpPort === 465,
           auth: { user: settings.smtpUser, pass: settings.smtpPass },
+          ...MAIL_SOCKET_TIMEOUTS,
         });
 
     const sender = gmail?.smtp ? gmail.smtp.auth.user : settings.smtpUser;
+    const safeFromName = sanitizeHeaderDisplayName(settings.fromName || sender);
     await transporter.sendMail({
-      from: `"${settings.fromName || sender}" <${settings.fromEmail || sender}>`,
+      from: `"${safeFromName}" <${settings.fromEmail || sender}>`,
       to: draft.to,
       subject: draft.subject,
       text: draft.body,

@@ -225,12 +225,23 @@ export default function DocumentsPanel({ job }: { job: JobApplication }) {
           </div>
 
           <div className="flex justify-center overflow-auto rounded-2xl border border-[var(--line)] bg-[var(--ink-deep)] p-4 sm:p-7 min-h-[520px] shadow-inner">
-            <motion.div key={activeDoc} initial={{ opacity: 0, y: 8, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }} style={{ transform: `scale(${zoom / 100})`, transformOrigin: "top center", transition: "transform 0.18s cubic-bezier(0.22,1,0.36,1)" }} className="w-full max-w-[820px] rounded-[3px] bg-[#fffefb] p-8 sm:p-12 text-neutral-900 shadow-[0_28px_80px_rgba(0,0,0,0.35),0_4px_16px_rgba(0,0,0,0.08)] min-h-[720px] border border-neutral-200">
-              {docs[activeDoc] ? (
-                activeDoc === "tailoredResume" ? <ResumePaperView content={docs[activeDoc]} job={job} /> : activeDoc === "followUpEmail" ? <EmailPaperView content={docs[activeDoc]} job={job} candidateName={profile.name} /> : <LetterPaperView content={docs[activeDoc]} job={job} docType={activeDoc} candidateName={profile.name} />
-              ) : (
-                <div className="flex flex-col items-center justify-center py-20 text-center text-neutral-400"><FileText className="h-10 w-10 text-neutral-300 mb-3" /><p className="text-sm font-semibold text-neutral-600">No document content generated yet</p><p className="text-xs text-neutral-500 mt-1">Click “Generate this one” or “Regenerate” above.</p></div>
-              )}
+            <motion.div
+              key={activeDoc}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="w-full max-w-[820px]"
+            >
+              <div
+                style={{ transform: `scale(${zoom / 100})`, transformOrigin: "top center", transition: "transform 0.18s cubic-bezier(0.22,1,0.36,1)" }}
+                className="w-full rounded-[3px] bg-[#fffefb] p-8 sm:p-12 text-neutral-900 shadow-[0_28px_80px_rgba(0,0,0,0.35),0_4px_16px_rgba(0,0,0,0.08)] min-h-[720px] border border-neutral-200"
+              >
+                {docs[activeDoc] ? (
+                  activeDoc === "tailoredResume" ? <ResumePaperView content={docs[activeDoc]} job={job} /> : activeDoc === "followUpEmail" ? <EmailPaperView content={docs[activeDoc]} job={job} candidateName={profile.name} /> : <LetterPaperView content={docs[activeDoc]} job={job} docType={activeDoc} candidateName={profile.name} />
+                ) : (
+                  <div className="flex flex-col items-center justify-center py-20 text-center text-neutral-400"><FileText className="h-10 w-10 text-neutral-300 mb-3" /><p className="text-sm font-semibold text-neutral-600">No document content generated yet</p><p className="text-xs text-neutral-500 mt-1">Click “Generate this one” or “Regenerate” above.</p></div>
+                )}
+              </div>
             </motion.div>
           </div>
         </>

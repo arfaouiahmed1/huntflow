@@ -48,6 +48,6 @@ export async function POST(req: NextRequest) {
 
     return Response.json({ ok: true, ...result });
   } catch (err) {
-    return routeError(err instanceof Error ? err.message : typeof err === 'object' && err ? JSON.stringify(err) : String(err));
+    return routeError(err);
   }
 }

@@ -414,6 +414,16 @@ export interface CleanAssistantDecision {
   message?: string;
 }
 
+const ASSISTANT_ARG_LIMITS: Record<string, number> = {
+  body: 4000,
+  content: 2000,
+  subject: 500,
+  query: 500,
+  to: 320,
+  company: 120,
+  action: 40,
+};
+
 export function cleanAssistantDecision(v: unknown): CleanAssistantDecision | null {
   if (!isObj(v)) return null;
   const action = v.action;
@@ -430,9 +440,11 @@ export function cleanAssistantDecision(v: unknown): CleanAssistantDecision | nul
     if (isObj(v.args)) {
       const args: Record<string, string> = {};
       for (const [k, val] of Object.entries(v.args)) {
-        if (Object.keys(args).length >= 4) break;
-        const s = typeof val === "string" ? val.trim() : val == null ? "" : String(val);
-        if (s && s.length <= 500) args[k] = s;
+        if (Object.keys(args).length >= 6) break;
+        const raw = typeof val === "string" ? val.trim() : val == null ? "" : String(val);
+        if (!raw) continue;
+        const maxLen = ASSISTANT_ARG_LIMITS[k] ?? 500;
+        args[k] = raw.slice(0, maxLen);
       }
       out.args = args;
     }

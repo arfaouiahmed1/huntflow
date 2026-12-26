@@ -1,6 +1,7 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { discoveryQueueRepo, jobsRepo, jobSourceEdgesRepo } from "@/lib/db";
+import { discoveryQueueRepo, jobsRepo, jobSourceEdgesRepo, withTransaction } from "@/lib/db";
 import { dedupKey } from "@/lib/dedup";
 import type { JobApplication } from "@/types";
 
@@ -94,45 +95,52 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const tracked = jobsRepo.get(payload.id);
-    const job: JobApplication =
-      tracked ??
-      (() => {
+    const result = withTransaction(() => {
+      const byCanonical = jobsRepo.findByCanonicalKey(canonicalKey);
+      const existingById = !byCanonical && payload.id ? jobsRepo.get(payload.id) : null;
+      const isSameJobById =
+        existingById !== null &&
+        (existingById.canonicalKey === canonicalKey || dedupKey(existingById) === dedupKey(payload));
+
+      let job: JobApplication;
+      if (byCanonical) {
+        job = byCanonical;
+      } else if (isSameJobById && existingById) {
+        job = existingById;
+      } else {
         const promoted: JobApplication = {
           ...payload,
+          id: existingById
+            ? `job_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`
+            : payload.id || `job_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`,
+          canonicalKey: payload.canonicalKey || canonicalKey,
           status: "wishlist",
           origin: "crawler",
           notes: payload.notes ?? (item.sourceId ? `Crawled from ${item.sourceId}` : "Discovered by crawler"),
           autoApplyStatus: payload.autoApplyStatus ?? "idle",
           autoApplyLogs: payload.autoApplyLogs ?? [],
         };
-        // Never collide with an unrelated tracker row sharing the payload id.
-        const collision = jobsRepo.get(promoted.id);
-        if (collision && collision.canonicalKey !== promoted.canonicalKey && dedupKey(collision) !== dedupKey(promoted)) {
-          promoted.id = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-        }
         jobsRepo.upsert(promoted);
-        return jobsRepo.get(promoted.id) ?? promoted;
-      })();
+        job = jobsRepo.get(promoted.id) ?? promoted;
+      }
 
-    try {
       jobSourceEdgesRepo.upsertEdge({
         jobId: job.id,
         sourceId: item.sourceId,
         externalId: item.externalId,
         sourceUrl: job.url || "",
       });
-    } catch (err) {
-      console.warn("[discovery-decide-edge]", canonicalKey, err);
-    }
 
-    const decided = discoveryQueueRepo.decide(canonicalKey, "saved", { savedJobId: job.id });
+      const decided = discoveryQueueRepo.decide(canonicalKey, "saved", { savedJobId: job.id });
+      return { job, decided };
+    });
+
     return NextResponse.json({
       success: true,
       outcome: "saved",
       canonicalKey,
-      status: decided?.status ?? "saved",
-      job,
+      status: result.decided?.status ?? "saved",
+      job: result.job,
       counts: discoveryQueueRepo.counts(),
     });
   } catch (err) {

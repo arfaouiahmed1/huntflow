@@ -236,6 +236,7 @@ export const crawlerRunsRepo = {
       fetchedCount: Number(row.fetched_count ?? 0),
       acceptedCount: Number(row.accepted_count ?? 0),
       duplicateCount: Number(row.duplicate_count ?? 0),
+      queryJson: row.query_json == null ? null : String(row.query_json),
       errors,
     };
   },
@@ -256,6 +257,7 @@ export const crawlerRunsRepo = {
         fetchedCount: Number(row.fetched_count ?? 0),
         acceptedCount: Number(row.accepted_count ?? 0),
         duplicateCount: Number(row.duplicate_count ?? 0),
+        queryJson: row.query_json == null ? null : String(row.query_json),
         errors,
       };
     });
@@ -263,10 +265,10 @@ export const crawlerRunsRepo = {
   /** Full-row restore for backup import. */
   restore(run: CrawlerRunSummary): void {
     getDb().prepare(`
-      INSERT INTO crawler_runs (id, channel, status, started_at, finished_at, fetched_count, accepted_count, duplicate_count, error_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO crawler_runs (id, channel, status, started_at, finished_at, query_json, fetched_count, accepted_count, duplicate_count, error_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      run.runId, run.channel, run.status, run.startedAt, run.finishedAt ?? null,
+      run.runId, run.channel, run.status, run.startedAt, run.finishedAt ?? null, run.queryJson ?? null,
       run.fetchedCount, run.acceptedCount, run.duplicateCount, run.errors ? JSON.stringify(run.errors) : null
     );
   },

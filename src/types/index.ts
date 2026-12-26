@@ -205,6 +205,7 @@ export interface JobApplication {
     recommendedTemplate?: string;
     matchingSkills?: string[];
     missingSkills?: string[];
+    tailoredPitch?: string;
     salaryEstimate?: string;
     outreachSubject?: string;
     interviewPrepTopics?: string[];

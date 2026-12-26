@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { classifyRecruiterEmail } from "@/lib/mail/imapClassifier";
-import { scanGhostingRadar } from "@/lib/mail/ghostingRadar";
+import { scanGhostingRadar, serializeGhostingReport } from "@/lib/mail/ghostingRadar";
 import { syncImapInbox } from "@/lib/mail/imapSync";
 import { jobsRepo, emailsRepo } from "@/lib/db";
 
@@ -12,7 +12,7 @@ export async function GET() {
 
     return NextResponse.json({
       success: true,
-      ghostingReport,
+      ghostingReport: serializeGhostingReport(ghostingReport),
       totalSavedEmails: emails.length,
     });
   } catch (err) {
@@ -63,11 +63,24 @@ export async function POST(req: NextRequest) {
     // Default mode: Real server-side IMAP sync via imapflow
     const syncResult = await syncImapInbox({
       limit: body.limit || 20,
-      autoUpdateJobStatus: body.autoUpdateJobStatus ?? true,
+      autoUpdateJobStatus: body.autoUpdateJobStatus ?? false,
     });
+
+    if (!syncResult.success) {
+      const missingCreds = Boolean(syncResult.error && /no active gmail oauth|not configured/i.test(syncResult.error));
+      return NextResponse.json(
+        {
+          mode: "imap_sync",
+          synced: syncResult.newEmailsCount,
+          ...syncResult,
+        },
+        { status: missingCreds ? 400 : 502 }
+      );
+    }
 
     return NextResponse.json({
       mode: "imap_sync",
+      synced: syncResult.newEmailsCount,
       ...syncResult,
     });
   } catch (err) {

@@ -127,7 +127,6 @@ traces (LangSmith/Phoenix) → dataset (judge >=4, ATS >=60) → SFT via Togethe
 ### 1) Traces
 
 - LangSmith is SaaS: set `LANGCHAIN_TRACING_V2=true`, `LANGSMITH_API_KEY`, `LANGSMITH_PROJECT=huntflow` (forwarded via `docker-compose.yml` `web.environment` as `${VAR:-}` so `docker compose up --build` forwards them without hardcoding; no new container).
-- Phoenix remains optional and documented — run locally via `docker compose --profile phoenix up` or use `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318`; the compose file intentionally does **not** add a `phoenix` service so the default stack stays local-first.
 - Every multi-agent run, vault search, and LLM call through `src/lib/llm/router.ts` is a traced span; sidecar traces stay loopback-only behind `HUNTFLOW_AGENT_TOKEN`.
 
 ### 2) Dataset — last 50 `agent_run_history` runs where `legitAtsTest` ≥60 and judge ≥4 + vault evidence

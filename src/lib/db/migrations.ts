@@ -3,8 +3,17 @@ import { DatabaseSync } from "node:sqlite";
 import { normalizeCompanyName } from "../companyNormalize";
 import { assertAllowedSqlTable } from "./tables";
 
+export const CURRENT_SCHEMA_VERSION = 3;
+
 export function migrate(database: DatabaseSync) {
-  database.exec(`
+  const versionRow = database.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined;
+  const currentVersion = Number(versionRow?.user_version ?? 0);
+  if (currentVersion >= CURRENT_SCHEMA_VERSION) return;
+
+  const columnCache = new Map<string, Set<string>>();
+
+  if (currentVersion < 1) {
+    database.exec(`
     CREATE TABLE IF NOT EXISTS companies (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -44,6 +53,7 @@ export function migrate(database: DatabaseSync) {
       multi_agent_outputs TEXT,
       source TEXT,
       hiring_post INTEGER NOT NULL DEFAULT 0,
+      origin TEXT NOT NULL DEFAULT 'manual',
       created_date TEXT NOT NULL,
       company_logo TEXT,
       screenshot_url TEXT,
@@ -401,10 +411,17 @@ export function migrate(database: DatabaseSync) {
   /* Idempotent column additions for databases created before a column existed */
   const addColumn = (table: string, column: string, ddl: string) => {
     assertAllowedSqlTable(table, "migration");
-    const cols = new Set(
-      (database.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]).map((r) => String(r.name))
-    );
-    if (!cols.has(column)) database.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    let cols = columnCache.get(table);
+    if (!cols) {
+      cols = new Set(
+        (database.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]).map((r) => String(r.name))
+      );
+      columnCache.set(table, cols);
+    }
+    if (!cols.has(column)) {
+      database.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+      cols.add(column);
+    }
   };
   addColumn("vault_docs", "label", "label TEXT NOT NULL DEFAULT ''");
   addColumn("jobs", "employer_review", "employer_review TEXT");
@@ -446,6 +463,64 @@ export function migrate(database: DatabaseSync) {
   database.exec("CREATE INDEX IF NOT EXISTS idx_jobs_company_id ON jobs(company_id);");
   database.exec("CREATE INDEX IF NOT EXISTS idx_contacts_company_id ON contacts(company_id);");
   backfillCompanies(database);
+  database.exec("PRAGMA user_version = 1;");
+  }
+
+  if (currentVersion < 2) {
+    const ensureIndex = (table: string, indexName: string, columns: string[], expr: string) => {
+      assertAllowedSqlTable(table, "migration");
+      let cols = columnCache.get(table);
+      if (!cols) {
+        cols = new Set(
+          (database.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]).map((r) => String(r.name))
+        );
+        columnCache.set(table, cols);
+      }
+      if (columns.every((c) => cols!.has(c))) {
+        database.exec(`CREATE INDEX IF NOT EXISTS ${indexName} ON ${table}(${expr});`);
+      }
+    };
+    ensureIndex("jobs", "idx_jobs_url", ["url"], "url");
+    ensureIndex("jobs", "idx_jobs_applied_date", ["applied_date"], "applied_date");
+    ensureIndex("jobs", "idx_jobs_follow_up_due", ["follow_up_due"], "follow_up_due");
+    ensureIndex("jobs", "idx_jobs_company", ["company"], "company");
+    ensureIndex("emails", "idx_emails_direction", ["direction"], "direction");
+    ensureIndex("emails", "idx_emails_status", ["status"], "status");
+    ensureIndex("agent_checkpoints", "idx_agent_checkpoints_lookup", ["thread_id", "checkpoint_ns", "created_at", "checkpoint_id"], "thread_id, checkpoint_ns, created_at DESC, checkpoint_id DESC");
+    ensureIndex("memory_embeddings", "idx_memory_embeddings_model_mem", ["model", "memory_id"], "model, memory_id");
+    ensureIndex("discovery_queue", "idx_discovery_queue_status_decided", ["status", "decided_at"], "status, decided_at");
+    database.exec("PRAGMA user_version = 2;");
+  }
+
+  if (currentVersion < 3) {
+    const hasVaultChunks = Boolean(
+      database
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vault_chunks'")
+        .get()
+    );
+    if (hasVaultChunks) {
+      database.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS vault_chunks_fts USING fts5(
+          content,
+          content='vault_chunks',
+          content_rowid='id',
+          tokenize='unicode61'
+        );
+        CREATE TRIGGER IF NOT EXISTS vault_chunks_ai AFTER INSERT ON vault_chunks BEGIN
+          INSERT INTO vault_chunks_fts(rowid, content) VALUES (new.id, new.content);
+        END;
+        CREATE TRIGGER IF NOT EXISTS vault_chunks_ad AFTER DELETE ON vault_chunks BEGIN
+          INSERT INTO vault_chunks_fts(vault_chunks_fts, rowid, content) VALUES ('delete', old.id, old.content);
+        END;
+        CREATE TRIGGER IF NOT EXISTS vault_chunks_au AFTER UPDATE ON vault_chunks BEGIN
+          INSERT INTO vault_chunks_fts(vault_chunks_fts, rowid, content) VALUES ('delete', old.id, old.content);
+          INSERT INTO vault_chunks_fts(rowid, content) VALUES (new.id, new.content);
+        END;
+        INSERT INTO vault_chunks_fts(vault_chunks_fts) VALUES ('rebuild');
+      `);
+    }
+    database.exec("PRAGMA user_version = 3;");
+  }
 }
 
 function backfillCompanies(database: DatabaseSync) {
@@ -467,9 +542,10 @@ function backfillCompanies(database: DatabaseSync) {
   }
 
   const insertCompany = database.prepare(
-    `INSERT INTO companies (id, name, normalized_name, website, location, notes, created_at)
+    `INSERT OR IGNORE INTO companies (id, name, normalized_name, website, location, notes, created_at)
      VALUES (?, ?, ?, '', '', '', ?)`
   );
+  const findCompanyId = database.prepare("SELECT id FROM companies WHERE normalized_name = ?");
   const linkJob = database.prepare("UPDATE jobs SET company_id = ? WHERE id = ?");
   const linkContact = database.prepare("UPDATE contacts SET company_id = ? WHERE id = ?");
 
@@ -479,19 +555,32 @@ function backfillCompanies(database: DatabaseSync) {
     if (!normalized) return null;
     let id = byNormalized.get(normalized);
     if (!id) {
-      id = "co-" + crypto.randomUUID();
-      insertCompany.run(id, trimmed, normalized, new Date().toISOString());
+      const candidateId = "co-" + crypto.randomUUID();
+      insertCompany.run(candidateId, trimmed, normalized, new Date().toISOString());
+      const row = findCompanyId.get(normalized) as { id: string } | undefined;
+      id = row ? String(row.id) : candidateId;
       byNormalized.set(normalized, id);
     }
     return id;
   };
 
-  for (const row of unlinkedJobs) {
-    const companyId = ensureCompany(String(row.company));
-    if (companyId) linkJob.run(companyId, String(row.id));
-  }
-  for (const row of unlinkedContacts) {
-    const companyId = ensureCompany(String(row.company));
-    if (companyId) linkContact.run(companyId, String(row.id));
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    for (const row of unlinkedJobs) {
+      const companyId = ensureCompany(String(row.company));
+      if (companyId) linkJob.run(companyId, String(row.id));
+    }
+    for (const row of unlinkedContacts) {
+      const companyId = ensureCompany(String(row.company));
+      if (companyId) linkContact.run(companyId, String(row.id));
+    }
+    database.exec("COMMIT");
+  } catch (err) {
+    try {
+      database.exec("ROLLBACK");
+    } catch {
+      /* already rolled back */
+    }
+    throw err;
   }
 }

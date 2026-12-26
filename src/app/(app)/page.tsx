@@ -8,6 +8,7 @@ import {
   Bot,
   BriefcaseBusiness,
   CheckCircle2,
+  Circle,
   CircleAlert,
   Clock3,
   FileCheck2,
@@ -42,15 +43,20 @@ interface AgentPulse {
 }
 
 export default function DashboardPage() {
-  const { applications, emails } = useApp();
+  const { applications, emails, profile, providers, dataReady } = useApp();
   const features = useFeatures();
   const agentOn = features.agent;
   const [agent, setAgent] = useState<AgentPulse>({ online: null, active: [], latest: null });
+  const [checklistDismissed, setChecklistDismissed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return window.localStorage.getItem("huntflow_onboarding_dismissed") === "1";
+  });
 
   useEffect(() => {
     if (!agentOn) return;
     let cancelled = false;
     const poll = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const response = await fetch("/api/agent/activity?since=0", { cache: "no-store" });
         if (!response.ok) throw new Error(`Agent activity ${response.status}`);
@@ -68,11 +74,16 @@ export default function DashboardPage() {
         }
       }
     };
+    const onVisibility = () => {
+      if (!document.hidden) void poll();
+    };
     void poll();
     const timer = setInterval(poll, 5_000);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [agentOn]);
 
@@ -137,6 +148,34 @@ export default function DashboardPage() {
   const sent = emails.filter((email) => email.direction === "sent").length;
   const received = emails.filter((email) => email.direction === "received").length;
 
+  const setupSteps = useMemo(
+    () => [
+      {
+        label: "Import CV or confirm profile facts",
+        done: Boolean(profile.name?.trim() && (profile.skills.length > 0 || profile.experience.length > 0)),
+        href: "/vault",
+      },
+      {
+        label: "Set target role and location",
+        done: Boolean(profile.targetTitle?.trim()),
+        href: "/vault",
+      },
+      {
+        label: "Enable at least one AI provider",
+        done: providers.some((p) => p.enabled),
+        href: "/settings?tab=agents",
+      },
+      {
+        label: "Discover and shortlist your first role",
+        done: applications.length > 0,
+        href: "/jobs",
+      },
+    ],
+    [applications.length, profile.experience.length, profile.name, profile.skills.length, profile.targetTitle, providers]
+  );
+  const setupComplete = setupSteps.every((s) => s.done);
+  const showChecklist = dataReady && !checklistDismissed && !setupComplete;
+
   return (
     <div className="min-w-0 space-y-7">
       <section className="relative overflow-hidden rounded-3xl border border-[var(--line)] bg-[var(--ink-card)] p-7 sm:p-8">
@@ -157,6 +196,53 @@ export default function DashboardPage() {
       </section>
 
       <DuePanel />
+
+      {showChecklist && (
+        <section
+          data-testid="day0-checklist"
+          className="rounded-2xl border border-[var(--chartreuse)]/25 bg-[var(--ink-card)]/70 p-5 space-y-3"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--paper)]">Getting started</h2>
+              <p className="mt-0.5 text-xs text-dim">
+                {setupSteps.filter((s) => s.done).length} of {setupSteps.length} complete
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setChecklistDismissed(true);
+                window.localStorage.setItem("huntflow_onboarding_dismissed", "1");
+              }}
+              className="text-xs font-medium text-dim hover:text-[var(--paper)] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {setupSteps.map((step) => (
+              <Link
+                key={step.label}
+                href={step.href}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors",
+                  step.done
+                    ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                    : "border-[var(--line)] bg-white/[0.02] text-[var(--paper)] hover:border-[var(--chartreuse)]/40"
+                )}
+              >
+                {step.done ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--chartreuse)]" />
+                ) : (
+                  <Circle className="h-4 w-4 shrink-0 text-dim" />
+                )}
+                <span className={step.done ? "line-through opacity-80" : undefined}>{step.label}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section>
         <div className="mb-3">
@@ -230,7 +316,9 @@ export default function DashboardPage() {
         <section className="min-w-0">
           <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--paper)]"><Target className="h-4 w-4 text-[var(--sky)]" /> Best matches</h2><Link href="/tracker" className="text-[11px] text-dim hover:text-[var(--paper)]">View tracker →</Link></div>
           <div className="space-y-2">
-            {bestMatches.length === 0 ? <div className="rounded-2xl border border-dashed border-[var(--line)] p-7 text-center text-xs text-dim">Score tracked jobs to surface your strongest targets.</div> : bestMatches.map((job) => (
+            {!dataReady ? (
+              <div className="skeleton h-20 rounded-2xl border border-[var(--line)]" />
+            ) : bestMatches.length === 0 ? <div className="rounded-2xl border border-dashed border-[var(--line)] p-7 text-center text-xs text-dim">Score tracked jobs to surface your strongest targets.</div> : bestMatches.map((job) => (
               <Link key={job.id} href="/tracker" className="flex items-center gap-4 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4 hover:border-white/20">
                 <span className="font-mono text-sm font-bold" style={{ color: scoreColor(job.matchScore || 0) }}>{job.matchScore}%</span>
                 <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-[var(--paper)]">{displayJobTitle(job)}</p><p className="truncate text-xs text-dim">{displayJobCompany(job)} · {job.location}</p></div>
@@ -243,7 +331,9 @@ export default function DashboardPage() {
         <section className="min-w-0">
           <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-[var(--paper)]"><Clock3 className="h-4 w-4 text-[var(--amber)]" /> Recent roles</h2>
           <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-2">
-            {recent.length === 0 ? <p className="p-6 text-center text-xs text-dim">No roles tracked yet.</p> : recent.map((job) => (
+            {!dataReady ? (
+              <div className="skeleton m-2 h-24 rounded-xl" />
+            ) : recent.length === 0 ? <p className="p-6 text-center text-xs text-dim">No roles tracked yet.</p> : recent.map((job) => (
               <Link key={job.id} href="/tracker" className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.03]">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--line)] bg-white/[0.03] text-xs font-bold text-dim">{displayJobCompany(job).charAt(0).toUpperCase()}</span>
                 <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-[var(--paper)]">{displayJobTitle(job)}</p><p className="truncate text-[10px] text-dim">{displayJobCompany(job)}</p></div>

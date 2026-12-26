@@ -34,10 +34,9 @@ export interface ReverseSyncResult {
   column: number;
 }
 
-function parseScaledPoint(v: string | undefined): number {
+function parsePoint(v: string | undefined): number {
   const n = Number(v ?? "0");
-  if (!Number.isFinite(n)) return 0;
-  return n / 65536; // sp -> pt
+  return Number.isFinite(n) ? n : 0;
 }
 
 function locateSynctexBinary(): string {
@@ -53,7 +52,7 @@ export async function forwardSync(token: string, line: number, column = 0): Prom
   const doc = build.texPath;
   const pdfPath = doc.replace(/\.tex$/, ".pdf");
 
-  const args = ["view", "-i", `${line}:${column}:${doc}`, "-o", pdfPath, "-d", process.cwd()];
+  const args = ["view", "-i", `${line}:${column}:${doc}`, "-o", pdfPath, "-d", build.dir];
   let out = "";
   try {
     const res = await exec(locateSynctexBinary(), args, {
@@ -69,19 +68,19 @@ export async function forwardSync(token: string, line: number, column = 0): Prom
   }
 
   const pageMatch = out.match(/Page:(\d+)/);
-  const xMatch = out.match(/x:([-\d.]+)/);
-  const yMatch = out.match(/y:([-\d.]+)/);
-  const hMatch = out.match(/h:([-\d.]+)/);
-  const wMatch = out.match(/w:([-\d.]+)/);
+  const xMatch = out.match(/x:([-\d.]+)/) ?? out.match(/h:([-\d.]+)/);
+  const yMatch = out.match(/y:([-\d.]+)/) ?? out.match(/v:([-\d.]+)/);
+  const wMatch = out.match(/W:([-\d.]+)/) ?? out.match(/w:([-\d.]+)/);
+  const hMatch = out.match(/H:([-\d.]+)/) ?? out.match(/h:([-\d.]+)/);
 
   if (!pageMatch) throw new SynctexError("SyncTeX returned no page data.");
 
   return {
     page: Number(pageMatch[1]),
-    x: parseScaledPoint(xMatch?.[1]),
-    y: parseScaledPoint(yMatch?.[1]),
-    width: parseScaledPoint(wMatch?.[1]),
-    height: parseScaledPoint(hMatch?.[1]),
+    x: parsePoint(xMatch?.[1]),
+    y: parsePoint(yMatch?.[1]),
+    width: parsePoint(wMatch?.[1]),
+    height: parsePoint(hMatch?.[1]),
   };
 }
 
@@ -92,7 +91,7 @@ export async function reverseSync(token: string, page: number, x: number, y: num
   if (!build.synctexPath) throw new SynctexError("No .synctex.gz produced — recompile with SyncTeX enabled.");
 
   const pdfPath = build.texPath.replace(/\.tex$/, ".pdf");
-  const args = ["edit", "-o", `${page}:${Math.round(x * 65536)}:${Math.round(y * 65536)}:${pdfPath}`];
+  const args = ["edit", "-o", `${page}:${Math.round(x)}:${Math.round(y)}:${pdfPath}`];
 
   let out = "";
   try {

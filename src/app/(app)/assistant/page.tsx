@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Bot, Send, Loader2, Sparkles, Wrench, User, Sparkle } from "lucide-react";
+import { Bot, Send, Loader2, Sparkles, Wrench, User, Sparkle, Mail } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toaster";
-import { consumeAssistant } from "@/lib/assistant/streamClient";
+import { consumeAssistant, type PendingEmailDraftPreview } from "@/lib/assistant/streamClient";
 
 interface Msg {
   role: "user" | "assistant";
@@ -14,6 +14,7 @@ interface Msg {
   steps?: { kind: string; label: string; detail: string }[];
   /** Live "thinking" notes shown above the reply while the agent is working. */
   reasoning?: string[];
+  pendingEmailDrafts?: PendingEmailDraftPreview[];
 }
 
 const HISTORY_KEY = "huntflow_assistant_history";
@@ -26,10 +27,11 @@ const SUGGESTIONS = [
 
 export default function AssistantPage() {
   const { llmSettings } = useApp();
-  const { error: toastError } = useToast();
+  const { success: toastSuccess, error: toastError } = useToast();
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [confirmingDraftId, setConfirmingDraftId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const liveIndexRef = useRef<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -140,6 +142,9 @@ export default function AssistantPage() {
                   ...current,
                   content: result.reply || current.content,
                   steps: result.steps && result.steps.length ? result.steps : current.steps,
+                  pendingEmailDrafts: result.pendingEmailDrafts?.length
+                    ? result.pendingEmailDrafts
+                    : current.pendingEmailDrafts,
                 };
                 return n;
               });
@@ -170,6 +175,39 @@ export default function AssistantPage() {
     }
   };
 
+  const resolveDraft = async (msgIndex: number, draftId: string, confirm: boolean) => {
+    setConfirmingDraftId(draftId);
+    try {
+      const res = await fetch("/api/agent/confirm-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draftId, confirm }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof data?.error === "string" ? data.error : `Request failed (${res.status})`);
+      }
+      const nextStatus: PendingEmailDraftPreview["status"] = confirm ? "sent" : "cancelled";
+      setMessages((prev) =>
+        prev.map((m, idx) =>
+          idx !== msgIndex || !m.pendingEmailDrafts
+            ? m
+            : {
+                ...m,
+                pendingEmailDrafts: m.pendingEmailDrafts.map((d) =>
+                  d.id === draftId ? { ...d, status: nextStatus } : d
+                ),
+              }
+        )
+      );
+      toastSuccess(confirm ? "Email sent." : "Email draft cancelled.");
+    } catch (err) {
+      toastError(err instanceof Error ? err.message : "Failed to update email draft.");
+    } finally {
+      setConfirmingDraftId(null);
+    }
+  };
+
   return (
     <div className="flex h-[calc(100dvh-104px)] flex-col lg:h-[calc(100dvh-96px)]">
       {/* Header */}
@@ -188,7 +226,7 @@ export default function AssistantPage() {
       </div>
 
       {/* Messages */}
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+      <div aria-live="polite" aria-relevant="additions text" className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         {messages.length === 0 && (
           <div className="grid h-full place-items-center">
             <div className="max-w-md text-center">
@@ -269,6 +307,60 @@ export default function AssistantPage() {
                   <p className="whitespace-pre-wrap">{m.content}</p>
                 )}
               </div>
+              {m.role === "assistant" && m.pendingEmailDrafts && m.pendingEmailDrafts.length > 0 && (
+                <div className="mt-2 space-y-2">
+                  {m.pendingEmailDrafts.map((draft) => {
+                    const status = draft.status ?? "pending";
+                    const busy = confirmingDraftId === draft.id;
+                    return (
+                      <div
+                        key={draft.id}
+                        className="rounded-xl border border-line bg-ink-card/90 p-3 text-xs text-paper"
+                      >
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-[var(--chartreuse)]">
+                            <Mail className="h-3.5 w-3.5" /> Email draft
+                          </span>
+                          <span className="font-mono text-[10px] text-dim">{status}</span>
+                        </div>
+                        <p className="text-[11px] text-dim">
+                          <span className="text-paper">To:</span> {draft.to}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-dim">
+                          <span className="text-paper">Subject:</span> {draft.subject}
+                        </p>
+                        <p className="mt-2 whitespace-pre-wrap rounded-lg border border-line bg-white/[0.02] p-2 text-[11px] leading-relaxed text-paper">
+                          {draft.body}
+                        </p>
+                        {status === "pending" && (
+                          <div className="mt-2.5 flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => resolveDraft(i, draft.id, true)}
+                              className={cn(
+                                "rounded-lg bg-[var(--chartreuse)] px-3 py-1.5 text-[11px] font-medium text-ink transition-colors hover:opacity-90 disabled:opacity-50"
+                              )}
+                            >
+                              {busy ? "Sending..." : "Confirm & Send"}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => resolveDraft(i, draft.id, false)}
+                              className={cn(
+                                "rounded-lg border border-[var(--coral)]/40 px-3 py-1.5 text-[11px] text-[var(--coral)] transition-colors hover:bg-[var(--coral)]/10 disabled:opacity-50"
+                              )}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
             {m.role === "user" && (
               <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-white/[0.04]">
@@ -278,8 +370,8 @@ export default function AssistantPage() {
           </motion.div>
         ))}
 
-        {thinking && (
-          <div className="flex gap-3">
+        {thinking && !(messages[messages.length - 1]?.role === "assistant" && !messages[messages.length - 1]?.content) && (
+          <div role="status" className="flex gap-3">
             <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10">
               <Bot className="h-4 w-4 text-[var(--chartreuse)]" />
             </div>
@@ -296,6 +388,7 @@ export default function AssistantPage() {
       <div className="pt-4">
         <div className="flex items-end gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/80 p-2.5 focus-within:border-[var(--chartreuse)]/40">
           <textarea
+            aria-label="Message the assistant"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -306,12 +399,14 @@ export default function AssistantPage() {
             }}
             rows={1}
             placeholder="Ask the orchestrator… (Enter to send, Shift+Enter for a new line)"
-            className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-sm text-[var(--paper)] outline-none placeholder:text-dim/60"
+            className="max-h-32 min-h-[44px] flex-1 resize-none bg-transparent px-3 py-2.5 text-sm text-[var(--paper)] outline-none placeholder:text-dim"
           />
           <button
+            type="button"
+            aria-label="Send message"
             onClick={() => send()}
             disabled={thinking || !input.trim()}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[var(--chartreuse)] text-ink transition-all hover:bg-chartreuse-bright disabled:opacity-40 active:scale-95"
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-xl bg-[var(--chartreuse)] text-[var(--ink)] transition-colors hover:bg-chartreuse-bright disabled:opacity-40 active:scale-95"
             title="Send"
           >
             {thinking ? <Loader2 className="h-4.5 w-4.5 animate-spin" /> : <Send className="h-4.5 w-4.5" />}

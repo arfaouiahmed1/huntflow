@@ -13,11 +13,11 @@ interface DuePanelProps {
 }
 
 export default function DuePanel({ className }: DuePanelProps) {
-  const { applications, reminders, toggleReminder, updateApplication } = useApp();
+  const { applications, reminders, interviews, toggleReminder, updateApplication, updateInterview } = useApp();
 
   const items = useMemo(
-    () => selectDueItems(applications, reminders),
-    [applications, reminders]
+    () => selectDueItems(applications, reminders, undefined, interviews),
+    [applications, reminders, interviews]
   );
 
   if (items.length === 0) return null;
@@ -83,7 +83,14 @@ export default function DuePanel({ className }: DuePanelProps) {
                 </span>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    {item.jobId ? (
+                    {item.source === "interview" ? (
+                      <Link
+                        href="/interviews"
+                        className="truncate text-xs font-semibold text-[var(--paper)] hover:text-[var(--chartreuse)] transition-colors"
+                      >
+                        {item.title}
+                      </Link>
+                    ) : item.jobId ? (
                       <Link
                         href={`/jobs/${item.jobId}`}
                         className="truncate text-xs font-semibold text-[var(--paper)] hover:text-[var(--chartreuse)] transition-colors"
@@ -106,7 +113,7 @@ export default function DuePanel({ className }: DuePanelProps) {
                       {item.label}
                     </span>
                     <span className="shrink-0 rounded-full border border-[var(--line)] px-1.5 py-0.5 text-[10px] text-dim">
-                      {item.source === "reminder" ? "Reminder" : "Follow-up"}
+                      {item.source === "reminder" ? "Reminder" : item.source === "interview" ? "Interview" : "Follow-up"}
                     </span>
                   </div>
                   {item.subtitle && (
@@ -116,6 +123,25 @@ export default function DuePanel({ className }: DuePanelProps) {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                {item.source === "interview" ? (
+                  <>
+                    <Link
+                      href="/interviews"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] px-2.5 py-1.5 text-xs font-semibold text-[var(--paper)] transition-colors hover:border-[var(--chartreuse)]/50 hover:text-[var(--chartreuse)]"
+                    >
+                      Open <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => updateInterview(item.interview.id, { status: "done" })}
+                    >
+                      <Check className="h-3.5 w-3.5" /> Done
+                    </Button>
+                  </>
+                ) : (
+                  <>
                 {item.jobId && (
                   <Link
                     href={`/jobs/${item.jobId}`}
@@ -169,6 +195,8 @@ export default function DuePanel({ className }: DuePanelProps) {
                     >
                       <X className="h-3.5 w-3.5" /> Clear
                     </Button>
+                  </>
+                )}
                   </>
                 )}
               </div>

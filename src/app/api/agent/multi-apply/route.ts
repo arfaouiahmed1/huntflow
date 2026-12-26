@@ -8,6 +8,8 @@ const inFlight = new Set<string>();
 
 export async function POST(req: NextRequest) {
   let jobId: string | undefined;
+  let acquiredLock = false;
+  let handedOffToStream = false;
   try {
     const body = await req.json();
     const { jobId: id, targetRegion, submit, threadId, stream } = body;
@@ -21,6 +23,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Pipeline already running for this job" }, { status: 429 });
     }
     inFlight.add(jobId);
+    acquiredLock = true;
 
     let profile: UserProfile;
     try {
@@ -28,13 +31,11 @@ export async function POST(req: NextRequest) {
       if (!rawProfile) throw new Error("No profile found");
       profile = JSON.parse(rawProfile);
     } catch {
-      inFlight.delete(jobId);
       return NextResponse.json({ error: "Profile not found or invalid in database" }, { status: 400 });
     }
 
     const job = jobsRepo.get(jobId);
     if (!job) {
-      inFlight.delete(jobId);
       return NextResponse.json({ error: "Job not found" }, { status: 404 });
     }
 
@@ -52,6 +53,29 @@ export async function POST(req: NextRequest) {
     if (stream) {
       const encoder = new TextEncoder();
       const currentJobId = jobId;
+      let streamClosed = false;
+      const onAbort = () => {
+        streamClosed = true;
+      };
+      req.signal?.addEventListener("abort", onAbort, { once: true });
+
+      const safeEnqueue = (controller: ReadableStreamDefaultController<Uint8Array>, data: string) => {
+        if (streamClosed) return;
+        try {
+          controller.enqueue(encoder.encode(data));
+        } catch {
+          streamClosed = true;
+        }
+      };
+
+      const safeClose = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+        streamClosed = true;
+        try {
+          controller.close();
+        } catch {
+          /* already closed or errored */
+        }
+      };
 
       const readable = new ReadableStream({
         async start(controller) {
@@ -65,8 +89,7 @@ export async function POST(req: NextRequest) {
                 threadId,
               },
               (event: MultiAgentStreamEvent) => {
-                const payload = `data: ${JSON.stringify(event)}\n\n`;
-                controller.enqueue(encoder.encode(payload));
+                safeEnqueue(controller, `data: ${JSON.stringify(event)}\n\n`);
               }
             );
 
@@ -83,6 +106,7 @@ export async function POST(req: NextRequest) {
                     recommendedTemplate: finalState.recommendedTemplate,
                     matchingSkills: finalState.matchingSkills,
                     missingSkills: finalState.missingSkills,
+                    tailoredPitch: finalState.tailoredPitch,
                     salaryEstimate: finalState.salaryEstimate,
                     outreachSubject: finalState.outreachSubject,
                     interviewPrepTopics: finalState.interviewPrepTopics,
@@ -92,17 +116,21 @@ export async function POST(req: NextRequest) {
               }
             } catch {}
 
-            controller.close();
+            safeClose(controller);
           } catch (streamErr) {
-            const errPayload = `data: ${JSON.stringify({ kind: "error", message: String(streamErr) })}\n\n`;
-            controller.enqueue(encoder.encode(errPayload));
-            controller.close();
+            safeEnqueue(controller, `data: ${JSON.stringify({ kind: "error", message: String(streamErr) })}\n\n`);
+            safeClose(controller);
           } finally {
-            if (currentJobId) inFlight.delete(currentJobId);
+            req.signal?.removeEventListener("abort", onAbort);
+            inFlight.delete(currentJobId);
           }
+        },
+        cancel() {
+          streamClosed = true;
         },
       });
 
+      handedOffToStream = true;
       return new Response(readable, {
         headers: {
           "Content-Type": "text/event-stream",
@@ -131,6 +159,7 @@ export async function POST(req: NextRequest) {
         recommendedTemplate: result.recommendedTemplate,
         matchingSkills: result.matchingSkills,
         missingSkills: result.missingSkills,
+        tailoredPitch: result.tailoredPitch,
         salaryEstimate: result.salaryEstimate,
         outreachSubject: result.outreachSubject,
         interviewPrepTopics: result.interviewPrepTopics,
@@ -146,6 +175,7 @@ export async function POST(req: NextRequest) {
       recommendedTemplate: result.recommendedTemplate,
       matchingSkills: result.matchingSkills,
       missingSkills: result.missingSkills,
+      tailoredPitch: result.tailoredPitch,
       salaryEstimate: result.salaryEstimate,
       outreachSubject: result.outreachSubject,
       interviewPrepTopics: result.interviewPrepTopics,
@@ -156,6 +186,6 @@ export async function POST(req: NextRequest) {
     console.error("Multi-agent execution failed:", err);
     return NextResponse.json({ error: "Multi-agent execution failed" }, { status: 500 });
   } finally {
-    if (jobId) inFlight.delete(jobId);
+    if (acquiredLock && !handedOffToStream && jobId) inFlight.delete(jobId);
   }
 }

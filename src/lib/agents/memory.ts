@@ -187,6 +187,8 @@ export function relevantMemory(opts: {
     }
   }
 
+  const nowMs = Date.parse(nowIso);
+
   return candidates
     .map((entry, recencyIndex) => {
       const entryTerms = terms(`${entry.content} ${entry.source}`);
@@ -196,7 +198,11 @@ export function relevantMemory(opts: {
       const runScore = opts.runId && entry.runId === opts.runId ? 12 : 0;
       const importanceScore = Math.max(0, entry.importance) * 6;
       const globalDecisionScore = !entry.jobId && ["decision", "fact", "outcome"].includes(entry.kind) ? 3 : 0;
-      const recencyScore = Math.max(0, 2 - recencyIndex / 100);
+      const createdMs = entry.createdAt ? Date.parse(entry.createdAt) : NaN;
+      const ageDays = Number.isFinite(nowMs) && Number.isFinite(createdMs)
+        ? Math.max(0, (nowMs - createdMs) / 86_400_000)
+        : 0;
+      const recencyScore = Math.max(0, 2 - recencyIndex / 100) * Math.exp(-ageDays / 30);
       let cosineScore = 0;
       if (embeddingMap && opts.queryEmbedding && entry.id != null) {
         const vec = embeddingMap.get(entry.id);
@@ -205,9 +211,19 @@ export function relevantMemory(opts: {
           if (c > 0) cosineScore = c * 12;
         }
       }
-      return { entry, score: jobScore + runScore + overlap * 4 + importanceScore + globalDecisionScore + recencyScore + cosineScore };
+      return {
+        entry,
+        overlap,
+        jobScore,
+        runScore,
+        cosineScore,
+        importanceScore,
+        score: jobScore + runScore + overlap * 4 + importanceScore + globalDecisionScore + recencyScore + cosineScore,
+      };
     })
-    .filter(({ entry, score }) => score > 0 || (!queryTerms.size && !entry.jobId))
+    .filter(({ entry, overlap, jobScore, runScore, cosineScore, importanceScore }) =>
+      overlap > 0 || jobScore > 0 || runScore > 0 || cosineScore > 0 || importanceScore >= 18 || (!queryTerms.size && !entry.jobId)
+    )
     .sort((a, b) => b.score - a.score || Number(b.entry.id ?? 0) - Number(a.entry.id ?? 0))
     .slice(0, opts.limit ?? 40)
     .map(({ entry }) => entry);

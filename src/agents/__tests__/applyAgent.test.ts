@@ -3,10 +3,14 @@ import { runApplyAgent } from "@/agents/applyAgent";
 import { callLLM, resolveChain } from "@/lib/llm/router";
 import { testProfile, agentJob, providerWithKey } from "./fixtures";
 
-vi.mock("@/lib/llm/router", () => ({
-  callLLM: vi.fn(),
-  resolveChain: vi.fn(),
-}));
+vi.mock("@/lib/llm/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/router")>();
+  return {
+    ...actual,
+    callLLM: vi.fn(),
+    resolveChain: vi.fn(),
+  };
+});
 
 const mockCallLLM = vi.mocked(callLLM);
 const mockResolveChain = vi.mocked(resolveChain);

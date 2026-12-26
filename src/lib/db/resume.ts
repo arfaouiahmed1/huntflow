@@ -238,16 +238,17 @@ export const questionnaireRepo = {
       .prepare("INSERT INTO questionnaires (id, key, question, answer, category, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(item.id, item.key, item.question, item.answer, item.category, item.updatedAt);
   },
-  remove(key: string) {
-    getDb().prepare("DELETE FROM questionnaires WHERE key = ?").run(key);
+  remove(idOrKey: string): number {
+    const res = getDb().prepare("DELETE FROM questionnaires WHERE id = ? OR key = ?").run(idOrKey, idOrKey);
+    return Number((res as unknown as { changes?: number }).changes ?? 0);
   },
   seedDefaults() {
     if (this.list().length > 0) return;
     const defaults = [
-      { id: "q-notice", key: "notice_period", question: "What is your notice period or earliest start date?", answer: "2 weeks notice period (immediate start negotiable)", category: "availability" },
-      { id: "q-visa", key: "sponsorship_required", question: "Will you now or in the future require visa sponsorship?", answer: "Eligible for EU Blue Card in Germany/EU, UK Skilled Worker, or US O-1/TN visa.", category: "legal" },
-      { id: "q-salary", key: "target_salary", question: "What is your target annual salary compensation?", answer: "$140,000 - $180,000 USD (or local market equivalent)", category: "compensation" },
-      { id: "q-noncompete", key: "non_compete", question: "Are you subject to any non-compete or non-solicitation restrictions?", answer: "No active non-compete agreements.", category: "legal" },
+      { id: "q-notice", key: "notice_period", question: "What is your notice period or earliest start date?", answer: "2 weeks notice period (immediate start negotiable)", category: "notice_period" },
+      { id: "q-visa", key: "sponsorship_required", question: "Will you now or in the future require visa sponsorship?", answer: "Eligible for EU Blue Card in Germany/EU, UK Skilled Worker, or US O-1/TN visa.", category: "visa_sponsorship" },
+      { id: "q-salary", key: "target_salary", question: "What is your target annual salary compensation?", answer: "$140,000 - $180,000 USD (or local market equivalent)", category: "salary_expectation" },
+      { id: "q-noncompete", key: "non_compete", question: "Are you subject to any non-compete or non-solicitation restrictions?", answer: "No active non-compete agreements.", category: "non_compete" },
     ];
     for (const d of defaults) this.upsert(d);
   },

@@ -1,4 +1,4 @@
-import { extractJdTerms, normalizeSkill } from "@/lib/prompts";
+import { extractJdTerms, normalizeSkill, termMatchesText } from "@/lib/prompts";
 import { texToText } from "@/lib/pdf/sanitize";
 export { texToText };
 import { ResumeContent } from "@/types";
@@ -185,14 +185,17 @@ export function analyzeAts(texOrContent: string | ResumeContent, jobDescription?
   /* 9. Job-description keyword coverage (optional) */
   let keywords: { term: string; inResume: boolean }[] = [];
   if (jobDescription && jobDescription.trim()) {
-    const terms = extractJdTerms(jobDescription, words);
-    const unique = new Map<string, boolean>();
+    const terms = extractJdTerms(jobDescription, []);
+    const unique = new Map<string, { label: string; inResume: boolean }>();
     for (const t of terms) {
-      const norm = normalizeSkill(t.term);
-      if (unique.has(norm)) continue;
-      unique.set(norm, lower.includes(norm));
+      const lower = t.term.toLowerCase();
+      const key = lower === "c++" || lower === "c#" || lower === ".net" ? lower : normalizeSkill(t.term);
+      if (unique.has(key)) continue;
+      unique.set(key, { label: t.term, inResume: termMatchesText(text, t.term) });
     }
-    keywords = Array.from(unique.entries()).map(([term, inResume]) => ({ term, inResume })).slice(0, 12);
+    keywords = Array.from(unique.values())
+      .map(({ label, inResume }) => ({ term: label, inResume }))
+      .slice(0, 12);
     const covered = keywords.filter((k) => k.inResume).length;
     const coverage = keywords.length ? covered / keywords.length : 0;
     const goodCoverage = coverage >= 0.5;

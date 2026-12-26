@@ -5,8 +5,17 @@
 % Placeholders are substituted by the resume renderer.
 % ---------------------------------------------------------------------------
 \documentclass[10.5pt,a4paper]{article}
-\usepackage[utf8]{inputenc}
-\usepackage[T1]{fontenc}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \renewcommand{\familydefault}{\sfdefault}
+\else
+  \usepackage{fontspec}
+\fi
+\ifdefined\pdfgentounicode\input{glyphtounicode}\pdfgentounicode=1\fi
+\usepackage[hidelinks]{hyperref}
 \usepackage{geometry}
 \geometry{a4paper, margin=0.7in}
 \usepackage{lmodern}

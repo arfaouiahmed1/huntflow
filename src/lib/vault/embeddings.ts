@@ -13,8 +13,10 @@ const LOCAL_DIMS = 256;
 /** Deterministic local bag-of-words hash embedding — works with zero keys. */
 export function localEmbed(text: string): number[] {
   const vec = new Float64Array(LOCAL_DIMS);
-  const words = text.toLowerCase().split(/[^a-z0-9+.#-]+/).filter(Boolean);
-  for (const w of words) {
+  const words = text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}+#.-]+/gu) ?? [];
+  for (const raw of words) {
+    const w = raw.replace(/^[.-]+|[.-]+$/g, "");
+    if (!w) continue;
     let h1 = 2166136261;
     let h2 = 2246822519;
     for (let i = 0; i < w.length; i++) {
@@ -29,21 +31,28 @@ export function localEmbed(text: string): number[] {
   return Array.from(vec, (v) => v / norm);
 }
 
+const EMBED_BATCH_SIZE = 64;
+
 async function embedOpenAICompatible(baseURL: string, apiKey: string, model: string, texts: string[]): Promise<number[][]> {
-  const res = await fetch(`${baseURL.replace(/\/$/, "")}/embeddings`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-    },
-    signal: AbortSignal.timeout(30_000),
-    body: JSON.stringify({ model, input: texts }),
-  });
-  if (!res.ok) throw new Error(`Embedding endpoint HTTP ${res.status}`);
-  const data = await res.json();
-  const items = (data?.data ?? []) as { index: number; embedding: number[] }[];
-  if (!items.length) throw new Error("Empty embedding response");
-  return items.sort((a, b) => a.index - b.index).map((i) => i.embedding);
+  const allVectors: number[][] = [];
+  for (let i = 0; i < texts.length; i += EMBED_BATCH_SIZE) {
+    const batch = texts.slice(i, i + EMBED_BATCH_SIZE);
+    const res = await fetch(`${baseURL.replace(/\/$/, "")}/embeddings`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+      },
+      signal: AbortSignal.timeout(30_000),
+      body: JSON.stringify({ model, input: batch }),
+    });
+    if (!res.ok) throw new Error(`Embedding endpoint HTTP ${res.status}`);
+    const data = await res.json();
+    const items = (data?.data ?? []) as { index: number; embedding: number[] }[];
+    if (!items.length) throw new Error("Empty embedding response");
+    allVectors.push(...items.sort((a, b) => a.index - b.index).map((item) => item.embedding));
+  }
+  return allVectors;
 }
 
 /**
@@ -67,7 +76,8 @@ export async function embedTexts(texts: string[], modelHint?: string): Promise<E
   const hintProvider = modelHint && modelHint.includes("|") ? modelHint.split("|")[0] : undefined;
 
   for (const provider of chain) {
-    const cfg = getProvider(provider.id);
+    const canonicalId = provider.providerId || provider.id;
+    const cfg = getProvider(canonicalId);
     if (!cfg.capabilities?.includes("embeddings")) continue;
     if (cfg.kind !== "openai") continue;
     const baseURL = provider.baseURL || cfg.baseURL;
@@ -76,16 +86,16 @@ export async function embedTexts(texts: string[], modelHint?: string): Promise<E
     // The stored chain's `model` is a CHAT model — never a valid /embeddings
     // model. Map to a real embedding model; honor the exact hint when it was
     // pinned (same embedding space), otherwise skip mismatched spaces.
-    const model = EMBEDDING_MODEL_BY_ID[provider.id];
+    const model = EMBEDDING_MODEL_BY_ID[canonicalId];
     if (!model) continue;
-    if (hintModel && (model !== hintModel || (hintProvider && hintProvider !== provider.id))) continue;
+    if (hintModel && (model !== hintModel || (hintProvider && hintProvider !== canonicalId && hintProvider !== provider.id))) continue;
 
     try {
       const vectors = await embedOpenAICompatible(baseURL, provider.apiKey ?? "", model, texts);
       usageRepo.log({
         agent: "vault",
         kind: "embedding",
-        provider: provider.id,
+        provider: canonicalId,
         model,
         status: "ok",
         promptTokens: 0,
@@ -93,7 +103,7 @@ export async function embedTexts(texts: string[], modelHint?: string): Promise<E
         latencyMs: Date.now() - started,
         costEst: 0,
       });
-      return { vectors, model: `${provider.id}|${model}` };
+      return { vectors, model: `${canonicalId}|${model}` };
     } catch {
       /* try next embedding-capable provider */
     }

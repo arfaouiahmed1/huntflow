@@ -16,6 +16,8 @@ import { searchVault } from "@/lib/vault";
 import { resolveChain, callLLM } from "@/lib/llm/router";
 import { extractJson } from "@/lib/llm/client";
 import { initialProfile } from "@/lib/initialData";
+import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
+import { UNTRUSTED_DATA_INSTRUCTION, wrapUntrustedData } from "@/lib/agents/promptSafety";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,7 +47,11 @@ export async function POST(req: NextRequest) {
 
     // Budget is server-owned — tracker no longer duplicates it
     const budget = budgetFor("match_analysis");
-    const jobLike = jobPayloadForBudget(job, budget.maxPrompt);
+    const sanitizedJob: JobApplication = {
+      ...job,
+      jobDescription: sanitizeJobDescription(job.jobDescription ?? "").cleanText,
+    };
+    const jobLike = jobPayloadForBudget(sanitizedJob, budget.maxPrompt);
     const profLike = profileForBudget(profile, budget.maxPrompt);
 
     // Vault hits inline (searchVault handles LLM query expansion when chain exists, else deterministic BM25)
@@ -79,20 +85,12 @@ export async function POST(req: NextRequest) {
       maxTokens: 4000,
     });
 
-    const system = matchSystemPrompt();
+    const system = `${matchSystemPrompt()}\n\n${UNTRUSTED_DATA_INSTRUCTION}`;
     const baseUser = matchUserPrompt(jobLike, profLike);
-    // Diffuse sharedContext + vault evidence into the prompt so LLM reasoning is grounded
+    // Shared context already includes ## VAULT EVIDENCE for these exact vaultHits.
     const user = [
       baseUser,
-      `## SHARED CONTEXT (v2)\n${shared.context}`,
-      vaultHits.length
-        ? `## VAULT HITS\n${vaultHits
-            .map(
-              (h) =>
-                `- ${h.text.slice(0, 240).replace(/\s+/g, " ").trim()} [${h.docName}#${h.chunkIndex} ${h.model} ${(h.score * 100).toFixed(0)}%]`
-            )
-            .join("\n")}`
-        : "## VAULT HITS\nno vault hits (upload evidence to cite)",
+      `## SHARED CONTEXT (v2)\n${wrapUntrustedData("shared_context", shared.context)}`,
     ].join("\n\n");
 
     const chain = resolveChain(null);

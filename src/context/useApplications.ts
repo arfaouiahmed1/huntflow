@@ -3,10 +3,11 @@ import type { Company, JobApplication, EmailMessage, InterviewEvent, Reminder } 
 import { initialJobs } from '../lib/initialData';
 import { toErrorMessage } from '../lib/errors';
 import { todayDateOnly } from '@/lib/dateOnly';
+import { addDaysDateOnly } from '@/lib/dueItems';
 import { restoreEntityAtOriginalIndex, useSyncedState, type SetSynced } from './syncedState';
 import type { Persistence } from './usePersistence';
 
-interface ApplicationsDeps extends Pick<Persistence, 'persistEntityWithRollback' | 'deleteEntityWithRollback'> {
+interface ApplicationsDeps extends Pick<Persistence, 'persistEntityWithRollback' | 'patchEntityWithRollback' | 'deleteEntityWithRollback'> {
   refreshStats: () => Promise<void>;
   showToastError: (message: string) => void;
   emailsRef: MutableRefObject<EmailMessage[]>;
@@ -20,6 +21,7 @@ interface ApplicationsDeps extends Pick<Persistence, 'persistEntityWithRollback'
 
 export function useApplications({
   persistEntityWithRollback,
+  patchEntityWithRollback,
   deleteEntityWithRollback,
   refreshStats,
   showToastError,
@@ -33,15 +35,36 @@ export function useApplications({
 }: ApplicationsDeps) {
   const [applications, setApplications, applicationsRef] = useSyncedState<JobApplication[]>(initialJobs);
 
+  const adoptApplications = useCallback(
+    (jobs: JobApplication[]) => {
+      if (jobs.length === 0) return;
+      const incoming = new Map(jobs.map((j) => [j.id, j]));
+      setApplications((prev) => [
+        ...jobs.filter((j) => !prev.some((a) => a.id === j.id)),
+        ...prev.map((a) => incoming.get(a.id) ?? a),
+      ]);
+    },
+    [setApplications]
+  );
+
   /* After marking a job as applied, scan the inbox for any mail from that
      company (replies, rejection/offer notices) and fold them into the app. */
   const syncInboxAfterApply = useCallback(async () => {
     try {
       const res = await fetch('/api/mail/sync', { method: 'POST', cache: 'no-store' });
       if (!res.ok) return;
+      const syncData = await res.json().catch(() => null);
+      const updatedJobIds = new Set<string>(
+        Array.isArray(syncData?.updatedJobs)
+          ? syncData.updatedJobs.map((u: { jobId?: string }) => String(u.jobId ?? '')).filter(Boolean)
+          : []
+      );
       const full = await fetch('/api/data', { cache: 'no-store' });
       if (full.ok) {
         const d = await full.json();
+        if (updatedJobIds.size > 0 && Array.isArray(d?.jobs)) {
+          adoptApplications((d.jobs as JobApplication[]).filter((j) => updatedJobIds.has(j.id)));
+        }
         if (Array.isArray(d?.emails)) {
           setEmails((prev) => {
             const existingIds = new Set(prev.map((e) => e.id));
@@ -61,7 +84,7 @@ export function useApplications({
     } catch (err) {
       showToastError(`Inbox sync failed: ${toErrorMessage(err)}`);
     }
-  }, [refreshStats, setEmails, setInterviews, showToastError]);
+  }, [adoptApplications, refreshStats, setEmails, setInterviews, showToastError]);
 
   const addApplication = useCallback(
     (data: Omit<JobApplication, 'id' | 'createdDate'>): JobApplication => {
@@ -95,37 +118,33 @@ export function useApplications({
     [adoptCompany, persistEntityWithRollback, setApplications]
   );
 
-  const adoptApplications = useCallback(
-    (jobs: JobApplication[]) => {
-      if (jobs.length === 0) return;
-      const incoming = new Map(jobs.map((j) => [j.id, j]));
-      setApplications((prev) => [
-        ...jobs.filter((j) => !prev.some((a) => a.id === j.id)),
-        ...prev.map((a) => incoming.get(a.id) ?? a),
-      ]);
-    },
-    [setApplications]
-  );
-
   const updateApplication = useCallback(
     (id: string, partial: Partial<JobApplication>) => {
       const previous = applicationsRef.current.find((a) => a.id === id);
       if (!previous) return;
       const justApplied = partial.status === 'applied' && previous.status !== 'applied';
-      const updated = { ...previous, ...partial };
+      const enrichedPartial: Partial<JobApplication> = justApplied
+        ? {
+            ...partial,
+            appliedDate: partial.appliedDate ?? previous.appliedDate ?? todayDateOnly(),
+            followUpDue: partial.followUpDue ?? previous.followUpDue ?? addDaysDateOnly(7),
+          }
+        : partial;
+      const updated = { ...previous, ...enrichedPartial };
       setApplications((prev) => prev.map((app) => (app.id === id ? updated : app)));
 
       void (async () => {
-        const ok = await persistEntityWithRollback(
+        const ok = await patchEntityWithRollback<JobApplication>(
           'jobs',
-          updated,
+          id,
+          enrichedPartial,
           () => setApplications((curr) => curr.map((app) => (app.id === id ? previous : app))),
           'update application',
           previous.title || 'Job',
           (payload) => {
             const saved = payload.item as JobApplication | undefined;
-            if (saved?.companyId && saved.companyId !== updated.companyId) {
-              setApplications((curr) => curr.map((app) => (app.id === id ? { ...app, companyId: saved.companyId } : app)));
+            if (saved && saved.id === id) {
+              setApplications((curr) => curr.map((app) => (app.id === id ? { ...app, ...saved } : app)));
             }
             if (payload.company && adoptCompany) {
               adoptCompany(payload.company as Company);
@@ -135,7 +154,7 @@ export function useApplications({
         if (ok && justApplied) void syncInboxAfterApply();
       })();
     },
-    [adoptCompany, applicationsRef, persistEntityWithRollback, setApplications, syncInboxAfterApply]
+    [adoptCompany, applicationsRef, patchEntityWithRollback, setApplications, syncInboxAfterApply]
   );
 
   const deleteApplication = useCallback(

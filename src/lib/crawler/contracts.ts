@@ -210,6 +210,7 @@ export interface CrawlerRunSummary {
   fetchedCount: number;
   acceptedCount: number;
   duplicateCount: number;
+  queryJson?: string | null;
   errors?: CrawlerRunError[];
 }
 

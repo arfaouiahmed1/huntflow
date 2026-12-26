@@ -61,8 +61,22 @@ export async function POST(req: NextRequest) {
       }
 
       let apiKey = body.provider?.apiKey ?? "";
+      let reusingStoredKey = false;
+      let storedSlot: ReturnType<typeof loadChainFromDb> extends Array<infer T> | null ? T | undefined : undefined;
       if (isMasked(apiKey)) {
+        storedSlot = matchedStored;
         apiKey = matchedStored?.apiKey ?? "";
+        reusingStoredKey = Boolean(apiKey);
+      }
+      if (reusingStoredKey && storedSlot) {
+        const storedBaseURL = (storedSlot.baseURL || getProvider(storedSlot.providerId || storedSlot.id).baseURL || "").trim();
+        const requestedBaseURL = body.provider?.baseURL?.trim() || "";
+        if (requestedBaseURL && requestedBaseURL !== storedBaseURL) {
+          return Response.json(
+            { error: "Re-enter your API key when changing the provider URL." },
+            { status: 400 }
+          );
+        }
       }
       const target = apiKey
         ? toLLMProvider({

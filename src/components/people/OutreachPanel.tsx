@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Send,
   RefreshCw,
@@ -69,6 +69,20 @@ export default function OutreachPanel() {
   const [sending, setSending] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [template, setTemplate] = useState("");
+  const [gmailConnected, setGmailConnected] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/gmail/status", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (active && d?.connected) setGmailConnected(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const contact = contacts.find((c) => c.id === contactId);
   const job = applications.find((j) => j.id === jobId);
@@ -121,11 +135,13 @@ export default function OutreachPanel() {
     try {
       const res = await fetch("/api/mail/sync", { method: "POST" });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Sync failed.");
+      if (!res.ok || data.success === false) throw new Error(data.error || "Sync failed.");
       await refreshData();
+      const count = data.newEmailsCount ?? data.synced ?? 0;
+      const proposed = Array.isArray(data.proposedUpdates) ? data.proposedUpdates.length : 0;
       success(
-        data.synced > 0
-          ? `Inbox scanned — ${data.synced} new message${data.synced > 1 ? "s" : ""} matched to your pipeline.`
+        count > 0
+          ? `Inbox scanned — ${count} new message${count > 1 ? "s" : ""}${proposed > 0 ? ` (${proposed} status proposal${proposed > 1 ? "s" : ""})` : ""}.`
           : "Inbox scanned — no new replies found."
       );
     } catch (e) {
@@ -135,7 +151,7 @@ export default function OutreachPanel() {
     }
   };
 
-  const connected = Boolean(mailSettings.smtpHost && mailSettings.smtpUser && mailSettings.smtpPass);
+  const connected = Boolean(gmailConnected || (mailSettings.smtpHost && mailSettings.smtpUser && mailSettings.smtpPass));
 
   const jobLabel = (jobId?: string) => {
     const j = applications.find((x) => x.id === jobId);

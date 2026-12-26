@@ -56,12 +56,17 @@ export function useAgentRunController({ job, onFinished, region, submit }: UseAg
   const [terminalStatus, setTerminalStatus] = useState<string | null>(job.autoApplyStatus || null);
   const [resuming, setResuming] = useState(false);
   const [submitAcknowledged, setSubmitAcknowledged] = useState(false);
-  const [reviewPitch, setReviewPitch] = useState(
-    (job.documents?.coverLetter as string) ||
-      `Dear Hiring Team, The ${job.title} role at ${job.company} maps directly to my experience. I would welcome the chance to discuss how I can contribute.`
+  const [reviewPitch, setReviewPitchState] = useState(
+    job.multiAgentOutputs?.tailoredPitch || (job.documents?.coverLetter as string) || ""
   );
+  const pitchEditedRef = useRef(false);
   const reasonIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+
+  const setReviewPitch = useCallback((value: string) => {
+    pitchEditedRef.current = true;
+    setReviewPitchState(value);
+  }, []);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -89,17 +94,25 @@ export function useAgentRunController({ job, onFinished, region, submit }: UseAg
       setStepStatuses((current) => ({ ...current, [event.node!]: statusFromNodeFinish(event.node!, event.data) }));
       const failureReason = failureReasonFromLogs(event.data?.logs);
       if (failureReason) setStepReasons((current) => ({ ...current, [event.node!]: failureReason }));
+      if (event.node === "letterTailor") {
+        const nextPitch = typeof event.data?.tailoredPitch === "string" ? event.data.tailoredPitch.trim() : "";
+        if (nextPitch && !pitchEditedRef.current) setReviewPitchState(nextPitch);
+      }
       return;
     }
     if (event.kind === "interrupt" && event.node && STEP_ORDER.includes(event.node)) {
       setStepStatuses((current) => ({ ...current, [event.node!]: "warn" }));
       setTerminalStatus("manual_required");
+      const nextPitch = typeof event.data?.tailoredPitch === "string" ? event.data.tailoredPitch.trim() : "";
+      if (nextPitch && !pitchEditedRef.current) setReviewPitchState(nextPitch);
       return;
     }
     if (event.kind === "complete") {
       const status = typeof event.data?.status === "string" ? event.data.status : undefined;
       setTerminalStatus(status ?? null);
       if (typeof event.data?.threadId === "string") setThreadId(event.data.threadId);
+      const nextPitch = typeof event.data?.tailoredPitch === "string" ? event.data.tailoredPitch.trim() : "";
+      if (nextPitch && !pitchEditedRef.current) setReviewPitchState(nextPitch);
       return;
     }
     if (event.kind === "error") setTerminalStatus("failed");
@@ -115,6 +128,7 @@ export function useAgentRunController({ job, onFinished, region, submit }: UseAg
     setLogs([]);
     setTerminalStatus(null);
     setSubmitAcknowledged(false);
+    pitchEditedRef.current = false;
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -205,6 +219,7 @@ export function useAgentRunController({ job, onFinished, region, submit }: UseAg
       if (!response.ok) throw new Error(data.error || "Failed to resume application");
       setTerminalStatus(data.status);
       if (Array.isArray(data.logs)) setLogs(data.logs.slice(-400));
+      onFinished?.({ status: data.status, threadId: threadId ?? undefined });
       if (data.status === "applied") {
         success("Application submission verified.");
         celebrate();

@@ -18,6 +18,41 @@ import {
   validateEntity,
   validateEntityPatch,
 } from "@/lib/validation/entities";
+import { recordCareerOutcome, type ApplicationStage } from "@/lib/agents/episodicMemory";
+import type { JobApplication } from "@/types";
+
+const JOB_STATUS_TO_STAGE: Partial<Record<JobApplication["status"], ApplicationStage>> = {
+  applied: "applied",
+  interviewing: "screening",
+  offer: "offer",
+  rejected: "rejected",
+};
+
+function maybeRecordJobOutcome(prev: JobApplication | null, next: JobApplication): void {
+  const stage = JOB_STATUS_TO_STAGE[next.status];
+  if (!stage || prev?.status === next.status) return;
+  try {
+    const strengths = [
+      ...(next.skillsGap?.matchingSkills ?? []),
+      ...(next.multiAgentOutputs?.matchingSkills ?? []),
+    ];
+    const gaps = [
+      ...(next.skillsGap?.missingSkills ?? []),
+      ...(next.multiAgentOutputs?.missingSkills ?? []),
+    ];
+    recordCareerOutcome({
+      company: next.company || "Unknown",
+      role: next.title || "Role",
+      stage,
+      feedbackNotes: next.notes?.slice(0, 300) || undefined,
+      keyStrengthsUsed: strengths,
+      keyGapsIdentified: gaps,
+      date: new Date().toISOString().slice(0, 10),
+    });
+  } catch {
+    /* non-fatal outcome tracking */
+  }
+}
 
 const REPOS: Record<
   EntityCollection,
@@ -62,11 +97,20 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ coll
   const { collection, id } = await params;
   if (collection === "settings") {
     try {
-      const body = (await readBody(req)) as { value?: string } | string;
-      const value = typeof body === "object" && body !== null && "value" in body ? String(body.value) : String(body);
+      const body = await readBody(req);
+      const rawValue = isPlainObject(body) && "value" in body ? body.value : body;
+      if (typeof rawValue !== "string") {
+        return NextResponse.json(
+          {
+            error: "Invalid settings",
+            issues: [{ path: id, message: "Setting values must be strings." }],
+          },
+          { status: 400 }
+        );
+      }
       const entries = Object.create(null) as Record<string, string>;
       Object.defineProperty(entries, id, {
-        value,
+        value: rawValue,
         enumerable: true,
         writable: true,
         configurable: true,
@@ -100,7 +144,11 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ coll
     );
   }
   try {
+    const existing = collection === "jobs" ? (repo.get(id) as JobApplication | null) : null;
     const saved = repo.upsert(parsed.data);
+    if (collection === "jobs") {
+      maybeRecordJobOutcome(existing, saved as JobApplication);
+    }
     return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });
@@ -142,6 +190,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ co
       );
     }
     const saved = repo.upsert(parsedFull.data);
+    if (collection === "jobs") {
+      maybeRecordJobOutcome(existing as unknown as JobApplication, saved as JobApplication);
+    }
+    if (collection === "jobs" || collection === "contacts") {
+      const companyId = (saved as { companyId?: string } | null)?.companyId;
+      const company = companyId ? companiesRepo.get(companyId) : null;
+      return NextResponse.json({ ok: true, item: saved, ...(company ? { company } : {}) });
+    }
     return NextResponse.json({ ok: true, item: saved });
   } catch (e) {
     return NextResponse.json({ error: toErrorMessage(e) }, { status: 500 });

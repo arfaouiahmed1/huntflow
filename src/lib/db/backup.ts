@@ -1,6 +1,6 @@
 import type { Company, Contact, EmailMessage, InterviewEvent, JobApplication, NotificationItem, Reminder, ResumeDoc, ResumeVariant } from "@/types";
 import type { SourceDefinition, SourceSyncState, CrawlerRunSummary, SavedSearchRecord, EnrichmentSourceRecord, EnrichmentItemRecord, JobSourceEdge, DiscoveryQueueItem } from "../crawler/contracts";
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 import { migrate } from "./migrations";
 import { companiesRepo } from "./companies";
 import { jobsRepo } from "./jobs";
@@ -20,12 +20,14 @@ import { ALL_TABLES_IN_DELETION_ORDER, assertAllowedSqlTable } from "./tables";
 import { bootstrapSeed, markSeeded } from "./seed";
 import { notificationsRepo } from "./notifications";
 import { isPreservedOnResetSettingKey } from "../masking";
+import { AppError } from "../errors";
+import { resetEpisodicMemoryCache } from "../agents/episodicMemory";
+import { resetCompanyIntelCache } from "../agents/companyIntelCache";
 
 export function resetDatabase() {
   const database = getDb();
   migrate(database);
-  try {
-    database.exec("BEGIN");
+  withTransaction(() => {
     for (const table of ALL_TABLES_IN_DELETION_ORDER) {
       assertAllowedSqlTable(table, "reset");
       if (table === "settings") {
@@ -40,17 +42,11 @@ export function resetDatabase() {
         database.exec(`DELETE FROM ${table};`);
       }
     }
-    database.exec("COMMIT");
-  } catch (err) {
-    try {
-      database.exec("ROLLBACK");
-    } catch {
-      /* ignore */
-    }
-    throw err;
-  }
-  metaRepo.set("seed_version", "");
-  bootstrapSeed();
+    metaRepo.set("seed_version", "");
+    bootstrapSeed();
+  });
+  resetEpisodicMemoryCache();
+  resetCompanyIntelCache();
 }
 
 // ---------------------------------------------------------------------------
@@ -107,7 +103,7 @@ export function exportAllData(): BackupData {
     enrichmentSources: enrichmentSourcesRepo.list(),
     enrichmentItems: enrichmentItemsRepo.listAll(100000),
     jobSourceEdges: jobSourceEdgesRepo.listAll(100000),
-    discoveryQueue: discoveryQueueRepo.list({ statuses: ["new", "seen", "saved", "dismissed"], limit: 100000 }),
+    discoveryQueue: discoveryQueueRepo.listAll({ statuses: ["new", "seen", "saved", "dismissed"] }),
     resumeVariants: resumeVariantsRepo.list(),
     questionnaires: questionnaireRepo.list(),
     agentState: agentStateRepo.listAll(),
@@ -116,10 +112,7 @@ export function exportAllData(): BackupData {
 
 /** Wipe every collection and restore the snapshot inside a single transaction. */
 export function importAllData(data: BackupData): { counts: Record<string, number> } {
-  const db = getDb();
-
-  try {
-    db.exec("BEGIN");
+  withTransaction((db) => {
     for (const table of ALL_TABLES_IN_DELETION_ORDER) {
       assertAllowedSqlTable(table, "restore");
       db.exec(`DELETE FROM ${table};`);
@@ -131,26 +124,64 @@ export function importAllData(data: BackupData): { counts: Record<string, number
     for (const email of data.emails ?? []) emailsRepo.upsert(email);
     for (const interview of data.interviews ?? []) interviewsRepo.upsert(interview);
     for (const reminder of data.reminders ?? []) remindersRepo.upsert(reminder);
-    for (const memory of data.memories ?? []) insertMemoryWithId(memory);
+
+    const memWithIdStmt = db.prepare(
+      `INSERT INTO memory (id, kind, content, job_id, source, importance, expires_at, run_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    const memNoIdStmt = db.prepare(
+      `INSERT INTO memory (kind, content, job_id, source, importance, expires_at, run_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const memory of data.memories ?? []) {
+      if (memory.id != null) {
+        memWithIdStmt.run(
+          memory.id,
+          memory.kind,
+          memory.content,
+          memory.jobId ?? null,
+          memory.source,
+          memory.importance,
+          memory.expiresAt ?? null,
+          memory.runId ?? null,
+          memory.createdAt ?? new Date().toISOString()
+        );
+      } else {
+        memNoIdStmt.run(
+          memory.kind,
+          memory.content,
+          memory.jobId ?? null,
+          memory.source,
+          memory.importance,
+          memory.expiresAt ?? null,
+          memory.runId ?? null,
+          memory.createdAt ?? new Date().toISOString()
+        );
+      }
+    }
+
+    const embStmt = db.prepare(
+      "INSERT INTO memory_embeddings (id, memory_id, embedding, model, created_at) VALUES (?, ?, ?, ?, ?)"
+    );
     for (const emb of data.memoryEmbeddings ?? []) {
       const dbEmb = emb as MemoryEmbedding;
-      db.prepare("INSERT INTO memory_embeddings (id, memory_id, embedding, model, created_at) VALUES (?, ?, ?, ?, ?)").run(
+      const serialized = typeof dbEmb.embedding === "string" ? dbEmb.embedding : JSON.stringify(dbEmb.embedding);
+      embStmt.run(
         dbEmb.id ?? null,
         dbEmb.memoryId,
-        JSON.stringify(dbEmb.embedding),
+        serialized,
         dbEmb.model ?? "local",
         dbEmb.createdAt ?? new Date().toISOString()
       );
     }
+
     for (const doc of data.vault?.docs ?? []) vaultRepo.upsertDoc(doc);
+    const chunkStmt = db.prepare(
+      "INSERT INTO vault_chunks (doc_id, idx, content, tokens, embedding) VALUES (?, ?, ?, ?, ?)"
+    );
     for (const chunk of data.vault?.chunks ?? []) {
-      vaultRepo.insertChunk({
-        docId: chunk.docId,
-        idx: chunk.idx,
-        content: chunk.content,
-        tokens: chunk.tokens,
-        embedding: chunk.embedding,
-      });
+      const serialized = typeof chunk.embedding === "string" ? chunk.embedding : JSON.stringify(chunk.embedding);
+      chunkStmt.run(chunk.docId, chunk.idx, chunk.content, chunk.tokens, serialized);
     }
     for (const r of data.resumeDocs ?? []) resumeRepo.upsert(r);
 
@@ -197,7 +228,14 @@ export function importAllData(data: BackupData): { counts: Record<string, number
     for (const ss of data.savedSearches ?? []) savedSearchesRepo.restore(ss);
     for (const es of data.enrichmentSources ?? []) enrichmentSourcesRepo.upsert(es);
     for (const ei of data.enrichmentItems ?? []) {
-      const payload = ei.payloadJson ? JSON.parse(ei.payloadJson) : {};
+      let payload: unknown = {};
+      if (ei.payloadJson) {
+        try {
+          payload = JSON.parse(ei.payloadJson);
+        } catch {
+          throw new AppError(`Invalid JSON in enrichment item ${ei.sourceId}/${ei.itemKey}.`, "BAD_BODY", 400);
+        }
+      }
       enrichmentItemsRepo.upsert({ sourceId: ei.sourceId, itemKey: ei.itemKey, payload, provenance: ei.provenance, updatedAt: ei.updatedAt });
     }
     for (const jse of data.jobSourceEdges ?? []) jobSourceEdgesRepo.upsertEdge({ ...jse, jobId: jse.jobId! });
@@ -206,11 +244,10 @@ export function importAllData(data: BackupData): { counts: Record<string, number
     for (const q of data.questionnaires ?? []) questionnaireRepo.restore(q);
     for (const st of data.agentState ?? []) agentStateRepo.restore(st);
     markSeeded();
-    db.exec("COMMIT");
-  } catch (e) {
-    try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
-    throw e;
-  }
+  });
+
+  resetEpisodicMemoryCache();
+  resetCompanyIntelCache();
 
   return {
     counts: {
@@ -230,40 +267,15 @@ export function importAllData(data: BackupData): { counts: Record<string, number
       memoryEmbeddings: data.memoryEmbeddings?.length ?? 0,
       resumeVariants: data.resumeVariants?.length ?? 0,
       questionnaires: data.questionnaires?.length ?? 0,
+      crawlerSources: data.crawlerSources?.length ?? 0,
+      crawlerSourceState: data.crawlerSourceState?.length ?? 0,
+      crawlerRuns: data.crawlerRuns?.length ?? 0,
+      savedSearches: data.savedSearches?.length ?? 0,
+      enrichmentSources: data.enrichmentSources?.length ?? 0,
+      enrichmentItems: data.enrichmentItems?.length ?? 0,
+      jobSourceEdges: data.jobSourceEdges?.length ?? 0,
+      discoveryQueue: data.discoveryQueue?.length ?? 0,
+      agentState: data.agentState?.length ?? 0,
     },
   };
-}
-
-function insertMemoryWithId(memory: MemoryEntry) {
-  const db = getDb();
-  if (memory.id != null) {
-    db.prepare(
-      `INSERT INTO memory (id, kind, content, job_id, source, importance, expires_at, run_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      memory.id,
-      memory.kind,
-      memory.content,
-      memory.jobId ?? null,
-      memory.source,
-      memory.importance,
-      memory.expiresAt ?? null,
-      memory.runId ?? null,
-      memory.createdAt ?? new Date().toISOString()
-    );
-  } else {
-    db.prepare(
-      `INSERT INTO memory (kind, content, job_id, source, importance, expires_at, run_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      memory.kind,
-      memory.content,
-      memory.jobId ?? null,
-      memory.source,
-      memory.importance,
-      memory.expiresAt ?? null,
-      memory.runId ?? null,
-      memory.createdAt ?? new Date().toISOString()
-    );
-  }
 }

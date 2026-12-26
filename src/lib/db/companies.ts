@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Company } from "@/types";
 import { normalizeCompanyName } from "../companyNormalize";
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 import { rowToCompany } from "./rows";
 
 export { normalizeCompanyName };
@@ -58,17 +58,11 @@ export const companiesRepo = {
   },
 
   remove(id: string): void {
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    withTransaction((db) => {
       db.prepare("UPDATE jobs SET company_id = NULL WHERE company_id = ?").run(id);
       db.prepare("UPDATE contacts SET company_id = NULL WHERE company_id = ?").run(id);
       db.prepare("DELETE FROM companies WHERE id = ?").run(id);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   },
 
   delete(id: string): void {
@@ -113,9 +107,7 @@ export const companiesRepo = {
         ? `${targetNotes}\n\n${sourceNotes}`
         : targetNotes || sourceNotes;
 
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    withTransaction((db) => {
       db.prepare("UPDATE jobs SET company_id = ? WHERE company_id = ?").run(targetId, sourceId);
       db.prepare("UPDATE contacts SET company_id = ? WHERE company_id = ?").run(targetId, sourceId);
       db.prepare("UPDATE companies SET website = ?, location = ?, notes = ? WHERE id = ?").run(
@@ -125,11 +117,7 @@ export const companiesRepo = {
         targetId
       );
       db.prepare("DELETE FROM companies WHERE id = ?").run(sourceId);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
 
     return this.get(targetId)!;
   },

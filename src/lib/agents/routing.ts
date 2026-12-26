@@ -37,10 +37,19 @@ export interface AdaptiveRoutingResult {
  * somewhere in the range so plain date ranges are not flagged.
  */
 const SALARY_RANGE_REGEX =
-  /(?:[$€£¥]\s*)?\d[\d,]*k?\s*(?:TND|DT|EUR|GBP|USD|CHF|AED)?\s*[-–]\s*(?:[$€£¥]\s*)?\d[\d,]*k?\s*(?:TND|DT|EUR|GBP|USD|CHF|AED)?/i;
+  /(?:[$€£¥]\s*)?\d[\d,]*k?\s*(?:TND|DT|EUR|GBP|USD|CHF|AED|CAD|AUD)?\s*[-–]\s*(?:[$€£¥]\s*)?\d[\d,]*k?\s*(?:TND|DT|EUR|GBP|USD|CHF|AED|CAD|AUD)?/gi;
 
-function containsSalaryIndicator(text: string): boolean {
-  return /[$€£¥]|k\b|TND|DT|EUR|GBP|USD|CHF|AED/i.test(text);
+const EXPLICIT_CURRENCY_RE = /[$€£¥]|\b(?:TND|DT|EUR|GBP|USD|CHF|AED|CAD|AUD)\b/i;
+const SALARY_CONTEXT_BEFORE_RE = /\b(?:salary|comp|compensation|pay|base|ote|package|remuneration|annual|yearly)\b/i;
+const NON_SALARY_UNIT_AFTER_RE = /\b(?:users|customers|requests|events|rows|records|downloads|views|visitors|mau|dau|qps|rps|ops|employees|people|engineers|sqft|sq\s*ft|miles|km|tokens|lines)\b/i;
+
+function isPlausibleSalaryMatch(fullText: string, matchText: string, index: number): boolean {
+  if (EXPLICIT_CURRENCY_RE.test(matchText)) return true;
+  if (!/k\b/i.test(matchText)) return false;
+  const before = fullText.slice(Math.max(0, index - 40), index);
+  const after = fullText.slice(index + matchText.length, index + matchText.length + 25);
+  if (NON_SALARY_UNIT_AFTER_RE.test(after)) return false;
+  return SALARY_CONTEXT_BEFORE_RE.test(before);
 }
 function normalizeExtracted(raw: string): string {
   return raw.replace(/\s+/g, " ").trim().slice(0, 200);
@@ -67,21 +76,14 @@ export function evaluateAdaptiveRouting(job: {
     hasExplicitSalary = true;
     extractedSalary = normalizeExtracted(salaryField);
   } else if (typeof job.jobDescription === "string" && job.jobDescription.trim().length > 0) {
-    const match = job.jobDescription.match(SALARY_RANGE_REGEX);
-    if (match && match[0] && containsSalaryIndicator(match[0])) {
-      hasExplicitSalary = true;
-      extractedSalary = normalizeExtracted(match[0]);
-    } else if (match && match[0]) {
-      // Permissive regex may match plain number ranges like "2021 - 2023" — require an indicator
-      // Search for next candidate that contains a salary indicator
-      const globalRegex = new RegExp(SALARY_RANGE_REGEX.source, SALARY_RANGE_REGEX.flags.includes("g") ? SALARY_RANGE_REGEX.flags : SALARY_RANGE_REGEX.flags + "g");
-      let m: RegExpExecArray | null;
-      while ((m = globalRegex.exec(job.jobDescription)) !== null) {
-        if (containsSalaryIndicator(m[0])) {
-          hasExplicitSalary = true;
-          extractedSalary = normalizeExtracted(m[0]);
-          break;
-        }
+    const jd = job.jobDescription;
+    const globalRegex = new RegExp(SALARY_RANGE_REGEX.source, SALARY_RANGE_REGEX.flags);
+    let m: RegExpExecArray | null;
+    while ((m = globalRegex.exec(jd)) !== null) {
+      if (m[0] && isPlausibleSalaryMatch(jd, m[0], m.index)) {
+        hasExplicitSalary = true;
+        extractedSalary = normalizeExtracted(m[0]);
+        break;
       }
     }
   }

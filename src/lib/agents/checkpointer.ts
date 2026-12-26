@@ -5,7 +5,7 @@ import {
   CheckpointTuple,
 } from "@langchain/langgraph";
 import type { CheckpointPendingWrite, PendingWrite } from "@langchain/langgraph-checkpoint";
-import { getDb } from "@/lib/db";
+import { getDb, withTransaction } from "@/lib/db";
 
 export class SqliteCheckpointSaver extends BaseCheckpointSaver {
   constructor(serde?: ConstructorParameters<typeof BaseCheckpointSaver>[0]) {
@@ -26,20 +26,11 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
     const db = getDb();
     const keep = Math.max(0, keepLast);
     if (keep === 0) {
-      db.exec("BEGIN");
-      try {
-        db.prepare(`DELETE FROM agent_checkpoint_writes WHERE thread_id = ?`).run(threadId);
-        const res = db.prepare(`DELETE FROM agent_checkpoints WHERE thread_id = ?`).run(threadId);
-        db.exec("COMMIT");
+      return withTransaction((tx) => {
+        tx.prepare(`DELETE FROM agent_checkpoint_writes WHERE thread_id = ?`).run(threadId);
+        const res = tx.prepare(`DELETE FROM agent_checkpoints WHERE thread_id = ?`).run(threadId);
         return Number((res as unknown as { changes: number }).changes ?? 0);
-      } catch (e) {
-        try {
-          db.exec("ROLLBACK");
-        } catch {
-          /* ignore */
-        }
-        throw e;
-      }
+      });
     }
 
     const keepRows = db
@@ -58,24 +49,15 @@ export class SqliteCheckpointSaver extends BaseCheckpointSaver {
     const keepIds = keepRows.map((r) => r.checkpoint_id);
     const placeholders = keepIds.map(() => "?").join(", ");
 
-    db.exec("BEGIN");
-    try {
-      db.prepare(
+    return withTransaction((tx) => {
+      tx.prepare(
         `DELETE FROM agent_checkpoint_writes WHERE thread_id = ? AND checkpoint_id NOT IN (${placeholders})`
       ).run(threadId, ...keepIds);
-      const res = db.prepare(
+      const res = tx.prepare(
         `DELETE FROM agent_checkpoints WHERE thread_id = ? AND checkpoint_id NOT IN (${placeholders})`
       ).run(threadId, ...keepIds);
-      db.exec("COMMIT");
       return Number((res as unknown as { changes: number }).changes ?? 0);
-    } catch (e) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        /* ignore */
-      }
-      throw e;
-    }
+    });
   }
 
   /**

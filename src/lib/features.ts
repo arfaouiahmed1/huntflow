@@ -44,7 +44,7 @@ export const FEATURES = [
   {
     id: "jobExtras",
     label: "Salary and job extras",
-    description: "Salary intelligence panel on job detail (contract, visa and questionnaire extras).",
+    description: "Salary intelligence and offer contract review on job detail.",
     routes: [],
   },
 ] as const satisfies readonly FeatureDef[];

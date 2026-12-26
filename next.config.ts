@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: {
+    proxyClientMaxBodySize: "64mb",
+  },
   // The desktop app opens the workspace by IP while the development server
   // initializes on localhost. Next 16 otherwise blocks the client chunks.
   allowedDevOrigins: ["127.0.0.1"],

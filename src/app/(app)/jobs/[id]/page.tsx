@@ -36,8 +36,8 @@ export default function JobDetailPage() {
       <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/60 p-16 text-center">
         <p className="text-sm font-semibold text-[var(--paper)]">Job not found</p>
         <p className="mt-1 text-xs text-dim">It may have been removed.</p>
-        <Button variant="outline" className="mt-5" onClick={() => router.push("/jobs")}>
-          <ArrowLeft className="h-4 w-4" /> Back to Job Finder
+        <Button variant="outline" className="mt-5" onClick={() => router.push("/tracker")}>
+          <ArrowLeft className="h-4 w-4" /> Back to Applications
         </Button>
       </div>
     );
@@ -47,8 +47,9 @@ export default function JobDetailPage() {
     <JobDetailView
       job={job}
       mode="page"
-      onClose={() => router.push("/jobs")}
-      onDelete={() => router.push("/jobs")}
+      backLabel="Back to Applications"
+      onClose={() => router.push("/tracker")}
+      onDelete={() => router.push("/tracker")}
     />
   );
 }

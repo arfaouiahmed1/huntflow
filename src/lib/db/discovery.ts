@@ -1,6 +1,6 @@
 import type { JobApplication } from "@/types";
 import type { SavedSearchRecord, EnrichmentSourceRecord, EnrichmentItemRecord, DiscoveryQueueItem, DiscoveryQueueStatus, DiscoveryQueueCounts } from "../crawler/contracts";
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 
 export const DISCOVERY_QUEUE_STATUSES: readonly DiscoveryQueueStatus[] = ["new", "seen", "saved", "dismissed"];
 
@@ -100,6 +100,17 @@ export const discoveryQueueRepo = {
     ).all(...statuses, limit, offset) as Record<string, unknown>[];
     return rows.map(rowToQueueItem);
   },
+  /** Unclamped full read for backup export and crawl deduplication. */
+  listAll(options: { statuses?: DiscoveryQueueStatus[] } = {}): DiscoveryQueueItem[] {
+    const statuses = options.statuses ?? ["new", "seen", "saved", "dismissed"];
+    if (statuses.length === 0) return [];
+    const placeholders = statuses.map(() => "?").join(", ");
+    const rows = getDb().prepare(
+      `SELECT * FROM discovery_queue WHERE status IN (${placeholders})
+       ORDER BY created_at DESC`
+    ).all(...statuses) as Record<string, unknown>[];
+    return rows.map(rowToQueueItem);
+  },
   /** Highest-scoring pending item without marking it seen. */
   peek(): DiscoveryQueueItem | null {
     const rows = this.list({ statuses: ["new", "seen"], limit: 1 });
@@ -114,14 +125,9 @@ export const discoveryQueueRepo = {
   },
   /** Transactional terminal decision. Saved links the promoted tracker row; dismissed never touches jobs. */
   decide(canonicalKey: string, outcome: "saved" | "dismissed", options: { reason?: string | null; savedJobId?: string | null } = {}): DiscoveryQueueItem | null {
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    return withTransaction((db) => {
       const row = db.prepare("SELECT * FROM discovery_queue WHERE canonical_key = ?").get(canonicalKey) as Record<string, unknown> | undefined;
-      if (!row) {
-        db.exec("ROLLBACK");
-        return null;
-      }
+      if (!row) return null;
       const now = new Date().toISOString();
       if (outcome === "saved") {
         db.prepare(
@@ -134,12 +140,9 @@ export const discoveryQueueRepo = {
             decided_at = ?, updated_at = ? WHERE canonical_key = ?`
         ).run(options.reason ?? null, now, now, now, canonicalKey);
       }
-      db.exec("COMMIT");
-    } catch (err) {
-      try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
-      throw err;
-    }
-    return this.get(canonicalKey);
+      const updated = db.prepare("SELECT * FROM discovery_queue WHERE canonical_key = ?").get(canonicalKey) as Record<string, unknown> | undefined;
+      return updated ? rowToQueueItem(updated) : null;
+    });
   },
   counts(): DiscoveryQueueCounts {
     const rows = getDb().prepare("SELECT status, COUNT(*) AS n FROM discovery_queue GROUP BY status").all() as Array<{ status: string; n: number }>;

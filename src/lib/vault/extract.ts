@@ -25,7 +25,7 @@ export async function extractText(buffer: Buffer, mime: string, filename: string
   if (mime.startsWith("text/") || lower.endsWith(".txt") || lower.endsWith(".md")) {
     return buffer.toString("utf-8");
   }
-  throw new Error(`Unsupported file type: ${mime || filename}`);
+  throw new AppError(`Unsupported file type: ${mime || filename}`, "UNSUPPORTED_FILE", 422);
 }
 
 export function normalizeText(text: string): string {
@@ -35,4 +35,5 @@ export function normalizeText(text: string): string {
     .replace(/\n{3,}/g, "\n\n")
     .trim()
     .slice(0, MAX_EXTRACT);
-}
+}import { AppError } from "../errors";
+

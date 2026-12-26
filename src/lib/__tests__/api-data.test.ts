@@ -331,7 +331,7 @@ describe("GET /api/data — settings redaction", () => {
           },
         })
       );
-      expect([400, 500]).toContain(badRes.status);
+      expect(badRes.status).toBe(400);
       expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       global.fetch = originalFetch;
@@ -519,11 +519,14 @@ describe("POST /api/data/reset — database reset route", () => {
       gmail_settings: JSON.stringify({ email: "a@b.test", accessToken: "at2", refreshToken: "rt2", expiry: 99 }),
       google_client_id: "keep-id.apps.googleusercontent.com",
       google_client_secret: "GOCSPX-keep-secret",
+      crawler_connector_keys: JSON.stringify({ adzuna: "adzuna-secret" }),
+      crawler_keys: JSON.stringify({ jooble: "jooble-secret" }),
     };
     for (const key of PRESERVED_ON_RESET_SETTING_KEYS) {
       settingsRepo.set(key, saved[key]);
     }
     settingsRepo.set("connector_key:adzuna", JSON.stringify({ appKey: "keep-adzuna" }));
+    settingsRepo.set("browser_session:default", JSON.stringify({ id: "default", cookies: [{ name: "li_at", value: "tok", domain: ".linkedin.com" }] }));
     settingsRepo.set("connectorXkey:fake", "should-delete");
     settingsRepo.set("profile", JSON.stringify({ name: "Custom User" }));
     settingsRepo.set("insights", JSON.stringify({ summary: "delete me" }));
@@ -536,6 +539,9 @@ describe("POST /api/data/reset — database reset route", () => {
       expect(settingsRepo.get(key), key).toBe(saved[key]);
     }
     expect(settingsRepo.get("connector_key:adzuna")).toBe(JSON.stringify({ appKey: "keep-adzuna" }));
+    expect(settingsRepo.get("browser_session:default")).toBe(
+      JSON.stringify({ id: "default", cookies: [{ name: "li_at", value: "tok", domain: ".linkedin.com" }] })
+    );
     expect(settingsRepo.get("connectorXkey:fake")).toBeNull();
     expect(settingsRepo.get("insights")).toBeNull();
     expect(settingsRepo.get("custom_temp")).toBeNull();

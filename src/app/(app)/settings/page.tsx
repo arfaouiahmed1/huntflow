@@ -1,5 +1,6 @@
 "use client";
 import Select from "@/components/ui/Select";
+import Modal from "@/components/ui/Modal";
 import SettingHelper from "@/components/settings/SettingHelper";
 
 import { useState, useEffect, useRef } from "react";
@@ -185,7 +186,9 @@ export default function SettingsPage() {
   const [liCookie, setLiCookie] = useState("");
   const [liCookieOpen, setLiCookieOpen] = useState(false);
   const [liCookieBusy, setLiCookieBusy] = useState(false);
-  const [armReset, setArmReset] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
   const [mailForm, setMailForm] = useState<MailSettings>({ ...mailSettings });
   const [prevMailSettings, setPrevMailSettings] = useState(mailSettings);
   if (mailSettings !== prevMailSettings) {
@@ -246,6 +249,13 @@ export default function SettingsPage() {
   const [prefs, setPrefs] = useState<WorkspacePrefs>(() => getStoredWorkspacePrefs());
   const chain = providers;
 
+  // Deep links such as /settings?tab=agents. Read after mount so server and client markup match.
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location?.search).get("tab");
+    const tab = SETTINGS_TABS.find((t) => t.id === wanted);
+    if (tab) queueMicrotask(() => setActiveTab(tab.id));
+  }, []);
+
   // Live-sync prefs changed in another tab; the initializer above covers first paint.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -282,11 +292,7 @@ export default function SettingsPage() {
   };
 
   const resetAllData = async () => {
-    if (!armReset) {
-      setArmReset(true);
-      setTimeout(() => setArmReset(false), 4000);
-      return;
-    }
+    setResetBusy(true);
     try {
       const res = await fetch("/api/data/reset", { method: "POST" });
       if (!res.ok) {
@@ -294,7 +300,8 @@ export default function SettingsPage() {
         throw new Error(data.error || `DB reset failed (HTTP ${res.status})`);
       }
     } catch (err) {
-      setArmReset(false);
+      setResetBusy(false);
+      setResetConfirmOpen(false);
       error(toErrorMessage(err) || "DB reset failed.");
       return;
     }
@@ -885,9 +892,6 @@ export default function SettingsPage() {
             );
           })}
         </div>
-        <p className="px-2 pt-2 text-[10px] font-mono uppercase tracking-[0.16em] text-dim" aria-live="polite">
-          Editing {SETTINGS_TABS.find((tab) => tab.id === activeTab)?.label} settings
-        </p>
       </nav>
 
       <div id="settings-content" role="tabpanel" aria-labelledby={`settings-tab-${activeTab}`} className="space-y-6">
@@ -1655,17 +1659,22 @@ export default function SettingsPage() {
         )}
 
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
-              mailSettings.smtpHost || gmailStatus.connected
-                ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
-                : "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]"
-            )}
-          >
-            {mailSettings.smtpHost || gmailStatus.connected ? <PlugZap className="h-3 w-3" /> : <Unplug className="h-3 w-3" />}
-            {mailSettings.smtpHost || gmailStatus.connected ? "Email connected" : "Not connected"}
-          </span>
+          {(() => {
+            const emailConfigured = Boolean((mailSettings.smtpUser && mailSettings.smtpPass) || gmailStatus.connected);
+            return (
+              <span
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
+                  emailConfigured
+                    ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
+                    : "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]"
+                )}
+              >
+                {emailConfigured ? <PlugZap className="h-3 w-3" /> : <Unplug className="h-3 w-3" />}
+                {emailConfigured ? "Email connected" : "Not connected"}
+              </span>
+            );
+          })()}
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold",
@@ -1887,7 +1896,7 @@ export default function SettingsPage() {
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) onRestoreFile(f);
+              if (f) setPendingRestoreFile(f);
               e.target.value = "";
             }}
           />
@@ -2010,7 +2019,7 @@ export default function SettingsPage() {
           icon={Trash2}
           accent="text-[var(--coral)]"
           title="Danger Zone"
-          helper="Wipes the database and local cache, then reloads with a fresh register. Profile and insights reset too; provider keys and connection settings are never touched. The first click only arms — the second confirms."
+          helper="Wipes the database and local cache, then reloads with a fresh register. Profile and insights reset too; provider keys and connection settings are never touched. Confirmation opens in a dialog."
           helperLabel="Danger zone"
         />
         <p className="mb-4 mt-1 text-xs leading-relaxed text-dim">
@@ -2018,21 +2027,83 @@ export default function SettingsPage() {
           Profile and insights are reset too; provider keys and connection settings stay untouched.
         </p>
         <button
-          onClick={resetAllData}
-          className={cn(
-            "rounded-lg border px-4 py-2 text-xs font-bold transition-all active:scale-[0.97]",
-            armReset
-              ? "border-[var(--coral)] bg-[var(--coral)] text-ink"
-              : "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)] hover:bg-[var(--coral)]/20"
-          )}
+          type="button"
+          onClick={() => setResetConfirmOpen(true)}
+          className="cursor-pointer rounded-lg border border-[var(--coral)]/40 bg-[var(--coral)]/10 px-4 py-2 text-xs font-bold text-[var(--coral)] transition-colors hover:bg-[var(--coral)]/20"
         >
-          {armReset ? "Click again to confirm — this wipes everything" : "Reset all data"}
+          Reset all data
         </button>
       </section>
       </div>
       )}
 
       </div>
+
+      <Modal
+        open={pendingRestoreFile !== null}
+        onClose={() => setPendingRestoreFile(null)}
+        title="Confirm backup restore"
+      >
+        <div className="space-y-4 text-xs text-dim">
+          <p className="text-sm text-[var(--paper)]">
+            Restoring from <span className="font-mono font-semibold">{pendingRestoreFile?.name}</span> (
+            {pendingRestoreFile ? `${Math.max(1, Math.round(pendingRestoreFile.size / 1024))} KB` : "0 KB"}) replaces
+            all current database tables.
+          </p>
+          <p>Export a fresh backup first if you want a way back.</p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setPendingRestoreFile(null)}
+              className="cursor-pointer rounded-lg border border-line px-4 py-2 text-xs font-semibold text-dim hover:text-[var(--paper)]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const file = pendingRestoreFile;
+                setPendingRestoreFile(null);
+                if (file) void onRestoreFile(file);
+              }}
+              className="cursor-pointer rounded-lg bg-[var(--coral)] px-4 py-2 text-xs font-bold text-[var(--ink)] hover:opacity-90"
+            >
+              Replace and restore
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={resetConfirmOpen}
+        onClose={() => !resetBusy && setResetConfirmOpen(false)}
+        title="Confirm full data reset"
+      >
+        <div className="space-y-4 text-xs text-dim">
+          <p className="text-sm text-[var(--paper)]">
+            This wipes jobs, contacts, emails, interviews, reminders, profile, and insights from the local database.
+            Provider keys and connection settings stay intact.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              disabled={resetBusy}
+              onClick={() => setResetConfirmOpen(false)}
+              className="cursor-pointer rounded-lg border border-line px-4 py-2 text-xs font-semibold text-dim hover:text-[var(--paper)] disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={resetBusy}
+              onClick={() => void resetAllData()}
+              className="cursor-pointer rounded-lg bg-[var(--coral)] px-4 py-2 text-xs font-bold text-[var(--ink)] hover:opacity-90 disabled:opacity-50"
+            >
+              {resetBusy ? "Resetting…" : "Confirm reset"}
+            </button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -2156,20 +2227,18 @@ function Segmented<T extends string>({
 
 function TabGuide({ data }: { data: TabGuideData }) {
   return (
-    <aside className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 font-display text-xs font-semibold text-[var(--paper)]">
-          <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> {data.heading}
-        </p>
-        {data.cta && (
-          <Link
-            href={data.cta.href}
-            className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--chartreuse)] transition-colors hover:text-[var(--paper)] hover:underline"
-          >
-            {data.cta.label} <ArrowRight className="h-3 w-3" />
-          </Link>
-        )}
-      </div>
+    <details className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 px-5 py-3">
+      <summary className="flex cursor-pointer items-center gap-2 font-display text-xs font-semibold text-[var(--paper)]">
+        <Sparkles className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> About: {data.heading}
+      </summary>
+      {data.cta && (
+        <Link
+          href={data.cta.href}
+          className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--chartreuse)] transition-colors hover:text-[var(--paper)] hover:underline"
+        >
+          {data.cta.label} <ArrowRight className="h-3 w-3" />
+        </Link>
+      )}
       <dl className="mt-3 grid gap-x-6 gap-y-2 text-[11px] leading-relaxed md:grid-cols-3">
         {data.points.map((point) => (
           <div key={point.label}>
@@ -2182,7 +2251,7 @@ function TabGuide({ data }: { data: TabGuideData }) {
           <dd className="mt-1 text-[var(--paper)]/85">{data.next}</dd>
         </div>
       </dl>
-    </aside>
+    </details>
   );
 }
 

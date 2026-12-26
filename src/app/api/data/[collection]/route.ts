@@ -72,8 +72,17 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ col
       }
       const entries = Object.create(null) as Record<string, string>;
       for (const [key, value] of Object.entries(raw)) {
+        if (typeof value !== "string") {
+          return NextResponse.json(
+            {
+              error: "Invalid settings",
+              issues: [{ path: key, message: "Setting values must be strings." }],
+            },
+            { status: 400 }
+          );
+        }
         Object.defineProperty(entries, key, {
-          value: String(value),
+          value,
           enumerable: true,
           writable: true,
           configurable: true,

@@ -1,4 +1,4 @@
-import type { ApplicationStatus, JobApplication, Reminder } from "@/types";
+import type { ApplicationStatus, InterviewEvent, JobApplication, Reminder } from "@/types";
 import { dayDiff, localDateString, parseDateOnly, todayDateOnly } from "@/lib/dateOnly";
 import { displayJobCompany, displayJobTitle } from "@/lib/jobDisplay";
 
@@ -25,7 +25,12 @@ export interface DueFollowUpItem extends DueItemBase {
   jobId: string;
 }
 
-export type DueItem = DueReminderItem | DueFollowUpItem;
+export interface DueInterviewItem extends DueItemBase {
+  source: "interview";
+  interview: InterviewEvent;
+}
+
+export type DueItem = DueReminderItem | DueFollowUpItem | DueInterviewItem;
 
 /** Human-readable due badge: "today", "1 day overdue", or "N days overdue". */
 export function formatDueLabel(daysOverdue: number): string {
@@ -47,13 +52,14 @@ function normalizeLocalDate(value: string | undefined): string | null {
 }
 
 /**
- * Select open reminders and active job follow-ups that are overdue or due today,
- * sorted oldest first.
+ * Select open reminders, active job follow-ups, and scheduled interviews that are
+ * overdue or due today (plus tomorrow's interviews when provided), sorted oldest first.
  */
 export function selectDueItems(
   applications: readonly JobApplication[],
   reminders: readonly Reminder[],
-  today: string | Date = todayDateOnly()
+  today: string | Date = todayDateOnly(),
+  interviews: readonly InterviewEvent[] = []
 ): DueItem[] {
   const todayParsed = parseDateOnly(today);
   const todayStr = todayParsed ? localDateString(todayParsed) : todayDateOnly();
@@ -109,6 +115,32 @@ export function selectDueItems(
       jobId: job.id,
       title: displayJobTitle(job),
       subtitle: displayJobCompany(job),
+    });
+  }
+
+  for (const interview of interviews) {
+    if (interview.status !== "scheduled") continue;
+    const parsed = new Date(interview.scheduledAt);
+    if (Number.isNaN(parsed.getTime())) continue;
+    const dueDate = localDateString(parsed);
+    const daysOverdue = dayDiff(dueDate, todayStr);
+    if (daysOverdue === null || daysOverdue < -1) continue;
+
+    const job = interview.jobId ? jobsById.get(interview.jobId) : undefined;
+    const timeLabel = parsed.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const label = daysOverdue === -1 ? `tomorrow · ${timeLabel}` : daysOverdue === 0 ? `today · ${timeLabel}` : formatDueLabel(daysOverdue);
+    const subtitle = job ? `${displayJobCompany(job)} · ${interview.type.replace(/_/g, " ")}` : interview.type.replace(/_/g, " ");
+
+    items.push({
+      key: `interview:${interview.id}`,
+      source: "interview",
+      interview,
+      dueDate,
+      daysOverdue,
+      label,
+      jobId: job?.id,
+      title: interview.title || (job ? displayJobTitle(job) : "Interview"),
+      subtitle,
     });
   }
 

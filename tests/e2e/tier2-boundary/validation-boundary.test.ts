@@ -28,7 +28,7 @@ describe("Tier 2: Boundary & Corner Cases — Input Validation & Error Handling"
   it("1. Malformed JSON body in POST /api/data/jobs returns 400/500 without crashing worker", async () => {
     const rawReq = createJsonRequest("http://localhost/api/data/jobs", "POST", "INVALID_JSON_RAW_STRING{{{");
     const res = await POST_COLLECTION(rawReq, createRouteContext({ collection: "jobs" }));
-    expect([400, 500]).toContain(res.status);
+    expect(res.status).toBe(400);
   });
 
   it("2. Empty body ({}) in POST /api/generate returns 400 Missing generation type", async () => {

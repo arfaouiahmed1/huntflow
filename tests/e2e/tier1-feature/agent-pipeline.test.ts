@@ -181,7 +181,7 @@ describe("Tier 1: Feature Coverage — Multi-Agent Pipeline & Partial Execution"
     });
 
     const res = await POST_PARTIAL_PIPELINE(req);
-    expect([400, 500]).toContain(res.status);
+    expect(res.status).toBe(400);
   });
 
   it("11. Multi-agent logs contain structured timestamp and type info", async () => {

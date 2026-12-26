@@ -99,7 +99,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
           <button
             type="button"
             onClick={onClear}
-            className="flex items-center gap-1 text-[11px] text-[var(--paper-dim)] hover:text-white transition-colors"
+            className="flex items-center gap-1 text-[11px] text-[var(--paper-dim)] hover:text-[var(--paper)] transition-colors cursor-pointer"
           >
             <X className="h-3 w-3" />
             <span>Clear filters</span>
@@ -123,10 +123,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleRegion(r)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-all",
+                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
                     active
-                      ? "bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.06] border border-transparent"
+                      ? "bg-[var(--sky)]/20 text-[var(--sky)] border border-[var(--sky)]/40"
+                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
                   )}
                 >
                   {REGION_LABELS[r]}
@@ -151,10 +151,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleWorkMode(m.value)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-all",
+                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
                     active
-                      ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.06] border border-transparent"
+                      ? "bg-[var(--chartreuse)]/20 text-[var(--chartreuse)] border border-[var(--chartreuse)]/40"
+                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
                   )}
                 >
                   {m.label}
@@ -179,10 +179,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleSeniority(s.value)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-all",
+                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
                     active
-                      ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.06] border border-transparent"
+                      ? "bg-[var(--amber)]/20 text-[var(--amber)] border border-[var(--amber)]/40"
+                      : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
                   )}
                 >
                   {s.label}
@@ -203,10 +203,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={toggleVisa}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all flex items-center gap-1",
+                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer",
                 filters.visaSignals?.includes("explicit")
-                  ? "bg-purple-500/20 text-purple-300 border border-purple-500/40"
-                  : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.06] border border-transparent"
+                  ? "bg-[var(--violet)]/20 text-[var(--violet)] border border-[var(--violet)]/40"
+                  : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
               )}
             >
               <Shield className="h-3 w-3" />
@@ -216,10 +216,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={() => onChange({ ...filters, salaryMin: filters.salaryMin ? undefined : 120000 })}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all flex items-center gap-1",
+                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer",
                 filters.salaryMin
                   ? "bg-[var(--chartreuse)]/20 text-[var(--chartreuse)] border border-[var(--chartreuse)]/40"
-                  : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.06] border border-transparent"
+                  : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
               )}
             >
               <DollarSign className="h-3 w-3" />
@@ -240,10 +240,10 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={() => toggleTechTag(tag)}
               className={cn(
-                "px-2 py-0.5 rounded-md text-[10px] font-mono transition-all",
+                "px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors cursor-pointer",
                 active
-                  ? "bg-[var(--chartreuse)] text-black font-semibold"
-                  : "bg-white/[0.04] text-[var(--paper-dim)] hover:text-white hover:bg-white/[0.08]"
+                  ? "bg-[var(--chartreuse)] text-[var(--ink)] font-semibold"
+                  : "bg-white/[0.04] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.08]"
               )}
             >
               {tag}

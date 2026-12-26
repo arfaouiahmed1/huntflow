@@ -8,7 +8,7 @@ import {
   type AgentModelRoute,
   prioritizeProviderChain,
 } from "./providers";
-import { LLMError, callProvider, extractJson, LLMResult } from "./client";
+import { LLMError, callProviderDetailed, extractJson, LLMResult } from "./client";
 import { callCliProvider } from "./cli";
 import { settingsRepo, usageRepo } from "@/lib/db";
 import { budgetFor } from "./context";
@@ -339,6 +339,9 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
     const cfg = getProvider(provider.providerId || provider.id);
     const sys = json ? `${system}${JSON_HINT}` : system;
 
+    let currentMaxOutput = maxOutput ?? budget.maxOutput;
+    let retriedTruncation = false;
+
     for (let attempt = 0; attempt < PER_PROVIDER_ATTEMPTS; attempt++) {
       try {
         let text: string;
@@ -357,7 +360,17 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
           promptTokens = cliResult.usage?.promptTokens ?? 0;
           completionTokens = cliResult.usage?.completionTokens ?? 0;
         } else {
-          text = await callProvider(cfg.kind, settings, sys, user, json, maxOutput ?? budget.maxOutput);
+          const res = await callProviderDetailed(cfg.kind, settings, sys, user, json, currentMaxOutput);
+          if (res.truncated && !retriedTruncation && currentMaxOutput < 8192) {
+            currentMaxOutput = Math.min(currentMaxOutput * 2, 8192);
+            retriedTruncation = true;
+            attempt -= 1;
+            continue;
+          }
+          if (res.truncated && json) {
+            throw new LLMError("Model output truncated at token limit", provider.id, "TRUNCATED");
+          }
+          text = res.text;
           promptTokens = countTokensOf([
             { role: "system", content: sys },
             { role: "user", content: user },
@@ -406,6 +419,10 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
           break;
         }
         if (code === "HTTP_5xx" || code === "TIMEOUT" || code === "NETWORK") {
+          recordFailure(provider.id);
+          break;
+        }
+        if (code === "TRUNCATED") {
           recordFailure(provider.id);
           break;
         }

@@ -15,8 +15,11 @@ import crypto from "node:crypto";
 const DATA_DIR = process.env.HUNTFLOW_DATA_DIR || "data";
 const DB_PATH = process.env.HUNTFLOW_DB_PATH || path.join(DATA_DIR, "huntflow.db");
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
+db.exec("PRAGMA busy_timeout = 5000;");
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA foreign_keys = ON;");
 
 const PERMITTED_LICENSES = new Set([
   "MIT",
@@ -173,47 +176,66 @@ async function syncCatalog() {
 
   let totalItems = 0;
 
-  for (const entry of ENRICHMENT_CATALOG) {
-    if (!PERMITTED_LICENSES.has(entry.license)) {
-      console.warn(`⚠ Skipping ${entry.id}: license '${entry.license}' is not on the permitted list.`);
-      continue;
-    }
-
-    const now = new Date().toISOString();
-    sourceStmt.run(entry.id, entry.repo, entry.commitSha, entry.license, entry.purpose, entry.enabled ? 1 : 0, now);
-    console.log(`✓ Verified source: ${entry.id} (${entry.license}) @ ${entry.commitSha.slice(0, 7)}`);
-
-    if (entry.id === "hiring-without-whiteboards") {
-      for (const comp of SEED_WHITEBOARD_COMPANIES) {
-        const key = comp.name.toLowerCase().replace(/[^a-z0-9]/g, "");
-        itemStmt.run(
-          entry.id,
-          key,
-          JSON.stringify(comp),
-          `${entry.repo}@${entry.commitSha.slice(0, 7)}:README.md`,
-          now
-        );
-        totalItems++;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const entry of ENRICHMENT_CATALOG) {
+      if (!PERMITTED_LICENSES.has(entry.license)) {
+        console.warn(`⚠ Skipping ${entry.id}: license '${entry.license}' is not on the permitted list.`);
+        continue;
       }
-    } else if (entry.id === "engineering-blogs") {
-      for (const blog of SEED_BLOGS) {
-        const key = blog.company.toLowerCase().replace(/[^a-z0-9]/g, "");
-        itemStmt.run(
-          entry.id,
-          key,
-          JSON.stringify(blog),
-          `${entry.repo}@${entry.commitSha.slice(0, 7)}:README.md`,
-          now
-        );
-        totalItems++;
+
+      const now = new Date().toISOString();
+      sourceStmt.run(entry.id, entry.repo, entry.commitSha, entry.license, entry.purpose, entry.enabled ? 1 : 0, now);
+      console.log(`✓ Verified source: ${entry.id} (${entry.license}) @ ${entry.commitSha.slice(0, 7)}`);
+
+      if (entry.id === "hiring-without-whiteboards") {
+        for (const comp of SEED_WHITEBOARD_COMPANIES) {
+          const key = comp.name.toLowerCase().replace(/[^a-z0-9]/g, "");
+          itemStmt.run(
+            entry.id,
+            key,
+            JSON.stringify(comp),
+            `${entry.repo}@${entry.commitSha.slice(0, 7)}:README.md`,
+            now
+          );
+          totalItems++;
+        }
+      } else if (entry.id === "engineering-blogs") {
+        for (const blog of SEED_BLOGS) {
+          const key = blog.company.toLowerCase().replace(/[^a-z0-9]/g, "");
+          itemStmt.run(
+            entry.id,
+            key,
+            JSON.stringify(blog),
+            `${entry.repo}@${entry.commitSha.slice(0, 7)}:README.md`,
+            now
+          );
+          totalItems++;
+        }
       }
     }
+    db.exec("COMMIT");
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* already rolled back */
+    }
+    throw err;
   }
 
   console.log(`✅ Enrichment sync complete. Synchronized ${ENRICHMENT_CATALOG.length} sources and ${totalItems} cited knowledge items.`);
 }
 
-syncCatalog().catch((err) => {
-  console.error("❌ Enrichment sync failed:", err);
-  process.exit(1);
-});
+syncCatalog()
+  .catch((err) => {
+    console.error("❌ Enrichment sync failed:", err);
+    process.exitCode = 1;
+  })
+  .finally(() => {
+    try {
+      db.close();
+    } catch {
+      /* ignore */
+    }
+  });

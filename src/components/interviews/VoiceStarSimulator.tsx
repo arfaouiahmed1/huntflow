@@ -70,6 +70,11 @@ export default function VoiceStarSimulator({
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const statusRef = useRef<SimulatorStatus>("idle");
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   // Check Web Speech API support on mount
   useEffect(() => {
@@ -167,7 +172,7 @@ export default function VoiceStarSimulator({
       };
 
       recognition.onend = () => {
-        if (status === "listening") {
+        if (statusRef.current === "listening") {
           try {
             recognition.start();
           } catch {}
@@ -175,6 +180,7 @@ export default function VoiceStarSimulator({
       };
 
       recognitionRef.current = recognition;
+      statusRef.current = "listening";
       recognition.start();
       setStatus("listening");
 
@@ -188,6 +194,7 @@ export default function VoiceStarSimulator({
   };
 
   const stopRecording = () => {
+    statusRef.current = "stopped";
     setStatus("stopped");
     if (timerRef.current) {
       clearInterval(timerRef.current);
@@ -355,7 +362,7 @@ export default function VoiceStarSimulator({
               type="button"
               disabled={status === "unsupported"}
               onClick={startRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-neutral-950 shadow-[0_4px_24px_rgba(185,237,87,0.35)] hover:scale-105 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-[var(--ink)] shadow-[0_4px_24px_rgba(185,237,87,0.35)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-50"
             >
               <Mic className="h-7 w-7" />
             </button>
@@ -363,7 +370,7 @@ export default function VoiceStarSimulator({
             <button
               type="button"
               onClick={stopRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-white shadow-[0_4px_24px_rgba(255,107,107,0.35)] animate-pulse hover:scale-105 active:scale-95 transition-all cursor-pointer"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-[var(--ink)] shadow-[0_4px_24px_rgba(255,107,107,0.35)] animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer"
             >
               <MicOff className="h-7 w-7" />
             </button>
@@ -406,7 +413,7 @@ export default function VoiceStarSimulator({
                     : "text-[var(--coral)]"
               )}
             >
-              Practice Score: {feedback.score}/100
+              Practice check (heuristic): {feedback.score}/100
             </span>
             <span className="font-mono text-xs text-dim">
               {feedback.wpm} WPM · {feedback.fillerCount} filler word(s)

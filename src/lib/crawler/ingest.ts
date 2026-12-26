@@ -237,7 +237,7 @@ export function ingestCrawlJobs(params: IngestCrawlParams): IngestCrawlResult {
     if (k) seen.add(k);
     if (j.canonicalKey) seen.add(j.canonicalKey);
   }
-  for (const q of discoveryQueueRepo.list({ statuses: ["new", "seen", "saved", "dismissed"], limit: 100000 })) {
+  for (const q of discoveryQueueRepo.listAll({ statuses: ["new", "seen", "saved", "dismissed"] })) {
     if (q.canonicalKey) seen.add(q.canonicalKey);
     try {
       const payload = JSON.parse(q.payloadJson) as { url?: string; title?: string; company?: string };
@@ -320,6 +320,12 @@ export function ingestCrawlJobs(params: IngestCrawlParams): IngestCrawlResult {
       techTags: norm.techTags,
       sourceConfidence: norm.sourceConfidence,
     };
+    candidates.push(jobApp);
+  }
+
+  // Merge duplicates first, so the merged fields are scored once.
+  const uniqueJobs = collapseDuplicateJobs(candidates);
+  for (const jobApp of uniqueJobs) {
     const jobLike = {
       title: jobApp.title,
       company: jobApp.company,
@@ -333,15 +339,13 @@ export function ingestCrawlJobs(params: IngestCrawlParams): IngestCrawlResult {
       skills: profile.skills,
       preferredWorkModes: profile.location?.toLowerCase().includes("remote") ? ["remote"] : ["remote", "onsite"],
       minSalary: filters?.salaryMin,
+      currency: filters?.salaryCurrency,
     });
 
     jobApp.matchScore = ranked.score;
     jobApp.rankingBreakdown = ranked.rankingBreakdown;
     jobApp.fitCategory = ranked.score >= 75 ? "direct_fit" : "tailored_fit";
-    candidates.push(jobApp);
   }
-
-  const uniqueJobs = collapseDuplicateJobs(candidates);
   uniqueJobs.sort((a, b) => (b.matchScore ?? 0) - (a.matchScore ?? 0));
 
   // Source edges are recorded at promotion time, when the tracker row exists.

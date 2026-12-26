@@ -1,20 +1,32 @@
 /**
- * Real Server-Side IMAP Sync Engine — Huntflow Agent Hardening
+ * Server-side IMAP sync engine.
  *
- * Connects to IMAP server via imapflow (using Gmail XOAUTH2 tokens or custom IMAP settings),
- * fetches recent messages with UID-based deduplication, persists to emailsRepo,
- * and automatically classifies recruiter communications to update job statuses.
+ * Connects via imapflow (Gmail XOAUTH2 or custom IMAP settings), decodes MIME bodies,
+ * deduplicates using UIDVALIDITY+UID, persists to emailsRepo, and classifies inbound
+ * recruiter communications into proposed (default) or opted-in status updates.
  */
 
 import { ImapFlow } from "imapflow";
 import { resolveMailAuth } from "@/lib/gmailAuth";
-import { settingsRepo, emailsRepo, jobsRepo, interviewsRepo } from "@/lib/db";
-import { EmailMessage, InterviewEvent } from "@/types";
+import { emailsRepo, jobsRepo } from "@/lib/db";
+import { EmailMessage } from "@/types";
 import { classifyRecruiterEmail } from "./imapClassifier";
+import { extractEmailBodyText } from "./mimeExtract";
+import { loadMailSettings, MAIL_SOCKET_TIMEOUTS } from "./settings";
 
 export interface ImapSyncOptions {
   limit?: number;
   autoUpdateJobStatus?: boolean;
+}
+
+export interface ProposedJobUpdate {
+  jobId: string;
+  company: string;
+  suggestedStatus: "rejected" | "interviewing";
+  category: string;
+  subject: string;
+  emailId: string;
+  meetingLink?: string;
 }
 
 export interface ImapSyncResult {
@@ -23,14 +35,35 @@ export interface ImapSyncResult {
   newEmailsCount: number;
   matchedJobsCount: number;
   updatedJobs: Array<{ jobId: string; company: string; status: string; category: string }>;
+  proposedUpdates: ProposedJobUpdate[];
   error?: string;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchesCompany(company: string, senderAddress: string, subject: string): boolean {
+  const trimmed = company.trim();
+  const slug = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (slug.length < 3) return false;
+
+  const senderLower = senderAddress.toLowerCase();
+  const domainPart = senderLower.includes("@") ? senderLower.split("@")[1] : "";
+  const domainSlug = domainPart.replace(/[^a-z0-9]/g, "");
+  const domainLabels = domainPart.split(".").map((label) => label.replace(/[^a-z0-9]/g, "")).filter(Boolean);
+  if (domainLabels.includes(slug) || (slug.length >= 5 && domainSlug.includes(slug))) {
+    return true;
+  }
+
+  const wordBoundaryRe = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(trimmed)}(?![A-Za-z0-9])`, "i");
+  return wordBoundaryRe.test(subject);
 }
 
 export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyncResult> {
   const limit = Math.min(50, Math.max(5, opts.limit || 20));
-  const autoUpdate = opts.autoUpdateJobStatus ?? true;
+  const autoUpdate = opts.autoUpdateJobStatus ?? false;
 
-  // 1. Resolve Auth (Gmail OAuth first, then fallback to custom mail_settings)
   const gmailAuth = await resolveMailAuth();
   let imapConfig: { host: string; port: number; secure: boolean; auth: { user: string; pass?: string; accessToken?: string } } | null = null;
 
@@ -45,24 +78,18 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
       },
     };
   } else {
-    // Check custom mail_settings in settings table
-    try {
-      const rawSettings = settingsRepo.get("mail_settings");
-      if (rawSettings) {
-        const parsed = JSON.parse(rawSettings) as { imapHost?: string; imapPort?: number; imapUser?: string; imapPass?: string; imapSecure?: boolean };
-        if (parsed.imapHost && parsed.imapUser && parsed.imapPass) {
-          imapConfig = {
-            host: parsed.imapHost,
-            port: parsed.imapPort || 993,
-            secure: parsed.imapSecure ?? true,
-            auth: {
-              user: parsed.imapUser,
-              pass: parsed.imapPass,
-            },
-          };
-        }
-      }
-    } catch {}
+    const parsed = loadMailSettings();
+    if (parsed.imapHost && parsed.imapUser && parsed.imapPass) {
+      imapConfig = {
+        host: parsed.imapHost,
+        port: parsed.imapPort || 993,
+        secure: parsed.imapPort !== 143,
+        auth: {
+          user: parsed.imapUser,
+          pass: parsed.imapPass,
+        },
+      };
+    }
   }
 
   if (!imapConfig) {
@@ -72,6 +99,7 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
       newEmailsCount: 0,
       matchedJobsCount: 0,
       updatedJobs: [],
+      proposedUpdates: [],
       error: "No active Gmail OAuth or custom IMAP credentials configured.",
     };
   }
@@ -82,9 +110,11 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
     secure: imapConfig.secure,
     auth: imapConfig.auth,
     logger: false,
+    ...MAIL_SOCKET_TIMEOUTS,
   });
 
   const updatedJobs: Array<{ jobId: string; company: string; status: string; category: string }> = [];
+  const proposedUpdates: ProposedJobUpdate[] = [];
   let syncedCount = 0;
   let newEmailsCount = 0;
 
@@ -93,7 +123,8 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
     const lock = await client.getMailboxLock("INBOX");
 
     try {
-      // Fetch latest messages from INBOX by sequence range
+      const mailboxInfo = client.mailbox as { uidValidity?: bigint | number } | undefined;
+      const uidValidity = mailboxInfo?.uidValidity ? String(mailboxInfo.uidValidity) : "";
       const status = await client.status("INBOX", { messages: true });
       const totalMessages = status.messages || 0;
 
@@ -108,10 +139,10 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
         for await (const message of client.fetch(range, { envelope: true, uid: true, bodyStructure: true, source: true })) {
           syncedCount++;
           const uid = message.uid;
-          const emailId = `imap_${uid}`;
+          const emailId = uidValidity ? `imap_${uidValidity}_${uid}` : `imap_${uid}`;
 
-          if (existingIds.has(emailId)) {
-            continue; // UID-based idempotency — skip already synced
+          if (existingIds.has(emailId) || existingIds.has(`imap_${uid}`)) {
+            continue;
           }
 
           const envelope = message.envelope;
@@ -119,50 +150,44 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
           const senderAddress = envelope?.from?.[0]?.address || "";
           const date = envelope?.date ? new Date(envelope.date).toISOString() : new Date().toISOString();
 
-          // Extract basic body text from raw source
           const rawSource = message.source ? message.source.toString("utf-8") : "";
-          const bodyText = rawSource.slice(0, 4000);
+          const bodyText = extractEmailBodyText(rawSource, 8000);
 
-          // Classify communication
           const classification = classifyRecruiterEmail(subject, bodyText, senderAddress);
 
-          // Attempt matching to active job
           let matchedJobId: string | undefined;
           for (const j of allJobs) {
-            const companyMatch =
-              senderAddress.toLowerCase().includes(j.company.toLowerCase().replace(/[^a-z0-9]/g, "")) ||
-              subject.toLowerCase().includes(j.company.toLowerCase());
+            if (!matchesCompany(j.company, senderAddress, subject)) continue;
+            matchedJobId = j.id;
 
-            if (companyMatch) {
-              matchedJobId = j.id;
+            if (classification.suggestedStatusUpdate) {
+              const shouldPropose =
+                (classification.suggestedStatusUpdate === "rejected" && j.status !== "rejected") ||
+                (classification.suggestedStatusUpdate === "interviewing" && j.status !== "interviewing" && j.status !== "offer");
 
-              if (autoUpdate && classification.suggestedStatusUpdate) {
-                if (classification.suggestedStatusUpdate === "rejected" && j.status !== "rejected") {
-                  jobsRepo.upsert({ ...j, status: "rejected" });
-                  updatedJobs.push({ jobId: j.id, company: j.company, status: "rejected", category: "rejection" });
-                } else if (classification.suggestedStatusUpdate === "interviewing" && j.status !== "interviewing" && j.status !== "offer") {
-                  jobsRepo.upsert({ ...j, status: "interviewing" });
-                  updatedJobs.push({ jobId: j.id, company: j.company, status: "interviewing", category: "interview_invite" });
+              if (shouldPropose) {
+                proposedUpdates.push({
+                  jobId: j.id,
+                  company: j.company,
+                  suggestedStatus: classification.suggestedStatusUpdate,
+                  category: classification.category,
+                  subject,
+                  emailId,
+                  meetingLink: classification.interviewMeetingLink,
+                });
 
-                  if (classification.interviewMeetingLink) {
-                    const event: InterviewEvent = {
-                      id: `int_${Date.now()}_${j.id.slice(0, 4)}`,
-                      jobId: j.id,
-                      title: `Recruiter Screen @ ${j.company}`,
-                      type: "phone",
-                      scheduledAt: new Date(Date.now() + 3 * 86400000).toISOString(),
-                      durationMin: 30,
-                      location: classification.interviewMeetingLink,
-                      status: "scheduled",
-                      notes: `Scheduling link extracted from email: ${classification.interviewMeetingLink}`,
-                      createdAt: new Date().toISOString(),
-                    };
-                    interviewsRepo.upsert(event);
-                  }
+                if (autoUpdate) {
+                  jobsRepo.upsert({ ...j, status: classification.suggestedStatusUpdate });
+                  updatedJobs.push({
+                    jobId: j.id,
+                    company: j.company,
+                    status: classification.suggestedStatusUpdate,
+                    category: classification.category,
+                  });
                 }
               }
-              break;
             }
+            break;
           }
 
           const emailRecord: EmailMessage = {
@@ -172,7 +197,7 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
             subject,
             body: bodyText,
             sentAt: date,
-            threadId: `thread_${uid}`,
+            threadId: uidValidity ? `thread_${uidValidity}_${uid}` : `thread_${uid}`,
             status: "replied",
             read: false,
           };
@@ -192,13 +217,16 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
       success: true,
       syncedCount,
       newEmailsCount,
-      matchedJobsCount: updatedJobs.length,
+      matchedJobsCount: autoUpdate ? updatedJobs.length : proposedUpdates.length,
       updatedJobs,
+      proposedUpdates,
     };
   } catch (err) {
     try {
-      await client.logout();
-    } catch {}
+      client.close();
+    } catch {
+      /* ignore close errors */
+    }
 
     return {
       success: false,
@@ -206,6 +234,7 @@ export async function syncImapInbox(opts: ImapSyncOptions = {}): Promise<ImapSyn
       newEmailsCount,
       matchedJobsCount: updatedJobs.length,
       updatedJobs,
+      proposedUpdates,
       error: err instanceof Error ? err.message : "IMAP connection error",
     };
   }

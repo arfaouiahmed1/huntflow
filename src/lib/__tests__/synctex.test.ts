@@ -38,7 +38,7 @@ describe("compileLatex (engine-gated)", () => {
     expect(_buildCacheSize()).toBe(0);
   }, 60_000);
 
-  it("surfaces a compile error with a log tail", async () => {
+  it.runIf(engineAvailable)("surfaces a compile error with a log tail", async () => {
     const broken = "\\documentclass{article}\n\\begin{document}\n\\madeupcommand\n\\end{document}";
     await expect(compileLatex(broken, { runs: 1 })).rejects.toThrow(/LaTeX compilation failed/);
   }, 60_000);

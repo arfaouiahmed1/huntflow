@@ -1,32 +1,46 @@
+import { AppError } from "../errors";
 import { randomUUID } from "node:crypto";
 import { vaultRepo, VaultDoc, VaultChunk } from "@/lib/db";
 import { extractText, normalizeText } from "./extract";
 import { chunkText } from "./chunk";
 import { embedTexts, cosine } from "./embeddings";
-import { rankBm25 } from "./bm25";
+import { rankBm25, tokenizeForSearch } from "./bm25";
 import { resolveChain, callLLMJSON } from "@/lib/llm/router";
-import { rerankVaultChunks } from "./rerank";
+import { rerankVaultChunks, extractCenteredWindow } from "./rerank";
 import type { ChunkProvenance } from "./rerank";
 
 const RRF_K = 60;
+const EXPAND_QUERY_TIMEOUT_MS = 2500;
+const EXPAND_QUERY_MAX_CHARS = 180;
+const FTS_PREFILTER_THRESHOLD = 300;
 
 async function expandQuery(original: string): Promise<string[]> {
   const trimmed = original.trim();
-  if (!trimmed) return [];
+  if (!trimmed || trimmed.length > EXPAND_QUERY_MAX_CHARS) return trimmed ? [trimmed] : [];
   try {
     const chain = resolveChain();
     if (!chain.length) return [trimmed];
-    const result = await callLLMJSON<{ rewrites?: string[]; queries?: string[] }>(
-      {
-        system:
-          "You are a query expansion helper for a local document vault. Given the user query, produce exactly 2 concise alternative phrasings that preserve intent and help retrieval. Respond with JSON {\"rewrites\": [\"phrase1\",\"phrase2\"]} — each 3-12 words, no markdown, no quotes.",
-        user: trimmed,
-        json: true,
-        agent: "vault",
-        maxOutput: 150,
-      },
-      chain
-    );
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timeoutId = setTimeout(() => resolve(null), EXPAND_QUERY_TIMEOUT_MS);
+    });
+    const result = await Promise.race([
+      callLLMJSON<{ rewrites?: string[]; queries?: string[] }>(
+        {
+          system:
+            "You are a query expansion helper for a local document vault. Given the user query, produce exactly 2 concise alternative phrasings that preserve intent and help retrieval. Respond with JSON {\"rewrites\": [\"phrase1\",\"phrase2\"]} — each 3-12 words, no markdown, no quotes.",
+          user: trimmed,
+          json: true,
+          agent: "vault",
+          maxOutput: 150,
+        },
+        chain
+      ),
+      timeoutPromise,
+    ]).finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
+    });
+    if (!result) return [trimmed];
     const raw = (result.rewrites ?? result.queries ?? []) as unknown[];
     const cleaned = raw
       .map((s) => String(s).trim())
@@ -90,10 +104,10 @@ export async function ingestDocument(input: {
   try {
     const raw = await extractText(input.buffer, input.mime, input.filename);
     const text = normalizeText(raw);
-    if (!text) throw new Error("No readable text found in the file.");
+    if (!text) throw new AppError("No readable text found in the file.", "UNREADABLE_FILE", 422);
 
     const chunks = chunkText(text);
-    if (!chunks.length) throw new Error("File is too short to index.");
+    if (!chunks.length) throw new AppError("File is too short to index.", "UNREADABLE_FILE", 422);
 
     const { vectors, model } = await embedTexts(chunks.map((c) => c.text));
 
@@ -148,6 +162,43 @@ export function setDocEmbedModel(id: string, embedModel: string): boolean {
   return true;
 }
 
+export async function reembedDocument(
+  id: string,
+  embedModel: string
+): Promise<{ ok: boolean; reason?: "not_found" | "invalid_model" | "provider_unavailable" }> {
+  const doc = vaultRepo.getDoc(id);
+  if (!doc) return { ok: false, reason: "not_found" };
+  const normalized = embedModel.trim();
+  if (!normalized || normalized.length > 80) return { ok: false, reason: "invalid_model" };
+  if (normalized !== "local" && !/^[a-z0-9_-]+\|[a-z0-9._-]+$/i.test(normalized)) {
+    return { ok: false, reason: "invalid_model" };
+  }
+  const chunks = vaultRepo.chunksFor(id);
+  if (!chunks.length) {
+    vaultRepo.setEmbedModel(id, normalized);
+    return { ok: true };
+  }
+  const embedded = await embedTexts(
+    chunks.map((c) => c.content),
+    normalized
+  );
+  if (embedded.model !== normalized) {
+    return { ok: false, reason: "provider_unavailable" };
+  }
+  vaultRepo.replaceDocChunksAndModel(
+    id,
+    embedded.model,
+    chunks.map((c, i) => ({
+      docId: id,
+      idx: c.idx,
+      content: c.content,
+      tokens: c.tokens,
+      embedding: embedded.vectors[i] ?? [],
+    }))
+  );
+  return { ok: true };
+}
+
 /** Hybrid local retrieval: BM25 lexical rank + vector rank + RRF fusion (fit-for-app). */
 export async function searchVault(query: string, k = 4, threshold = 0.12): Promise<VaultSearchHit[]> {
   const trimmed = query.trim();
@@ -175,9 +226,16 @@ export async function searchVault(query: string, k = 4, threshold = 0.12): Promi
   const semanticById = new Map<number, { score: number; rank: number }>();
   const rankings: number[][] = [];
 
-  // Per expanded query: BM25 lexical ranking (hybrid per expansion)
+  // Per expanded query: BM25 lexical ranking (FTS5 pre-filter on large corpora)
   for (const q of expandedQueries) {
-    const lexical = rankBm25(q, all);
+    const lexicalPool =
+      all.length > FTS_PREFILTER_THRESHOLD
+        ? (() => {
+            const ftsHits = vaultRepo.searchLexicalFts(tokenizeForSearch(q), 150);
+            return ftsHits.length ? ftsHits : all;
+          })()
+        : all;
+    const lexical = rankBm25(q, lexicalPool);
     if (lexical.length) {
       rankings.push(lexical.map((hit) => hit.chunkId));
       lexical.forEach((hit, index) => {
@@ -189,15 +247,19 @@ export async function searchVault(query: string, k = 4, threshold = 0.12): Promi
     }
   }
 
-  // Per distinctEmbedModels × per expanded query: vector rankings with threshold 0.12
+  // Per distinctEmbedModels: batch embed expandedQueries once per model and enforce exact model match
   for (const [model, chunks] of byModel) {
     if (!chunks.length) continue;
-    for (const q of expandedQueries) {
-      const { vectors } = await embedTexts([q], model).catch(() => ({ vectors: [] as number[][] }));
-      const qv = vectors[0];
+    const embedded = await embedTexts(expandedQueries, model).catch(() => ({
+      vectors: [] as number[][],
+      model: "",
+    }));
+    if (embedded.model !== model) continue;
+    for (let qi = 0; qi < expandedQueries.length; qi++) {
+      const qv = embedded.vectors[qi];
       if (!qv?.length) continue;
       const modelRanking = chunks
-        .filter((chunk) => chunk.embedding.length > 0)
+        .filter((chunk) => chunk.embedding.length > 0 && chunk.embedding.length === qv.length)
         .map((chunk) => ({ id: chunk.id, score: cosine(qv, chunk.embedding) }))
         .filter((result) => result.score >= threshold)
         .sort((a, b) => b.score - a.score);
@@ -267,16 +329,31 @@ export async function searchVault(query: string, k = 4, threshold = 0.12): Promi
 
   if (!candidates.length) return [];
 
-  const reranked = rerankVaultChunks(trimmed, candidates, k);
+  const corpusDocFreq = new Map<string, number>();
+  const allTerms = new Set(expandedQueries.flatMap((q) => tokenizeForSearch(q)));
+  if (allTerms.size) {
+    for (const chunk of all) {
+      const chunkTerms = new Set(tokenizeForSearch(chunk.content));
+      for (const term of allTerms) {
+        if (chunkTerms.has(term)) corpusDocFreq.set(term, (corpusDocFreq.get(term) ?? 0) + 1);
+      }
+    }
+  }
 
-  const maxRerank = Math.max(...reranked.map((r) => r.rerankScore), 1);
+  const reranked = rerankVaultChunks(trimmed, candidates, k, {
+    expandedQueries,
+    corpusDocFreq,
+    corpusSize: all.length,
+  });
+
+  const maxRerank = Math.max(...reranked.map((r) => r.rerankScore), 0);
 
   return reranked.map((r) => ({
     docId: r.docId,
     docName: r.docName,
     chunkId: r.chunkId,
     chunkIndex: r.chunkIndex,
-    text: r.text.slice(0, 800),
+    text: r.text.length <= 800 ? r.text : extractCenteredWindow(r.text, trimmed, 800),
     score: maxRerank > 0 ? r.rerankScore / maxRerank : 0,
     model: r.model,
     semanticScore: r.semanticScore,

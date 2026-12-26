@@ -6,10 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { settingsRepo, usageRepo } from "@/lib/db";
 
 const spawnMock = vi.hoisted(() => vi.fn());
+// Mocked so that no test ever runs a real taskkill against a made-up pid.
+const execFileMock = vi.hoisted(() => vi.fn());
 
 vi.mock("node:child_process", async (orig) => ({
   ...(await orig<typeof import("node:child_process")>()),
   spawn: spawnMock,
+  execFile: execFileMock,
 }));
 
 import {
@@ -69,15 +72,33 @@ function queueSpawnResult(stdout: string, stderr = "", code: number | null = 0, 
   return child;
 }
 
+/** Windows finds programs by extension. */
+const exe = (id: string) => (process.platform === "win32" ? `${id}.exe` : id);
+
+/** Windows has no process groups, so the tree is ended with taskkill instead of signals. */
+function expectKilled(killSpy: unknown, pid: number, signal: NodeJS.Signals) {
+  if (process.platform === "win32") {
+    expect(execFileMock).toHaveBeenCalledWith(
+      "taskkill",
+      ["/pid", String(pid), "/T", "/F"],
+      expect.anything(),
+      expect.any(Function),
+    );
+  } else {
+    expect(killSpy).toHaveBeenCalledWith(-pid, signal);
+  }
+}
+
 let binDir = "";
 const originalEnv = { ...process.env };
 
 beforeEach(() => {
   spawnMock.mockReset();
+  execFileMock.mockReset();
   clearCliBinaryCache();
   binDir = fs.mkdtempSync(path.join(os.tmpdir(), "huntflow-cli-bin-"));
   for (const id of CLI_PROVIDER_IDS) {
-    const file = path.join(binDir, id);
+    const file = path.join(binDir, exe(id));
     fs.writeFileSync(file, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   }
   process.env.PATH = binDir;
@@ -88,8 +109,8 @@ beforeEach(() => {
   process.env.CODEX_HOME = "/cfg/codex";
   process.env.XDG_CONFIG_HOME = "/cfg/xdg";
   process.env.XDG_DATA_HOME = "/data/xdg";
-  process.env.OPENAI_API_KEY = "sk-openai-secret-123456";
-  process.env.ANTHROPIC_API_KEY = "sk-anthropic-secret-123456";
+  process.env.OPENAI_API_KEY = "fake-openai-env-value";
+  process.env.ANTHROPIC_API_KEY = "fake-anthropic-env-value";
   process.env.HUNTFLOW_AGENT_TOKEN = "agent-secret-token";
   settingsRepo.set("llm_providers", "[]");
   settingsRepo.set("llm_agent_routes", "[]");
@@ -145,7 +166,7 @@ describe("CLI spawn contract", () => {
     const shadowDir = fs.mkdtempSync(path.join(os.tmpdir(), "huntflow-cli-shadow-"));
     fs.writeFileSync(path.join(shadowDir, "codex"), "nope", { mode: 0o644 });
     // Directory named claude must also be skipped.
-    fs.mkdirSync(path.join(shadowDir, "claude"));
+    fs.mkdirSync(path.join(shadowDir, exe("claude")));
     process.env.PATH = `${shadowDir}${path.delimiter}${binDir}`;
 
     const child = queueSpawnResult(
@@ -160,10 +181,10 @@ describe("CLI spawn contract", () => {
 
       expect(spawnMock).toHaveBeenCalledTimes(1);
       const [binaryPath, args, opts] = spawnMock.mock.calls[0];
-      expect(binaryPath).toBe(path.join(binDir, "codex"));
+      expect(binaryPath).toBe(path.join(binDir, exe("codex")));
       expect(path.isAbsolute(binaryPath)).toBe(true);
       expect(opts.shell).toBe(false);
-      expect(opts.detached).toBe(true);
+      expect(opts.detached).toBe(process.platform !== "win32");
 
       // Prompt goes only on stdin, never in argv.
       expect(args.join(" ")).not.toContain(secretPrompt);
@@ -172,7 +193,13 @@ describe("CLI spawn contract", () => {
       expect(child.stdin.data).toContain(secretPrompt);
 
       // Stripped env contains only base keys + CLI's own config dir key.
+      // Windows programs also need these to start and to find their sign-in.
+      const windowsKeys = ["SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"];
+      const windowsEnv = Object.fromEntries(
+        windowsKeys.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]),
+      );
       expect(opts.env).toEqual({
+        ...windowsEnv,
         PATH: process.env.PATH,
         HOME: "/home/tester",
         LANG: "en_US.UTF-8",
@@ -225,10 +252,10 @@ describe("CLI spawn contract", () => {
     const rejection = expect(promise).rejects.toMatchObject({ code: "CLI_TIMEOUT" });
 
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(killSpy).toHaveBeenCalledWith(-7777, "SIGTERM");
+    expectKilled(killSpy, 7777, "SIGTERM");
 
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(killSpy).toHaveBeenCalledWith(-7777, "SIGKILL");
+    expectKilled(killSpy, 7777, "SIGKILL");
 
     child.emit("close", null, "SIGKILL");
     await rejection;
@@ -253,8 +280,9 @@ describe("CLI spawn contract", () => {
       child[stream].emit("data", Buffer.alloc(CLI_MAX_OUTPUT_BYTES + 1, 0x61));
       child.emit("close", null, "SIGTERM");
       await expect(promise).rejects.toMatchObject({ code: "CLI_OUTPUT_TOO_LARGE" });
-      expect(killSpy).toHaveBeenCalledWith(-8888, "SIGTERM");
+      expectKilled(killSpy, 8888, "SIGTERM");
       killSpy.mockClear();
+      execFileMock.mockClear();
     }
   });
 
@@ -424,6 +452,18 @@ describe("CLI JSON output parsing", () => {
       text: "No tokens",
       usage: null,
     });
+  });
+
+  it("reads the reply from the last agy stream-json event and reports its errors", () => {
+    const stream = (result: object) =>
+      [{ event: "init" }, { event: "step_update" }, { event: "result", result }]
+        .map((event) => JSON.stringify(event))
+        .join("\n");
+
+    expect(
+      parseCliOutput("agy", stream({ status: "SUCCESS", response: "OK", usage: { input_tokens: 3, output_tokens: 1 } })),
+    ).toEqual({ text: "OK", usage: { promptTokens: 3, completionTokens: 1 } });
+    expect(() => parseCliOutput("agy", stream({ status: "ERROR", response: "", error: "quota reached" }))).toThrow();
   });
 
   it("parses opencode single JSON and JSONL events", () => {

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { contactsRepo, getDb, jobsRepo } from "@/lib/db";
+import { contactsRepo, jobsRepo, withTransaction } from "@/lib/db";
 import { AppError, toErrorMessage } from "@/lib/errors";
 import { todayDateOnly } from "@/lib/dateOnly";
 import {
@@ -402,20 +402,10 @@ export async function POST(req: NextRequest) {
       throw new AppError("CSV must include a header row.", "BAD_CSV", 400);
     }
 
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
-      const summary = collection === "jobs" ? importJobs(rows) : importContacts(rows);
-      db.exec("COMMIT");
-      return NextResponse.json(summary);
-    } catch (err) {
-      try {
-        db.exec("ROLLBACK");
-      } catch {
-        /* ignore rollback failure */
-      }
-      throw err;
-    }
+    const summary = withTransaction(() =>
+      collection === "jobs" ? importJobs(rows) : importContacts(rows)
+    );
+    return NextResponse.json(summary);
   } catch (err) {
     if (err instanceof AppError) {
       return NextResponse.json({ error: err.message }, { status: err.status });

@@ -20,6 +20,7 @@ export type { MailSettings, CloudinarySettings };
 export { EMPTY_MAIL_SETTINGS, EMPTY_CLOUDINARY_SETTINGS } from './useProfileAndSettings';
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
+const AppActionsContext = createContext<{ updateApplication: AppContextType['updateApplication']; deleteApplication: AppContextType['deleteApplication']; } | undefined>(undefined);
 
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   const showToastError = useToastError();
@@ -163,7 +164,24 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     ]
   );
 
-  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+  const actionsValue = useMemo(
+    () => ({ updateApplication, deleteApplication }),
+    [updateApplication, deleteApplication]
+  );
+
+  return (
+    <AppActionsContext.Provider value={actionsValue}>
+      <AppContext.Provider value={value}>{children}</AppContext.Provider>
+    </AppActionsContext.Provider>
+  );
+};
+
+export const useAppActions = () => {
+  const context = useContext(AppActionsContext);
+  if (!context) {
+    throw new Error('useAppActions must be used within an AppProvider');
+  }
+  return context;
 };
 
 export const useApp = () => {

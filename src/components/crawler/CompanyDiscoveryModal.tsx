@@ -72,8 +72,20 @@ export default function CompanyDiscoveryModal({
   const QUICK_COMPANIES = ["Anthropic", "Stripe", "Supabase", "Linear", "Datadog", "Vercel", "Figma", "OpenAI", "Mistral"];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-3xl border border-[var(--line)] bg-[var(--ink-card)] p-6 sm:p-8 shadow-2xl space-y-6">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Discover and ingest company ATS board"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-2xl rounded-3xl border border-[var(--line)] bg-[var(--ink-card)] p-6 sm:p-8 shadow-2xl space-y-6"
+      >
         <div className="flex items-start justify-between border-b border-[var(--line)] pb-4">
           <div className="flex items-center gap-3">
             <span className="grid h-10 w-10 place-items-center rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
@@ -88,7 +100,7 @@ export default function CompanyDiscoveryModal({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-dim hover:bg-white/5 hover:text-[var(--paper)] cursor-pointer">
+          <button type="button" aria-label="Close company discovery" onClick={onClose} className="rounded-lg p-1.5 text-dim hover:bg-white/5 hover:text-[var(--paper)] cursor-pointer">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -99,6 +111,7 @@ export default function CompanyDiscoveryModal({
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-dim" />
               <input
                 type="text"
+                aria-label="Company name or career page URL"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleSearch()}

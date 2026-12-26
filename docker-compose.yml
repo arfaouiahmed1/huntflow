@@ -13,6 +13,7 @@ services:
       HUNTFLOW_DATA_DIR: /app/data
       SCRAPLING_AGENT_URL: http://agent:8001
       HUNTFLOW_AGENT_TOKEN: ${HUNTFLOW_AGENT_TOKEN:-}
+      HUNTFLOW_ALLOWED_INTERNAL_HOSTS: web
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -22,7 +23,6 @@ services:
       LANGCHAIN_TRACING_V2: ${LANGCHAIN_TRACING_V2:-}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-}
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
@@ -43,17 +43,40 @@ services:
     environment:
       HUNTFLOW_AGENT_TOKEN: ${HUNTFLOW_AGENT_TOKEN:-}
       HUNTFLOW_CRAWL_CONCURRENCY: ${HUNTFLOW_CRAWL_CONCURRENCY:-1}
+      THEMUSE_API_KEY: ${THEMUSE_API_KEY:-}
+      ADZUNA_APP_ID: ${ADZUNA_APP_ID:-}
+      ADZUNA_APP_KEY: ${ADZUNA_APP_KEY:-}
+      JOOBLE_API_KEY: ${JOOBLE_API_KEY:-}
+      FINDWORK_API_KEY: ${FINDWORK_API_KEY:-}
+      USAJOBS_AUTH_KEY: ${USAJOBS_AUTH_KEY:-}
+      USAJOBS_USER_AGENT: ${USAJOBS_USER_AGENT:-}
+      HUNTFLOW_ALLOW_BROWSER_SUBMIT: ${HUNTFLOW_ALLOW_BROWSER_SUBMIT:-}
+      HUNTFLOW_UPLOAD_SCREENSHOTS: ${HUNTFLOW_UPLOAD_SCREENSHOTS:-}
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
       CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
     healthcheck:
-      test: ["CMD", "uv", "run", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      test: ["CMD", "/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
       interval: 30s
       timeout: 5s
       start_period: 30s
       retries: 3
     volumes:
       - huntflow-agent-runs:/app/.agent_runs
+
+  worker:
+    profiles: ["worker"]
+    image: huntflow-web:local
+    restart: unless-stopped
+    command: ["node", "scripts/crawler-worker.mjs"]
+    depends_on:
+      - web
+    environment:
+      HUNTFLOW_WEB_URL: http://web:3000
+      HUNTFLOW_AGENT_TOKEN: ${HUNTFLOW_AGENT_TOKEN:-}
+      HUNTFLOW_WORKER_POLL_SECONDS: ${HUNTFLOW_WORKER_POLL_SECONDS:-60}
+      HUNTFLOW_WORKER_CONCURRENCY: ${HUNTFLOW_WORKER_CONCURRENCY:-1}
+      HUNTFLOW_WORKER_LIMIT: ${HUNTFLOW_WORKER_LIMIT:-50}
 
 volumes:
   huntflow-data:

@@ -13,6 +13,7 @@ import { searchVault } from "@/lib/vault";
 import { todayDateOnly } from "@/lib/dateOnly";
 import { sanitizeJobDescription } from "@/lib/security/jdSanitizer";
 import { wrapUntrustedData } from "@/lib/agents/promptSafety";
+import { redactPiiPatterns } from "@/lib/agents/piiSanitizer";
 
 export interface SharedContextInput {
   profile: UserProfile;
@@ -93,7 +94,7 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
   parts.push(
     `Name: ${input.profile.name} · Target: ${input.profile.targetTitle || "—"} · Location: ${input.profile.location || "—"}`
   );
-  parts.push(`Summary: ${(input.profile.summary || "").trim().slice(0, 1500) || "—"}`);
+  parts.push(`Summary: ${redactPiiPatterns((input.profile.summary || "").trim().slice(0, 1500)).sanitized || "—"}`);
   parts.push(
     `Experience: ${input.profile.experience?.length ?? 0} roles · Education: ${input.profile.education?.length ?? 0} entries · Skills: ${input.profile.skills?.join(", ") || "—"}`
   );

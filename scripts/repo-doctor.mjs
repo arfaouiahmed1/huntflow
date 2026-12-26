@@ -51,13 +51,30 @@ try {
   console.log(`✓ Writable data directory: ${dataDir}`);
 
   const dbPath = process.env.HUNTFLOW_DB_PATH || path.join(dataDir, "huntflow.db");
-  const db = new DatabaseSync(dbPath);
-  const tables = db.prepare("SELECT count(*) as n FROM sqlite_master WHERE type='table'").get();
-  console.log(`✓ SQLite database accessible: ${dbPath} (${tables.n} tables)`);
-  db.close();
+  if (!fs.existsSync(dbPath)) {
+    console.log(`✓ No database yet, it is created on first start: ${dbPath}`);
+  } else {
+    const db = new DatabaseSync(dbPath, { readOnly: true });
+    try {
+      const tables = db.prepare("SELECT count(*) as n FROM sqlite_master WHERE type='table'").get();
+      console.log(`✓ SQLite database accessible: ${dbPath} (${tables.n} tables)`);
+    } finally {
+      db.close();
+    }
+  }
 } catch (err) {
   console.error(`❌ Data directory / SQLite error: ${err.message}`);
   hasErrors = true;
+}
+
+// PDF export is optional: the app runs without these, resumes just cannot compile.
+for (const [tool, use] of [["pdflatex", "LaTeX resume PDFs"], ["typst", "Typst resume PDFs"]]) {
+  try {
+    execSync(`${tool} --version`, { stdio: "ignore" });
+    console.log(`✓ ${tool}: ${use} available`);
+  } catch {
+    console.log(`ℹ ${tool} not installed: ${use} unavailable (included in the Docker image)`);
+  }
 }
 
 // 4. Source registry v2 validation

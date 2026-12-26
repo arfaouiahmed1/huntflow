@@ -100,7 +100,7 @@ ${wrapUntrustedData(
   );
 
   const system = `${SYSTEM_PREAMBLE}
-You are an executive hiring strategist and senior technical recruiter evaluating ${sanitizedJob.company}.
+You are an executive hiring strategist and senior technical recruiter evaluating a job application.
 You cannot browse. Evaluate the candidate only from the supplied profile, job posting, documents, and verified research block. Never invent company facts.
 
 ${UNTRUSTED_DATA_INSTRUCTION}
@@ -137,8 +137,8 @@ Respond as JSON:
   const cleanArr = (v: unknown, max = 5): string[] =>
     Array.isArray(v) ? v.slice(0, max).map((s) => String(s).slice(0, 400)).filter(Boolean) : [];
   return {
-    acceptanceProbability: Math.min(98, Math.max(20, res.acceptanceProbability)),
-    atsPassScore: Math.min(100, Math.max(20, res.atsPassScore)),
+    acceptanceProbability: Math.min(98, Math.max(0, Math.round(res.acceptanceProbability))),
+    atsPassScore: Math.min(100, Math.max(0, Math.round(res.atsPassScore))),
     verdict: res.verdict,
     strengths: cleanArr(res.strengths),
     riskFactors: cleanArr(res.riskFactors),

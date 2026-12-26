@@ -63,7 +63,7 @@ function seedEveryTable() {
   });
   run(`INSERT INTO contacts (id, name, company, company_id, created_at, updated_at) VALUES ('c1', 'Ada', 'Acme', ?, '2026-02-01', '2026-02-02')`, rtCompany.id);
   run(`INSERT INTO emails (id, contact_id, job_id, sent_at, subject) VALUES ('e1', 'c1', 'rt-job', '2026-02-03T10:00:00Z', 'Hi')`);
-  run(`INSERT INTO interviews (id, job_id, scheduled_at, created_at, prep) VALUES ('i1', 'rt-job', '2026-03-01T09:00:00Z', '2026-02-01', '["a"]')`);
+  run(`INSERT INTO interviews (id, job_id, title, scheduled_at, created_at, prep) VALUES ('i1', 'rt-job', 'Screen', '2026-03-01T09:00:00Z', '2026-02-01', '["a"]')`);
   run(`INSERT INTO reminders (id, ref_id, due_at, created_at) VALUES ('r1', 'rt-job', '2026-03-02', '2026-02-01')`);
   run(`INSERT INTO usage_log (ts, agent, status) VALUES ('2026-02-01 10:00:00', 'generate', 'ok')`);
   run(`INSERT INTO memory (id, kind, content, source, importance, created_at) VALUES (5, 'fact', 'remember', 'test', 2, '2026-02-01 10:00:00')`);

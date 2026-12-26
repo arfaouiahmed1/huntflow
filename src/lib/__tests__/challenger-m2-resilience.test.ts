@@ -296,7 +296,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
           return Promise.resolve(new Response(JSON.stringify({ openPositions: 1 }), { status: 200 }));
         }
         // Fail any mutation with the test status code
-        if (opts?.method === "POST" || opts?.method === "DELETE") {
+        if (opts?.method === "POST" || opts?.method === "PATCH" || opts?.method === "DELETE") {
           return Promise.resolve(
             new Response(
               JSON.stringify({ error: `Simulated HTTP ${statusCode} failure on ${urlStr}` }),
@@ -362,7 +362,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
         if (urlStr === "/api/data") {
           return Promise.resolve(new Response(JSON.stringify({ jobs: [{ ...jobA }] }), { status: 200 }));
         }
-        if (opts?.method === "POST") {
+        if (opts?.method === "POST" || opts?.method === "PATCH") {
           return Promise.reject(netErr);
         }
         return Promise.resolve(new Response("{}", { status: 200 }));
@@ -400,7 +400,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
       if (urlStr === "/api/data") {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [] }), { status: 200 }));
       }
-      if (opts?.method === "POST") {
+      if (opts?.method === "POST" || opts?.method === "PATCH") {
         callCount++;
         return Promise.resolve(new Response(JSON.stringify({ error: "Rate limit exceeded" }), { status: 429 }));
       }
@@ -530,7 +530,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
       if (urlStr === "/api/data") {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [JSON.parse(JSON.stringify(complexJob))] }), { status: 200 }));
       }
-      if (opts?.method === "POST") {
+      if (opts?.method === "POST" || opts?.method === "PATCH") {
         return Promise.resolve(new Response(JSON.stringify({ error: "Payload verification failed" }), { status: 422 }));
       }
       return Promise.resolve(new Response("{}", { status: 200 }));
@@ -611,9 +611,9 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
       if (urlStr === "/api/data/stats") {
         return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
       }
-      if (opts?.method === "POST") {
+      if (opts?.method === "POST" || opts?.method === "PATCH") {
         const body = JSON.parse(String(opts.body));
-        const id = body.id || "";
+        const id = opts?.method === "PATCH" ? urlStr.split("/").pop() || "" : body.id || "";
         const numMatch = id.match(/\d+$/);
         const index = numMatch ? parseInt(numMatch[0], 10) : 0;
         if (index % 2 === 1) {
@@ -815,7 +815,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
         if (urlStr === "/api/data") {
           return Promise.resolve(new Response(JSON.stringify({ jobs: [{ ...jobA }] }), { status: 200 }));
         }
-        if (opts?.method === "POST") {
+        if (opts?.method === "POST" || opts?.method === "PATCH") {
           return Promise.resolve(
             new Response(testCase.body, {
               status: testCase.status,
@@ -905,7 +905,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
       if (urlStr === "/api/data") {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [{ ...jobA }] }), { status: 200 }));
       }
-      if (opts?.method === "POST") {
+      if (opts?.method === "POST" || opts?.method === "PATCH") {
         // Add 30ms network latency before rejecting
         return new Promise((resolve) =>
           setTimeout(() => resolve(new Response(JSON.stringify({ error: "Save error" }), { status: 500 })), 30)
@@ -958,7 +958,7 @@ describe("Empirical Challenger: AppContext State Resilience & Adversarial Stress
       if (urlStr === "/api/data") {
         return Promise.resolve(new Response(JSON.stringify({ jobs: [{ ...targetJob }] }), { status: 200 }));
       }
-      if (opts?.method === "POST") {
+      if (opts?.method === "POST" || opts?.method === "PATCH") {
         postCount++;
         // Fast failure for first 2 requests, 3rd succeeds
         if (postCount <= 2) {

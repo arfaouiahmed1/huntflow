@@ -1,4 +1,4 @@
-import { getDb } from "./connection";
+import { getDb, withTransaction } from "./connection";
 import { parseJsonArray } from "./rows";
 
 export interface MemoryEntry {
@@ -154,9 +154,10 @@ export const memoryRepo = {
     };
   },
   delete(id: number) {
-    const db = getDb();
-    db.prepare("DELETE FROM memory_embeddings WHERE memory_id = ?").run(id);
-    db.prepare("DELETE FROM memory WHERE id = ?").run(id);
+    withTransaction((db) => {
+      db.prepare("DELETE FROM memory_embeddings WHERE memory_id = ?").run(id);
+      db.prepare("DELETE FROM memory WHERE id = ?").run(id);
+    });
   },
   prune(max = 500) {
     try {
@@ -164,46 +165,57 @@ export const memoryRepo = {
     } catch {
       /* ignore purge errors, continue to cap prune */
     }
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
-      db.prepare("DELETE FROM memory WHERE id NOT IN (SELECT id FROM memory ORDER BY id DESC LIMIT ?)").run(max);
-      db.prepare("DELETE FROM memory_embeddings WHERE memory_id NOT IN (SELECT id FROM memory)").run();
-      db.exec("COMMIT");
-    } catch (e) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-      throw e;
-    }
+    withTransaction((db) => {
+      const cap = Math.max(0, max);
+      const countRow = db.prepare("SELECT COUNT(*) AS n FROM memory").get() as { n: number };
+      const excess = Number(countRow.n ?? 0) - cap;
+      if (excess <= 0) return;
+
+      // Partition pruning: evict short-term TTL rows first (lowest importance, oldest),
+      // so short-term churn cannot evict permanent high-importance memories.
+      const toDelete: number[] = [];
+      const shortRows = db
+        .prepare(
+          `SELECT id FROM memory WHERE expires_at IS NOT NULL
+           ORDER BY importance ASC, id ASC LIMIT ?`
+        )
+        .all(excess) as { id: number }[];
+      for (const r of shortRows) toDelete.push(Number(r.id));
+
+      const remaining = excess - toDelete.length;
+      if (remaining > 0) {
+        const permRows = db
+          .prepare(
+            `SELECT id FROM memory WHERE expires_at IS NULL
+             ORDER BY importance ASC, id ASC LIMIT ?`
+          )
+          .all(remaining) as { id: number }[];
+        for (const r of permRows) toDelete.push(Number(r.id));
+      }
+
+      if (toDelete.length > 0) {
+        const placeholders = toDelete.map(() => "?").join(", ");
+        db.prepare(`DELETE FROM memory_embeddings WHERE memory_id IN (${placeholders})`).run(...toDelete);
+        db.prepare(`DELETE FROM memory WHERE id IN (${placeholders})`).run(...toDelete);
+      }
+    });
   },
   wipe() {
-    const db = getDb();
-    db.exec("BEGIN");
-    try {
+    withTransaction((db) => {
       db.prepare("DELETE FROM memory_embeddings").run();
       db.prepare("DELETE FROM memory").run();
-      db.exec("COMMIT");
-    } catch (e) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-      throw e;
-    }
+    });
   },
   deleteExpired(nowIso = new Date().toISOString()) {
-    const db = getDb();
-    const rows = db.prepare("SELECT id FROM memory WHERE expires_at IS NOT NULL AND expires_at <= ?").all(nowIso) as Record<string, unknown>[];
-    if (!rows.length) return 0;
-    db.exec("BEGIN");
-    try {
-      for (const r of rows) {
-        const id = Number(r.id);
-        db.prepare("DELETE FROM memory_embeddings WHERE memory_id = ?").run(id);
-      }
-      db.prepare("DELETE FROM memory WHERE expires_at IS NOT NULL AND expires_at <= ?").run(nowIso);
-      db.exec("COMMIT");
-    } catch (e) {
-      try { db.exec("ROLLBACK"); } catch { /* ignore */ }
-      throw e;
-    }
-    return rows.length;
+    return withTransaction((db) => {
+      const rows = db.prepare("SELECT id FROM memory WHERE expires_at IS NOT NULL AND expires_at <= ?").all(nowIso) as Record<string, unknown>[];
+      if (!rows.length) return 0;
+      const ids = rows.map((r) => Number(r.id));
+      const placeholders = ids.map(() => "?").join(", ");
+      db.prepare(`DELETE FROM memory_embeddings WHERE memory_id IN (${placeholders})`).run(...ids);
+      db.prepare(`DELETE FROM memory WHERE id IN (${placeholders})`).run(...ids);
+      return ids.length;
+    });
   },
   pruneExpired(nowIso = new Date().toISOString()) {
     return memoryRepo.deleteExpired(nowIso);
@@ -373,7 +385,7 @@ export const agentRunHistoryRepo = {
       agentName: String(r.agent_name),
       status: String(r.status),
       region: r.region ? String(r.region) : undefined,
-      atsScore: r.ats_score ? Number(r.ats_score) : undefined,
+      atsScore: r.ats_score != null ? Number(r.ats_score) : undefined,
       reasoning: r.reasoning ? String(r.reasoning) : undefined,
       findings: r.findings ? String(r.findings) : undefined,
       logs: r.logs ? String(r.logs) : undefined,
@@ -394,7 +406,7 @@ export const agentRunHistoryRepo = {
       agentName: String(r.agent_name),
       status: String(r.status),
       region: r.region ? String(r.region) : undefined,
-      atsScore: r.ats_score ? Number(r.ats_score) : undefined,
+      atsScore: r.ats_score != null ? Number(r.ats_score) : undefined,
       reasoning: r.reasoning ? String(r.reasoning) : undefined,
       findings: r.findings ? String(r.findings) : undefined,
       logs: r.logs ? String(r.logs) : undefined,

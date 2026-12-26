@@ -9,6 +9,7 @@
  */
 
 import type { JobApplication } from "@/types";
+import { normalizeCompanyName as canonicalNormalizeCompanyName } from "@/lib/companyNormalize";
 
 export function normalizeUrl(rawUrl?: string): string {
   if (!rawUrl) return "";
@@ -40,9 +41,8 @@ export function dedupKey(job: { url?: string; title?: string; company?: string }
 /** Normalize company name stripping legal entity suffixes */
 export function normalizeCompanyName(company: string | undefined): string {
   if (!company) return "";
-  return company
-    .toLowerCase()
-    .replace(/\b(inc\.?|llc|ltd\.?|gmbh|corp\.?|corporation|technologies|solutions|group|sa|sarl|limited|co\.?)\b/gi, "")
+  return canonicalNormalizeCompanyName(company)
+    .replace(/\b(technologies|solutions|group)\b/gi, "")
     .replace(/[^a-z0-9]/g, "")
     .trim();
 }
@@ -108,7 +108,44 @@ export function areJobsDuplicates(
     return { isDuplicate: false, confidence: 0 };
   }
 
-  // 4. Title token Jaccard similarity
+  // 4. Reject explicit seniority, work-mode, or concrete location mismatches
+  const juniorBand = new Set(["intern", "junior"]);
+  const seniorBand = new Set(["senior", "staff", "lead", "principal"]);
+  if (jobA.seniority && jobB.seniority) {
+    const mismatch =
+      (juniorBand.has(jobA.seniority) && seniorBand.has(jobB.seniority)) ||
+      (seniorBand.has(jobA.seniority) && juniorBand.has(jobB.seniority));
+    if (mismatch) return { isDuplicate: false, confidence: 0 };
+  }
+  if (jobA.workMode && jobB.workMode) {
+    const modeMismatch =
+      (jobA.workMode === "remote" && jobB.workMode === "onsite") ||
+      (jobA.workMode === "onsite" && jobB.workMode === "remote");
+    if (modeMismatch) return { isDuplicate: false, confidence: 0 };
+  }
+  const locationTokens = (loc?: string): Set<string> | null => {
+    const clean = (loc || "").toLowerCase().trim();
+    if (!clean || /\b(remote|worldwide|anywhere|global|distributed)\b/.test(clean)) return null;
+    const tokens = clean
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    return tokens.length ? new Set(tokens) : null;
+  };
+  const locA = locationTokens(jobA.location);
+  const locB = locationTokens(jobB.location);
+  if (locA && locB) {
+    let sharedLoc = false;
+    for (const token of locA) {
+      if (locB.has(token)) {
+        sharedLoc = true;
+        break;
+      }
+    }
+    if (!sharedLoc) return { isDuplicate: false, confidence: 0 };
+  }
+
+  // 5. Title token Jaccard similarity
   const tokensA = tokenizeTitle(jobA.title);
   const tokensB = tokenizeTitle(jobB.title);
   const titleSim = jaccardSimilarity(tokensA, tokensB);

@@ -16,6 +16,12 @@ const MAX_ENTRIES = 200;
 const memoryCache = new Map<string, CachedCompanyResearch>();
 let hydrated = false;
 
+/** Clear the in-memory company research cache (e.g., after DB reset or backup restore). */
+export function resetCompanyIntelCache(): void {
+  memoryCache.clear();
+  hydrated = false;
+}
+
 function isExpired(entry: CachedCompanyResearch, now: number = Date.now()): boolean {
   return now >= entry.expiresAt;
 }

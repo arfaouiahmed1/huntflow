@@ -1,5 +1,6 @@
 import { UserProfile, JobApplication, SkillsGapAnalysis, STARCard, InterviewQuestion, JobBrief, SalaryIntel, SkillRoadmapItem, PipelineReport } from "@/types";
 import { buildProfileContext, buildJobContext, extractJdTerms, SYSTEM_PREAMBLE, JSON_RULE } from "./commonPrompts";
+import { extractSalary } from "@/lib/crawler/normalizer";
 
 /* ------------------------------------------------------------------ */
 /* Match analysis                                                      */
@@ -139,7 +140,12 @@ export function scoreFit(
   }
 
   /* ---- Dealbreakers: salary below the stated minimum ---- */
-  const jdSalary = parseSalaryText(job.salary || jd);
+  const jdSalary = job.salary
+    ? parseSalaryText(job.salary)
+    : (() => {
+        const s = extractSalary(jd);
+        return s.min ? { min: s.min, max: s.max ?? s.min * 1.2 } : null;
+      })();
   const desiredSalary = parseSalaryText(profile.desiredSalary || profile.salaryExpectations);
   if (jdSalary && desiredSalary && desiredSalary.min > 0 && jdSalary.max < desiredSalary.min) {
     dealbreakers.push(

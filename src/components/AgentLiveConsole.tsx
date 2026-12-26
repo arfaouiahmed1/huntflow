@@ -135,13 +135,20 @@ export default function AgentLiveConsole({
     };
 
     const pollNow = () => {
-      poll();
-      timer = setInterval(poll, 1500);
+      if (typeof document === "undefined" || !document.hidden) poll();
+      timer = setInterval(() => {
+        if (typeof document === "undefined" || !document.hidden) poll();
+      }, 1500);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) poll();
     };
     pollNow();
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
 

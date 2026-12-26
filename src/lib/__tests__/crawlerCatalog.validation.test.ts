@@ -13,7 +13,6 @@ function loadRawCatalog(): Record<string, unknown> {
   const candidates = [
     path.resolve(process.cwd(), "scrapling-agent/sources.json"),
     path.resolve(__dirname, "../../../scrapling-agent/sources.json"),
-    path.resolve("C:/Users/ahmed/Desktop/Personal Projects/Job Finder/scrapling-agent/sources.json"),
   ];
   for (const p of candidates) {
     if (fs.existsSync(p)) {

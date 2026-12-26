@@ -3,7 +3,10 @@ import { runResumeAgentLoop } from "@/agents/resumeAgent";
 import { PdfError } from "@/lib/pdf/compileLatex";
 import { testProfile } from "./fixtures";
 
-vi.mock("@/lib/llm/router", () => ({ callLLMJSON: vi.fn(), callLLM: vi.fn(), resolveChain: vi.fn(() => []) }));
+vi.mock("@/lib/llm/router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/router")>();
+  return { ...actual, callLLMJSON: vi.fn(), callLLM: vi.fn(), resolveChain: vi.fn(() => []) };
+});
 vi.mock("@/lib/pdf/compileLatex", async (orig) => ({
   ...(await orig<typeof import("@/lib/pdf/compileLatex")>()),
   compileWithSynctex: vi.fn().mockRejectedValue(

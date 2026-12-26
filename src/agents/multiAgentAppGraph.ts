@@ -265,6 +265,7 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
     kind: "cover_letter",
     userSkills: llmProfile?.skills || [],
     summary: truncateAtWordBoundary(cleanSummary, 400),
+    experience: llmProfile?.experience ?? [],
   })) as Awaited<ReturnType<typeof executeLetterTailorTool>> & {
     body?: string;
     llmUsed?: boolean;
@@ -290,7 +291,7 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
   const summarySnippet = truncateAtWordBoundary(cleanSummary, 180);
   const groundedSkillClause = topSkills ? `maps directly to my experience with ${topSkills}` : `aligns with my background as ${llmProfile?.targetTitle || state.job.title}`;
   const pitch = llmBody
-    ? `${res.salutation}\n\n${llmBody}\n\n${res.closing}`
+    ? `${res.salutation}\n\n${llmBody}\n\n${res.closing}\n${freshProfile.name}`
     : topSkills
       ? `${res.salutation} The ${state.job.title} role at ${state.job.company} ${groundedSkillClause}. ${
           summarySnippet ? summarySnippet + " " : ""

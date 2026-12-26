@@ -78,6 +78,9 @@ export const LetterTailorSchema = z.object({
   kind: z.enum(["cover_letter", "motivation_letter"]).optional().default("cover_letter"),
   userSkills: z.array(z.string()).optional(),
   summary: z.string().optional(),
+  experience: z
+    .array(z.object({ role: z.string(), company: z.string(), duration: z.string(), bulletPoints: z.array(z.string()) }))
+    .optional(),
 });
 
 export const InterviewPrepSchema = z.object({
@@ -622,68 +625,41 @@ export async function executeLetterTailorTool(
     const chain = resolveChain(settings ?? null);
     if (chain.length > 0) {
       const researchFacts = companyResearch?.facts.slice(0, 6).map((f) => `${f.label}: ${f.value}`).join("; ") || "No verified company facts in this research pass.";
-      const researchSources = companyResearch?.sources.slice(0, 6).map((s) => `${s.title} (${s.url})`).join("; ") || "No external sources verified.";
       const system = `${PRINCIPLES_BLOCK}
 
-ROLE: You are a senior 2025 cover-letter etiquette expert and regional business correspondence specialist.
+You write the letter that goes with one job application.
 
-CONTEXT: You receive regionCode, baseSalutation/baseClosing (deterministic fallback from regionalNorms), company, jobTitle, jobDescription (2000 chars), researchSummary + researchFacts + researchSources from companyResearch (source-backed), sidecarSnippet (2025 etiquette scrape), letterKind. You must produce region-appropriate salutation/closing grounded in these sources, not JD dump. Stay grounded in profile.skills/vault/jobDescription — here, researchSources are your vault equivalent; require verbatim evidence for any company reference. Respect regionalNorms template — salutation/closing must match RegionalRules salutationFormat/closingFormat patterns for the region.
+Write in the language of the job posting. Use baseSalutation and baseClosing when they are in that language, otherwise the usual formal ones for it in that region.
 
-CONSTRAINTS:
-- Stay grounded in researchSources/baseSalutation — never invent company financials, founder names, or metrics not in researchFacts.
-- Forbid hallucinated skills/metrics — do not claim candidate skills in salutation/closing; keep them formal openings/closings only.
-- Require verbatim evidence: if you reference company mission/product, cite a researchFacts label or source title verbatim.
-- Respect regionalNorms template: US expects "Dear Hiring Manager," / "Sincerely,"; DE expects "Sehr geehrte Damen und Herren," / "Mit freundlichen Grüßen,"; FR "Madame, Monsieur," etc. Enforce region etiquette.
-- Keep salutation and closing each max 90 chars (hard 120), formal, no em dashes, no exclamation, no JD dump.
-- Keep letterKind exactly as provided — do not change it.
-- Be flagged by ruthless judge if generic: generic "Dear Sir/Madam" for DE when base is "Sehr geehrte..." is score 1.
-- Chain-of-thought: verify region, check baseSalutation vs etiquette, ground in research if available, then output.
+The body is 2 or 3 short paragraphs, 90 to 180 words:
+1. The role and company by name, and the one thing in the posting the candidate fits best.
+2. One or two concrete things from their experience that show it, naming the employer.
+3. A plain request to talk.
 
-JSON SCHEMA — respond JSON ONLY:
-{
-  "salutation": string, // 5-90 chars, formal region-appropriate opening, e.g., "Dear Hiring Manager," (US) or "Sehr geehrte Damen und Herren," (DE)
-  "body": string, // optional 2-4 sentences grounded strictly in userSkills, summary, and verified researchFacts — never invent metrics or unverified claims
-  "closing": string, // 5-90 chars, formal closing, e.g., "Sincerely," / "Mit freundlichen Grüßen,"
-  "reasoning": string // 1 sentence: why this fits region + company, citing source or etiquette rule
-}
+Every claim about the candidate must come from experience, userSkills or candidateSummary. Every claim about the company must come from the posting or researchFacts. Add no number that is not in the input. Leave out requirements the candidate does not meet rather than implying they do. Do not sign with a name.
 
-ANTI-HALLUCINATION GUARD: Only use skills from userSkills/vault, never invent. Only reference company facts present in researchSummary/researchFacts with exact source citation; never hallucinate metrics. Ground every token in provided inputs; if no company research, stay generic but region-correct.
-
-FEW-SHOT EXAMPLES:
-GOOD (US, company Acme, research "Acme builds data platforms [TechCrunch 2025]"):
-{"salutation":"Dear Hiring Manager,","closing":"Sincerely,","reasoning":"US etiquette prefers Dear Hiring Manager/Sincerely; Acme's data-platform focus from TechCrunch 2025 supports formal direct tone"}
-BAD (DE region but US generic — flagged score 1):
-{"salutation":"Dear Sir/Madam,","closing":"Best,"} // REJECT — DE expects Sehr geehrte Damen und Herren / Mit freundlichen Grüßen
-GOOD (DE, sidecar says "German business letters use Sehr geehrte"):
-{"salutation":"Sehr geehrte Damen und Herren,","closing":"Mit freundlichen Grüßen,","reasoning":"DE norm requires Sehr geehrte + Mit freundlichen Grüßen per sidecar 2025 etiquette"}
-
-Respond with valid JSON only — no markdown fences, no commentary.
+Respond with JSON only: {"salutation": string, "body": string, "closing": string, "reasoning": one sentence}
 
 ${UNTRUSTED_DATA_INSTRUCTION}`;
       const user = JSON.stringify(
         {
           region: regionCode,
+          letterKind,
           baseSalutation: fallbackSalutation,
           baseClosing: fallbackClosing,
           company: input.company,
           jobTitle: input.jobTitle,
           jobDescription: wrapUntrustedData("job_description", cleanJd.slice(0, 2000)),
-          researchSummary: companyResearch?.summary
-            ? wrapUntrustedData("web_research", sanitizeJobDescription(companyResearch.summary.slice(0, 600)).cleanText)
-            : "No summary available.",
           researchFacts: wrapUntrustedData("web_research", sanitizeJobDescription(researchFacts).cleanText),
-          researchSources: wrapUntrustedData("web_research", sanitizeJobDescription(researchSources).cleanText),
           userSkills: (input.userSkills ?? []).slice(0, 12),
           candidateSummary: (input.summary ?? "").slice(0, 400),
-          letterKind,
-          instruction:
-            "Return JSON with keys: salutation (string 5-90 chars), body (2-4 concise sentences grounded ONLY in userSkills, candidateSummary, and researchFacts — no invented metrics or employers), closing (string 5-90 chars), reasoning (1 sentence). Respect regionalNorms template (US vs DE etiquette). Keep letterKind exactly.",
+          experience: (input.experience ?? []).slice(0, 4).map((e) => ({ ...e, bulletPoints: e.bulletPoints.slice(0, 4) })),
         },
         null,
         2
       );
       const raw = await callLLMJSON<Record<string, unknown>>(
-        { system, user, agent: "letterTailor", json: true, cache: true, maxOutput: 400 },
+        { system, user, agent: "letterTailor", json: true, cache: true, maxOutput: 900 },
         chain
       );
       const s = typeof raw.salutation === "string" ? String(raw.salutation).trim() : "";

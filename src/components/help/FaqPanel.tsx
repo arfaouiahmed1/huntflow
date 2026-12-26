@@ -186,7 +186,7 @@ export default function FaqPanel() {
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-dim" aria-live="polite">
+        <p className="text-xs text-dim" aria-live="polite">
           {count} answer{count === 1 ? "" : "s"}
           {query.trim() ? ` for “${query.trim()}”` : ""}
         </p>
@@ -204,7 +204,7 @@ export default function FaqPanel() {
 
       {filtered.map((c) => (
         <section key={c.id} aria-label={c.label} className="space-y-2">
-          <h2 className="px-1 text-[11px] font-bold uppercase tracking-[0.18em] text-dim">{c.label}</h2>
+          <h2 className="px-1 text-xs font-bold text-dim">{c.label}</h2>
           {c.items.map((f) => {
             const key = `${c.id}-${CATEGORIES.find((x) => x.id === c.id)!.items.indexOf(f)}`;
             const isOpen = open === key;
@@ -230,7 +230,7 @@ export default function FaqPanel() {
                   <div id={`${key}-panel`} className="px-4 pb-4">
                     <p className="max-w-3xl text-xs leading-relaxed text-dim">{f.a}</p>
                     {isPathEnabled(features, f.href) && (
-                      <Link href={f.href} className="mt-2.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-chartreuse hover:underline">
+                      <Link href={f.href} className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-chartreuse hover:underline">
                         {f.hrefLabel} <ArrowRight className="h-3 w-3" />
                       </Link>
                     )}

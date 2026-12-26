@@ -74,13 +74,13 @@ export default function JobDetailHeader({ job, mode, onClose, headerActions, cla
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <StatusBadge status={job.status} />
               {typeof job.skillsGap?.matchScore === "number" ? (
-                <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 font-mono text-[11px] font-bold" style={{ color: scoreColor(job.skillsGap.matchScore) }}>
+                <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 font-mono text-xs font-bold" style={{ color: scoreColor(job.skillsGap.matchScore) }}>
                   HuntFlow fit: {job.skillsGap.matchScore}%{job.skillsGap.fit ? ` · ${job.skillsGap.fit.replace(/_/g, " ")}` : ""}
                 </span>
               ) : typeof job.matchScore === "number" ? (
-                <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 font-mono text-[11px] font-bold text-dim">Stored discovery score: {job.matchScore}%</span>
+                <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 font-mono text-xs font-bold text-dim">Stored discovery score: {job.matchScore}%</span>
               ) : null}
-              {(job.source || sourceHost) && <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 text-[11px] text-dim">Source: {job.source || sourceHost}</span>}
+              {(job.source || sourceHost) && <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1 text-xs text-dim">Source: {job.source || sourceHost}</span>}
             </div>
             <h1 className="max-w-4xl font-display text-2xl font-bold leading-tight text-[var(--paper)] sm:text-3xl">{displayTitle}</h1>
             <p className="mt-1 text-base font-medium text-dim">{displayCompany}</p>

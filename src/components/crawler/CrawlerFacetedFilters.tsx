@@ -90,7 +90,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
           <Filter className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
           <span>Faceted Filters</span>
           {activeCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-[var(--chartreuse)]/20 text-[var(--chartreuse)]">
+            <span className="px-1.5 py-0.5 rounded-full text-[11px] font-mono bg-[var(--chartreuse)]/20 text-[var(--chartreuse)]">
               {activeCount} active
             </span>
           )}
@@ -99,7 +99,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
           <button
             type="button"
             onClick={onClear}
-            className="flex items-center gap-1 text-[11px] text-[var(--paper-dim)] hover:text-[var(--paper)] transition-colors cursor-pointer"
+            className="flex items-center gap-1 text-xs text-[var(--paper-dim)] hover:text-[var(--paper)] transition-colors cursor-pointer"
           >
             <X className="h-3 w-3" />
             <span>Clear filters</span>
@@ -110,7 +110,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Regions */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
+          <label className="text-xs font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
             <Globe className="h-3 w-3 text-sky-400" />
             <span>Region</span>
           </label>
@@ -123,7 +123,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleRegion(r)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
+                    "px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                     active
                       ? "bg-[var(--sky)]/20 text-[var(--sky)] border border-[var(--sky)]/40"
                       : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
@@ -138,7 +138,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
 
         {/* Work Mode */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
+          <label className="text-xs font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
             <Briefcase className="h-3 w-3 text-emerald-400" />
             <span>Work Mode</span>
           </label>
@@ -151,7 +151,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleWorkMode(m.value)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
+                    "px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                     active
                       ? "bg-[var(--chartreuse)]/20 text-[var(--chartreuse)] border border-[var(--chartreuse)]/40"
                       : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
@@ -166,7 +166,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
 
         {/* Seniority */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
+          <label className="text-xs font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
             <Award className="h-3 w-3 text-amber-400" />
             <span>Seniority</span>
           </label>
@@ -179,7 +179,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
                   type="button"
                   onClick={() => toggleSeniority(s.value)}
                   className={cn(
-                    "px-2 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer",
+                    "px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
                     active
                       ? "bg-[var(--amber)]/20 text-[var(--amber)] border border-[var(--amber)]/40"
                       : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
@@ -194,7 +194,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
 
         {/* Visa & Salary Signals */}
         <div className="space-y-1.5">
-          <label className="text-[11px] font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
+          <label className="text-xs font-medium text-[var(--paper-dim)] flex items-center gap-1.5">
             <Shield className="h-3 w-3 text-purple-400" />
             <span>Visa & Compensation</span>
           </label>
@@ -203,7 +203,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={toggleVisa}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer",
                 filters.visaSignals?.includes("explicit")
                   ? "bg-[var(--violet)]/20 text-[var(--violet)] border border-[var(--violet)]/40"
                   : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
@@ -216,7 +216,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={() => onChange({ ...filters, salaryMin: filters.salaryMin ? undefined : 120000 })}
               className={cn(
-                "px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer",
+                "px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer",
                 filters.salaryMin
                   ? "bg-[var(--chartreuse)]/20 text-[var(--chartreuse)] border border-[var(--chartreuse)]/40"
                   : "bg-white/[0.03] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.06] border border-transparent"
@@ -231,7 +231,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
 
       {/* Tech tags bar */}
       <div className="pt-2 border-t border-white/[0.04] flex flex-wrap items-center gap-1.5">
-        <span className="text-[10px] uppercase tracking-wider text-[var(--paper-dim)] font-mono mr-1">Skills:</span>
+        <span className="text-[11px] text-[var(--paper-dim)] font-mono mr-1">Skills:</span>
         {POPULAR_TECH_TAGS.map((tag) => {
           const active = filters.techTags?.includes(tag);
           return (
@@ -240,7 +240,7 @@ export function CrawlerFacetedFilters({ filters, onChange, onClear, className }:
               type="button"
               onClick={() => toggleTechTag(tag)}
               className={cn(
-                "px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors cursor-pointer",
+                "px-2 py-0.5 rounded-md text-xs font-mono transition-colors cursor-pointer",
                 active
                   ? "bg-[var(--chartreuse)] text-[var(--ink)] font-semibold"
                   : "bg-white/[0.04] text-[var(--paper-dim)] hover:text-[var(--paper)] hover:bg-white/[0.08]"

@@ -36,7 +36,7 @@ export default function AIStatusBadge({
     <div
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full border font-mono transition-all select-none",
-        size === "sm" ? "px-2.5 py-0.5 text-[10px]" : "px-3 py-1 text-xs",
+        size === "sm" ? "px-2.5 py-0.5 text-[11px]" : "px-3 py-1 text-xs",
         isLive
           ? "border-[var(--chartreuse)]/35 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
           : "border-[var(--amber)]/35 bg-[var(--amber)]/10 text-[var(--amber)]",
@@ -62,7 +62,7 @@ export default function AIStatusBadge({
         <>
           <Cpu className="h-3 w-3 text-[var(--amber)]" />
           <span className="font-semibold tracking-wide">Deterministic rules</span>
-          <span className="rounded bg-[var(--amber)]/20 px-1 py-0.5 text-[10px] font-bold uppercase text-[var(--amber)]">
+          <span className="rounded bg-[var(--amber)]/20 px-1 py-0.5 text-[11px] font-bold text-[var(--amber)]">
             Local
           </span>
         </>

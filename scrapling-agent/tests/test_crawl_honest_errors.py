@@ -71,7 +71,7 @@ FIXTURE_SOURCES = {
             "id": "hn_who_is_hiring",
             "name": "Hacker News Who Is Hiring",
             "channel": "community",
-            "connector": "html_posts",
+            "connector": "hn_hiring",
             "regions": ["americas", "global"],
             "capabilities": ["search"],
             "crawlPolicy": "automatic",

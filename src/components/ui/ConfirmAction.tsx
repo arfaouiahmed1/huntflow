@@ -68,11 +68,11 @@ export const ConfirmAction = forwardRef<HTMLDivElement, ConfirmActionProps>(
         onClick={(e) => e.stopPropagation()}
         {...props}
       >
-        {prompt && <span className="text-[11px] text-dim">{prompt}</span>}
+        {prompt && <span className="text-xs text-dim">{prompt}</span>}
         <button
           type="button"
           onClick={() => setArmed(false)}
-          className="cursor-pointer rounded-lg border border-line px-2 py-1 text-[11px] font-medium text-dim transition-colors hover:text-[var(--paper)]"
+          className="cursor-pointer rounded-lg border border-line px-2 py-1 text-xs font-medium text-dim transition-colors hover:text-[var(--paper)]"
         >
           {cancelLabel}
         </button>
@@ -82,7 +82,7 @@ export const ConfirmAction = forwardRef<HTMLDivElement, ConfirmActionProps>(
             setArmed(false);
             void onConfirm();
           }}
-          className="cursor-pointer rounded-lg bg-[var(--coral)] px-2.5 py-1 text-[11px] font-bold text-[var(--ink)] transition-opacity hover:opacity-90"
+          className="cursor-pointer rounded-lg bg-[var(--coral)] px-2.5 py-1 text-xs font-bold text-[var(--ink)] transition-opacity hover:opacity-90"
         >
           {confirmLabel}
         </button>

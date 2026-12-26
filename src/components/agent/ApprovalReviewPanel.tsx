@@ -67,9 +67,9 @@ export default function ApprovalReviewPanel({
           <p className="flex items-center gap-2 text-xs font-bold text-[var(--paper)]">
             <ShieldAlert className="h-4 w-4 text-[var(--amber)]" /> {header}
           </p>
-          {description && <p className="mt-1 text-[10px] text-dim">{description}</p>}
+          {description && <p className="mt-1 text-[11px] text-dim">{description}</p>}
         </div>
-        <span className="rounded-full bg-[var(--amber)]/20 px-2 py-0.5 font-mono text-[9px] font-bold text-[var(--amber)]">
+        <span className="rounded-full bg-[var(--amber)]/20 px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--amber)]">
           {stateLabel}
         </span>
       </div>
@@ -86,10 +86,10 @@ export default function ApprovalReviewPanel({
       <Checkbox
         checked={submitAcknowledged}
         onChange={onSubmitAcknowledgedChange}
-        className="items-start text-[11px] leading-relaxed text-dim [&_span]:!text-dim"
+        className="items-start text-xs leading-relaxed text-dim [&_span]:!text-dim"
         boxClassName="mt-0.5"
       >
-        <span className="text-[11px] leading-relaxed text-dim">{acknowledgement}</span>
+        <span className="text-xs leading-relaxed text-dim">{acknowledgement}</span>
       </Checkbox>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -103,7 +103,7 @@ export default function ApprovalReviewPanel({
           type="button"
           disabled={isResuming}
           onClick={onSkip}
-          className="ml-auto px-2 text-[11px] text-dim hover:text-[var(--coral)]"
+          className="ml-auto px-2 text-xs text-dim hover:text-[var(--coral)]"
         >
           Skip application
         </button>

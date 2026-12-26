@@ -251,7 +251,6 @@ export default function InterviewsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/interviews</p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">Interview Command</h1>
           <p className="mt-1 text-sm text-dim">Every conversation scheduled, prepped, and reviewed.</p>
         </div>
@@ -365,15 +364,15 @@ export default function InterviewsPage() {
                   {i.prep && i.prep.length > 0 && (
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {i.prep.map((p) => (
-                        <span key={p} className="rounded-full border border-[var(--line)] bg-white/[0.02] px-2.5 py-1 text-[10px] text-dim">
+                        <span key={p} className="rounded-full border border-[var(--line)] bg-white/[0.02] px-2.5 py-1 text-[11px] text-dim">
                           {p}
                         </span>
                       ))}
                     </div>
                   )}
-                  {i.notes && <p className="mt-2 text-[11px] leading-relaxed text-dim">{i.notes}</p>}
+                  {i.notes && <p className="mt-2 text-xs leading-relaxed text-dim">{i.notes}</p>}
                   {i.review && (
-                    <p className="mt-2 rounded-lg border border-[var(--line)]/50 bg-white/[0.02] px-3 py-2 text-[11px] leading-relaxed text-[var(--paper)]/80">
+                    <p className="mt-2 rounded-lg border border-[var(--line)]/50 bg-white/[0.02] px-3 py-2 text-xs leading-relaxed text-[var(--paper)]/80">
                       <span className="font-bold text-dim">REVIEW · </span>
                       {i.review}
                     </p>
@@ -389,7 +388,7 @@ export default function InterviewsPage() {
       <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? "Prepare / edit interview" : "Schedule interview"} wide>
         <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Linked application</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Linked application</span>
                   <Select
                     value={form.jobId || undefined}
                     onChange={(v) => setForm({ ...form, jobId: v })}
@@ -402,7 +401,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Title</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Title</span>
                   <input
                     value={form.title}
                     onChange={(e) => setForm({ ...form, title: e.target.value })}
@@ -411,7 +410,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Type</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Type</span>
                   <Select
                     value={form.type}
                     onChange={(v) => setForm({ ...form, type: v })}
@@ -424,7 +423,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">When</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">When</span>
                   <DateTimeField
                     value={form.scheduledAt}
                     onChange={(v) => setForm({ ...form, scheduledAt: v })}
@@ -433,7 +432,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Duration (min)</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Duration (min)</span>
                   <input
                     type="number"
                     min={15}
@@ -444,7 +443,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Location / link</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Location / link</span>
                   <input
                     value={form.location}
                     onChange={(e) => setForm({ ...form, location: e.target.value })}
@@ -453,7 +452,7 @@ export default function InterviewsPage() {
                   />
                 </label>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Prep checklist</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Prep checklist</span>
                   <div className="space-y-1.5 rounded-lg border border-[var(--line)] bg-white/[0.02] p-3">
                     {PREP_SUGGESTIONS.map((p) => (
                       <button key={p} onClick={() => togglePrep(p)} className="flex w-full items-center gap-2 text-left text-xs text-dim hover:text-[var(--paper)]">
@@ -468,7 +467,7 @@ export default function InterviewsPage() {
                   </div>
                 </label>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Notes</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Notes</span>
                   <textarea
                     value={form.notes}
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}
@@ -489,7 +488,7 @@ export default function InterviewsPage() {
       {/* Review modal */}
       <Modal open={!!reviewing} onClose={() => setReviewing(null)} title="Post-interview review">
         <div className="py-1">
-                <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">How did it go?</p>
+                <p className="mb-2 text-[11px] font-semibold text-dim">How did it go?</p>
                 <div className="mb-4 flex gap-1.5">
                   {[1, 2, 3, 4, 5].map((n) => (
                     <button
@@ -505,7 +504,7 @@ export default function InterviewsPage() {
                   ))}
                 </div>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">What happened?</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">What happened?</span>
                   <textarea
                     value={reviewText}
                     onChange={(e) => setReviewText(e.target.value)}

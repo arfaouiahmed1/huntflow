@@ -194,12 +194,12 @@ export default function AgentLiveConsole({
       {/* Live header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <p className="flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+          <p className="flex items-center gap-2 font-mono text-[11px] font-semibold text-dim">
             <Radio className={cn("h-4 w-4", activeRuns.length > 0 ? "animate-pulse text-[var(--chartreuse)]" : "text-dim")} />
             {title}
           </p>
           {activeRuns.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[9px] font-bold text-[var(--chartreuse)]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--chartreuse)]">
               <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[var(--chartreuse)]" />
               {activeRuns.length} ACTIVE WORKER{activeRuns.length > 1 ? "S" : ""}
             </span>
@@ -207,7 +207,7 @@ export default function AgentLiveConsole({
         </div>
         <span
           className={cn(
-            "font-mono text-[10px] font-bold",
+            "font-mono text-[11px] font-bold",
             online === null ? "text-dim" : online ? "text-[var(--chartreuse)]" : "text-[var(--coral)]"
           )}
         >
@@ -234,9 +234,9 @@ export default function AgentLiveConsole({
                   <p className="truncate text-xs font-bold text-[var(--paper)]">
                     {r.label || r.kind}
                   </p>
-                  <p className="truncate font-mono text-[10px] text-dim">{r.url}</p>
+                  <p className="truncate font-mono text-[11px] text-dim">{r.url}</p>
                 </div>
-                <div className="text-right font-mono text-[10px] shrink-0">
+                <div className="text-right font-mono text-[11px] shrink-0">
                   <span className="text-[var(--chartreuse)]">⏱ <Elapsed run={r} /></span>
                   <span className="block text-dim">{r.events} events</span>
                 </div>
@@ -255,7 +255,7 @@ export default function AgentLiveConsole({
             <span className="h-2.5 w-2.5 rounded-full bg-[var(--amber)]/70" />
             <span className="h-2.5 w-2.5 rounded-full bg-[var(--chartreuse)]/70" />
           </span>
-          <span className="ml-2 flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.2em] text-dim">
+          <span className="ml-2 flex items-center gap-1.5 font-mono text-[11px] text-dim">
             <Terminal className="h-3.5 w-3.5" /> scrapling — agent console
           </span>
           <div className="ml-auto flex gap-1">
@@ -264,7 +264,7 @@ export default function AgentLiveConsole({
                 key={k}
                 onClick={() => setFilter(k)}
                 className={cn(
-                  "rounded-md border px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-wider transition-colors",
+                  "rounded-md border px-2 py-1 font-mono text-[11px] font-bold transition-colors",
                   filter === k
                     ? "border-[var(--chartreuse)]/50 bg-[var(--chartreuse)]/15 text-[var(--chartreuse)]"
                     : "border-transparent text-dim hover:text-[var(--paper)]"
@@ -281,23 +281,23 @@ export default function AgentLiveConsole({
         <div
           ref={logRef}
           onScroll={onScroll}
-          className="max-h-[340px] space-y-0.5 overflow-y-auto px-4 py-3 font-mono text-[11px] leading-relaxed"
+          className="max-h-[340px] space-y-0.5 overflow-y-auto px-4 py-3 font-mono text-xs leading-relaxed"
         >
           {events.length === 0 ? (
-            <p className="py-8 text-center text-[11px] text-dim/70">
+            <p className="py-8 text-center text-xs text-dim/70">
               {online === false
                 ? "Agent offline — start it with:  uv run uvicorn server:app --port 8001"
                 : "No activity yet. Start a crawl or supervised browser run to populate this feed."}
             </p>
           ) : shown.length === 0 ? (
-            <p className="py-8 text-center text-[11px] text-dim/70">No {filter} events logged.</p>
+            <p className="py-8 text-center text-xs text-dim/70">No {filter} events logged.</p>
           ) : (
             shown.map((e) => {
               const style = KIND_STYLE[e.kind];
               const Icon = style.icon;
               return (
                 <div key={e.id} className="flex items-baseline gap-2.5">
-                  <span className="shrink-0 text-[10px] tabular-nums text-dim/60">{e.ts}</span>
+                  <span className="shrink-0 text-[11px] tabular-nums text-dim/60">{e.ts}</span>
                   <Icon className="mt-0.5 h-3 w-3 shrink-0" style={{ color: style.color }} />
                   <span className="text-[var(--paper)]/90" style={e.kind === "shot" ? { color: style.color } : undefined}>
                     {e.message}
@@ -308,7 +308,7 @@ export default function AgentLiveConsole({
           )}
           {active && (
             <div className="flex items-baseline gap-2.5 pt-1 text-[var(--chartreuse)]/80">
-              <span className="shrink-0 text-[10px] tabular-nums text-dim/60">{new Date().toLocaleTimeString()}</span>
+              <span className="shrink-0 text-[11px] tabular-nums text-dim/60">{new Date().toLocaleTimeString()}</span>
               <Loader2 className="h-3 w-3 animate-spin" />
               <span className="animate-pulse">waiting on next step…</span>
             </div>
@@ -337,7 +337,7 @@ export default function AgentLiveConsole({
                 <span className="flex items-center gap-2 font-mono font-bold text-[var(--sky)]">
                   <Camera className="h-4 w-4" /> Live Browser Snapshot
                   {lightboxSrc.includes("cloudinary") && (
-                    <span className="rounded bg-[var(--chartreuse)]/20 px-1.5 py-0.5 text-[9px] text-[var(--chartreuse)]">
+                    <span className="rounded bg-[var(--chartreuse)]/20 px-1.5 py-0.5 text-[11px] text-[var(--chartreuse)]">
                       Cloudinary CDN
                     </span>
                   )}
@@ -365,7 +365,7 @@ export default function AgentLiveConsole({
       {/* Screenshot strip */}
       {screenshots.length > 0 && (
         <div>
-          <p className="mb-2 flex items-center gap-2 font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+          <p className="mb-2 flex items-center gap-2 font-mono text-[11px] font-semibold text-dim">
             <Camera className="h-4 w-4 text-[var(--sky)]" /> Snapshots — {screenshots.length}
           </p>
           <div ref={stripRef} className="flex gap-3 overflow-x-auto pb-2">
@@ -386,7 +386,7 @@ export default function AgentLiveConsole({
                     className="h-28 w-44 object-cover"
                   />
                   {shot.cloudinary && (
-                    <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[8px] font-bold uppercase tracking-wider text-[var(--chartreuse)]">
+                    <span className="absolute left-1.5 top-1.5 rounded-md bg-black/60 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--chartreuse)]">
                       Cloudinary
                     </span>
                   )}
@@ -404,11 +404,11 @@ export default function AgentLiveConsole({
       {runs.length > 0 && (
         <div className="overflow-hidden rounded-2xl border border-[var(--line)]">
           <div className="flex items-center justify-between border-b border-[var(--line)] bg-white/[0.02] px-4 py-2.5">
-            <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">Run history</p>
+            <p className="font-mono text-[11px] font-semibold text-dim">Run history</p>
             <button
               onClick={() => setSelectedRun("all")}
               className={cn(
-                "rounded-md border px-2 py-1 font-mono text-[9px] font-bold uppercase tracking-wider",
+                "rounded-md border px-2 py-1 font-mono text-[11px] font-bold",
                 selectedRun === "all"
                   ? "border-[var(--sky)]/50 bg-[var(--sky)]/10 text-[var(--sky)]"
                   : "border-[var(--line)] text-dim hover:text-[var(--paper)]"
@@ -438,14 +438,14 @@ export default function AgentLiveConsole({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold text-[var(--paper)]">{run.label || run.kind}</p>
-                  <p className="truncate font-mono text-[10px] text-dim">{run.url}</p>
+                  <p className="truncate font-mono text-[11px] text-dim">{run.url}</p>
                 </div>
-                <span className="font-mono text-[10px] text-dim">
+                <span className="font-mono text-[11px] text-dim">
                   {run.finished && run.started_ts ? elapsed(run) : run.status === "running" ? "in progress" : elapsed(run)}
                 </span>
                 <span
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider",
+                    "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold",
                     run.status === "success" || run.status === "applied"
                       ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                       : run.status === "failed"
@@ -468,7 +468,7 @@ export default function AgentLiveConsole({
       {online === false && (
         <div className="flex items-center gap-3 rounded-xl border border-[var(--coral)]/25 bg-[var(--coral)]/5 px-4 py-3">
           <Activity className="h-4 w-4 text-[var(--coral)]" />
-          <p className="font-mono text-[10px] text-[var(--coral)]">
+          <p className="font-mono text-[11px] text-[var(--coral)]">
             Agent offline — nothing to watch. Start it with: uv run uvicorn server:app --port 8001
           </p>
         </div>

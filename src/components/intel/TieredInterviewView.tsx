@@ -21,7 +21,7 @@ export default function TieredInterviewView({ prep }: { prep: TieredInterviewPre
           <h4 className="font-display text-sm font-semibold text-[var(--paper)]">Multi-Tier STAR Interview Preparation</h4>
           <p className="mt-0.5 text-xs text-dim">Structured across 3 distinct interview rounds with tailored STAR guides and probes.</p>
         </div>
-        <span className="rounded-full border border-[var(--violet)]/30 bg-[var(--violet)]/10 px-3 py-1 font-mono text-[11px] font-bold text-[var(--violet)]">
+        <span className="rounded-full border border-[var(--violet)]/30 bg-[var(--violet)]/10 px-3 py-1 font-mono text-xs font-bold text-[var(--violet)]">
           {prep.totalQuestions} Questions · {prep.vaultAnchorsCount} Vault Anchors
         </span>
       </div>
@@ -43,7 +43,7 @@ export default function TieredInterviewView({ prep }: { prep: TieredInterviewPre
               )}
             >
               <span>{tierLabels[tier].label}</span>
-              <span className="rounded-full bg-black/40 px-2 py-0.5 font-mono text-[10px] text-dim">{count}</span>
+              <span className="rounded-full bg-black/40 px-2 py-0.5 font-mono text-[11px] text-dim">{count}</span>
             </button>
           );
         })}
@@ -54,21 +54,21 @@ export default function TieredInterviewView({ prep }: { prep: TieredInterviewPre
           <div key={q.id || idx} className="rounded-2xl border border-[var(--line)] bg-white/[0.02] p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--violet)]">
+                <span className="font-mono text-[11px] font-bold text-[var(--violet)]">
                   Topic: {q.topic}
                 </span>
                 <p className="text-sm font-semibold leading-relaxed text-[var(--paper)]">{q.question}</p>
               </div>
               {q.vaultAnchor && (
-                <span className="shrink-0 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[10px] font-mono text-[var(--chartreuse)]">
+                <span className="shrink-0 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2.5 py-1 text-[11px] font-mono text-[var(--chartreuse)]">
                   ⚓ {q.vaultAnchor}
                 </span>
               )}
             </div>
 
             <div className="rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/50 p-4 space-y-2 text-xs">
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-dim">STAR Answering Strategy</p>
-              <div className="grid gap-2 sm:grid-cols-2 text-[11px] leading-relaxed">
+              <p className="font-mono text-[11px] font-bold text-dim">STAR Answering Strategy</p>
+              <div className="grid gap-2 sm:grid-cols-2 text-xs leading-relaxed">
                 <div><span className="font-semibold text-[var(--paper)]">Situation:</span> <span className="text-dim">{q.starGuidance.situation}</span></div>
                 <div><span className="font-semibold text-[var(--paper)]">Task:</span> <span className="text-dim">{q.starGuidance.task}</span></div>
                 <div><span className="font-semibold text-[var(--paper)]">Action:</span> <span className="text-dim">{q.starGuidance.action}</span></div>
@@ -78,8 +78,8 @@ export default function TieredInterviewView({ prep }: { prep: TieredInterviewPre
 
             {q.followUpProbes.length > 0 && (
               <div className="space-y-1.5 text-xs">
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-dim">Expected Follow-Up Probes</p>
-                <ul className="list-disc pl-4 space-y-1 text-dim text-[11px]">
+                <p className="font-mono text-[11px] font-bold text-dim">Expected Follow-Up Probes</p>
+                <ul className="list-disc pl-4 space-y-1 text-dim text-xs">
                   {q.followUpProbes.map((probe, pIdx) => (
                     <li key={pIdx}>{probe}</li>
                   ))}

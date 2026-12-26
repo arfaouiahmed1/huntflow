@@ -101,12 +101,12 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
             <ArrowLeftRight className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
             <span>SyncTeX</span>
             {highlightBlock && (
-              <span className="ml-1 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--chartreuse)]">
+              <span className="ml-1 rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-2 py-0.5 font-mono text-[11px] text-[var(--chartreuse)]">
                 {highlightBlock}
               </span>
             )}
           </div>
-          <span className="font-mono text-[10px] text-dim flex items-center gap-1">
+          <span className="font-mono text-[11px] text-dim flex items-center gap-1">
             <MapPin className="h-3 w-3" /> forward | reverse
           </span>
         </div>
@@ -123,7 +123,7 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
           >
             {forwardBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Crosshair className="h-3.5 w-3.5" />}
             <span>Jump to PDF</span>
-            <span className="hidden font-mono text-[10px] opacity-60 sm:inline">forward</span>
+            <span className="hidden font-mono text-[11px] opacity-60 sm:inline">forward</span>
           </Button>
 
           <Button
@@ -137,12 +137,12 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
           >
             {reverseBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCode className="h-3.5 w-3.5" />}
             <span>Jump to source</span>
-            <span className="hidden font-mono text-[10px] opacity-60 sm:inline">reverse</span>
+            <span className="hidden font-mono text-[11px] opacity-60 sm:inline">reverse</span>
           </Button>
         </div>
 
         {(forwardRes || reverseRes) && (
-          <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[10px] leading-relaxed">
+          <div className="mt-2 grid grid-cols-2 gap-2 font-mono text-[11px] leading-relaxed">
             {forwardRes && (
               <div
                 data-testid="synctex-forward-result"
@@ -173,7 +173,7 @@ const SynctexViewer = forwardRef<HTMLDivElement, SynctexViewerProps>(
         )}
 
         {!token && (
-          <p className="mt-2 font-mono text-[10px] leading-relaxed text-dim">
+          <p className="mt-2 font-mono text-[11px] leading-relaxed text-dim">
             Compile the document to get a SyncTeX token. Forward jumps source line → PDF page; reverse jumps PDF point → source line.
           </p>
         )}

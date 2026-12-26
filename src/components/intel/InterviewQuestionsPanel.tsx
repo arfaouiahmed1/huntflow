@@ -67,7 +67,7 @@ export default function InterviewQuestionsPanel({ job }: { job: JobApplication }
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-dim">
+        <p className="text-[11px] font-semibold text-dim">
           {questions.length} questions · 3 technical · 2 behavioral · 1 culture
         </p>
         <Button variant="ghost" size="sm" onClick={run} loading={loading}>
@@ -88,7 +88,7 @@ export default function InterviewQuestionsPanel({ job }: { job: JobApplication }
             className="flex w-full items-start gap-3 p-4 text-left transition-colors hover:bg-white/[0.02]"
           >
             <span
-              className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg font-mono text-[10px] font-bold"
+              className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-lg font-mono text-[11px] font-bold"
               style={{ background: `${catColor[q.category]}1a`, color: catColor[q.category] }}
             >
               {q.category === "technical" ? "T" : q.category === "behavioral" ? "B" : "C"}
@@ -96,8 +96,8 @@ export default function InterviewQuestionsPanel({ job }: { job: JobApplication }
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold leading-snug text-[var(--paper)]">{q.question}</p>
               <div className="mt-1.5 flex items-center gap-2">
-                <span className={cn("text-[10px] font-bold uppercase", diffColor[q.difficulty])}>{q.difficulty}</span>
-                <span className="text-[10px] capitalize text-dim">{q.category}</span>
+                <span className={cn("text-[11px] font-bold capitalize", diffColor[q.difficulty])}>{q.difficulty}</span>
+                <span className="text-[11px] capitalize text-dim">{q.category}</span>
               </div>
             </div>
             <ChevronDown
@@ -110,14 +110,14 @@ export default function InterviewQuestionsPanel({ job }: { job: JobApplication }
               <div className="flex gap-2.5">
                 <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-[var(--amber)]" />
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-dim">Prep Tip</p>
+                  <p className="text-[11px] font-bold text-dim">Prep Tip</p>
                   <p className="mt-0.5 text-xs leading-relaxed text-[var(--paper)]/85">{q.hint}</p>
                 </div>
               </div>
               <div className="flex gap-2.5">
                 <Target className="mt-0.5 h-4 w-4 shrink-0 text-[var(--chartreuse)]" />
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-dim">Strong Answer Covers</p>
+                  <p className="text-[11px] font-bold text-dim">Strong Answer Covers</p>
                   <p className="mt-0.5 whitespace-pre-line text-xs leading-relaxed text-[var(--paper)]/85">{q.idealAnswer}</p>
                 </div>
               </div>

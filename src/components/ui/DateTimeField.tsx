@@ -145,7 +145,7 @@ export default function DateTimeField({
         <div className="absolute left-0 top-full z-50 mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 shadow-2xl">
           <Calendar value={datePart} onChange={updateDate} />
           <div className="mt-3 flex items-center gap-2 border-t border-[var(--line)] pt-3">
-            <span className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-dim">
+            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-dim">
               <Clock className="h-3.5 w-3.5 text-[var(--chartreuse)]" /> Time
             </span>
             <div className="ml-auto flex items-center gap-1.5">
@@ -154,7 +154,7 @@ export default function DateTimeField({
               <Select value={minute} onChange={(v) => updateTime(hour, v)} options={minuteOptions} ariaLabel="Minute" className="w-20" />
             </div>
           </div>
-          <p className="mt-2 text-[10px] leading-relaxed text-dim/70">Pick a day, then adjust hour & minute. Clear to leave unscheduled.</p>
+          <p className="mt-2 text-[11px] leading-relaxed text-dim/70">Pick a day, then adjust hour & minute. Clear to leave unscheduled.</p>
         </div>
       )}
     </div>

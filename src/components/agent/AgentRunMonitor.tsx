@@ -27,7 +27,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
   const failed = controller.terminalStatus === "failed";
 
   return (
-    <section className="space-y-8 rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/70 p-6 sm:p-8 shadow-[0_8px_40px_rgba(0,0,0,0.12)]">
+    <section className="space-y-8 rounded-[1.75rem] border border-[var(--line)] bg-[var(--ink-card)]/70 p-6 sm:p-8">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-6">
         <div className="flex items-center gap-2.5">
           <span
@@ -54,7 +54,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
           </span>
           <div>
             <p className="text-sm font-bold text-[var(--paper)]">Run view — {job.title}</p>
-            <p role="status" aria-live="polite" className="text-[11px] text-dim">
+            <p role="status" aria-live="polite" className="text-xs text-dim">
               {controller.running
                 ? `${doneCount}/${AGENT_STEPS.length} steps done · live`
                 : controller.terminalStatus
@@ -110,7 +110,7 @@ export default function AgentRunMonitor({ job, submit, region, onFinished }: Age
             />
           )}
           {!controller.running && !controller.reasoning.length && !pausedForReview && (
-            <div className="rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-8 text-center text-xs leading-relaxed text-dim">Hit <span className="font-semibold text-[var(--paper)]">Run supervised pipeline</span> — each of the 11 agents will populate a spacious, copy-ready card (company intel, ATS, resume, letter, interview, salary, outreach).</div>
+            <div className="rounded-2xl border border-dashed border-[var(--line)] bg-white/[0.02] p-8 text-center text-xs leading-relaxed text-dim">Hit <span className="font-semibold text-[var(--paper)]">Run supervised pipeline</span> — the company research, resume fit, cover letter and ATS check appear here, ready to copy.</div>
           )}
         </div>
       </div>

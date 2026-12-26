@@ -153,6 +153,25 @@ export function migrate(database: DatabaseSync) {
       cost_est REAL NOT NULL DEFAULT 0,
       error TEXT
     );
+    CREATE TABLE IF NOT EXISTS bg_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      task TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'queued',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      run_after TEXT NOT NULL DEFAULT (datetime('now')),
+      locked_until TEXT,
+      summary TEXT,
+      error TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      finished_at TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_bg_jobs_pending ON bg_jobs(task) WHERE status IN ('queued', 'running');
+    CREATE TABLE IF NOT EXISTS llm_cache (
+      key TEXT PRIMARY KEY,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      hits INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS memory (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       kind TEXT NOT NULL DEFAULT 'note',

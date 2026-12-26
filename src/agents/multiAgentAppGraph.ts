@@ -1,15 +1,11 @@
 import { Annotation, Command, END, interrupt, StateGraph, START } from "@langchain/langgraph";
 import { UserProfile, JobApplication, AutoApplyLog, CompanyResearch } from "@/types";
-import { RegionCode, auditRegionalCompliance } from "@/lib/agents/regionalNorms";
+import { RegionCode, auditRegionalCompliance, getRegionalRules } from "@/lib/agents/regionalNorms";
 import {
   executeCompanyIntelTool,
-  executeRegionalNormsTool,
-  executePiiSanitizerTool,
   executeResumeCVTailorTool,
   executeLetterTailorTool,
   executeInterviewPrepTool,
-  executeSalaryIntelTool,
-  executeOutreachEmailTool,
   executeAtsAuditTool,
 } from "@/lib/agents/tools/multiAgentTools";
 import { SqliteCheckpointSaver } from "@/lib/agents/checkpointer";
@@ -83,7 +79,6 @@ export const MultiAgentState = Annotation.Root({
   tailoredPitch: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   interviewPrepTopics: Annotation<string[]>({ reducer: (_a, b) => b ?? [], default: () => [] }),
   salaryEstimate: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
-  outreachSubject: Annotation<string>({ reducer: (_a, b) => b, default: () => "" }),
   
   // Phase 3 Audit & Execution
   atsScore: Annotation<number>({ reducer: (_a, b) => b, default: () => 0 }),
@@ -120,7 +115,7 @@ function llmProfileFor(state: typeof MultiAgentState.State, freshProfile: UserPr
 async function companyIntelNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "🔍 Agent #2 (CompanyIntel) retrieving source-backed company facts and current news...", type: "info" });
+  logs.push({ timestamp: ts(), message: "🔍 CompanyIntel: retrieving source-backed company facts and current news...", type: "info" });
   
   const res = await executeCompanyIntelTool({
     company: state.job.company,
@@ -157,107 +152,53 @@ async function companyIntelNode(state: typeof MultiAgentState.State) {
   };
 }
 
-async function regionalNormsNode(state: typeof MultiAgentState.State) {
+/** Everything that rules can answer: regional conventions, posted pay and PII redaction. */
+async function screenNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const logs: AutoApplyLog[] = [];
   const region = state.targetRegion || "US";
-  logs.push({ timestamp: ts(), message: `🌍 Agent #3 (RegionalNorms) loading standards for region ${region}...`, type: "info" });
-  logs.push({ timestamp: ts(), message: `🔍 Searching web for ${region} resume norms 2025 via sidecar /scrape...`, type: "info" });
-  const res = await executeRegionalNormsTool({ region });
-  const meta = (res as { meta?: { searchPerformed?: boolean; llmUsed?: boolean; searchSnippet?: string | null } }).meta;
-  if (meta?.searchPerformed) {
-    logs.push({
-      timestamp: ts(),
-      message: `🔍 Web search for ${region} resume norms 2025 completed${meta.searchSnippet ? ": snippet captured" : " (fallback)"} via sidecar /scrape`,
-      type: "info",
-    });
+  const rules = getRegionalRules(region);
+  logs.push({ timestamp: ts(), message: `${rules.name} conventions applied (template ${rules.recommendedTemplate}).`, type: "info" });
+
+  const { sanitizedProfile, redactedFields, hasRedactions } = sanitizeProfileForLLM(freshProfile);
+  if (redactedFields.length > 0) {
+    logs.push({ timestamp: ts(), message: `Kept out of model prompts: ${redactedFields.join(", ")}.`, type: "info" });
   }
-  if (meta?.llmUsed) {
+  if (hasRedactions) {
     logs.push({
       timestamp: ts(),
-      message: `🤖 LLM reasoning applied for ${region} regional norms (2025) — template ${res.rules.recommendedTemplate}`,
-      type: "info",
-    });
-  } else {
-    logs.push({
-      timestamp: ts(),
-      message: `⚙️ LLM unavailable — using validated fallback rules for ${region} (template ${res.rules.recommendedTemplate})`,
+      message: "A government ID or date of birth is in your profile. It must never appear in a generated document.",
       type: "warning",
     });
   }
-  logs.push({ timestamp: ts(), message: `📋 Formatting rules set for ${res.rules.name} (Template: ${res.rules.recommendedTemplate})`, type: "info" });
+
+  const { extractedSalary } = evaluateAdaptiveRouting({
+    salary: (state.job as { salary?: string }).salary,
+    jobDescription: state.job.jobDescription,
+    location: state.job.location,
+    targetRegion: region,
+  });
+  logs.push({
+    timestamp: ts(),
+    message: extractedSalary ? `Posted salary: ${extractedSalary}.` : "The posting states no salary; none is guessed.",
+    type: "info",
+  });
+
   return {
     profile: freshProfile,
-    regionalRules: res.rules as unknown as Record<string, unknown>,
-    recommendedTemplate: res.rules.recommendedTemplate,
+    sanitizedProfile,
+    regionalRules: rules as unknown as Record<string, unknown>,
+    recommendedTemplate: rules.recommendedTemplate,
+    salaryEstimate: extractedSalary ?? "",
     logs,
   };
-}
-
-async function piiSanitizerNode(state: typeof MultiAgentState.State) {
-  const freshProfile = loadFreshProfile(state.profile);
-  const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "🛡️ Agent #4 (VerificationSanitizer) auditing candidate profile for PII compliance...", type: "info" });
-
-  // Strip/redact PII deterministically before invoking the sanitizer tool so
-  // raw phone/email/address/DOB/demographics never reach an LLM prompt.
-  const { sanitizedProfile, redactedFields, hasRedactions: profileHasRedactions } = sanitizeProfileForLLM(freshProfile);
-  const res = await executePiiSanitizerTool({ content: sanitizedProfile.summary });
-  const { llmUsed, llmReasoning, llmFindings, meta } = res;
-
-  if (typeof res.sanitizedContent === "string" && res.sanitizedContent.trim()) {
-    sanitizedProfile.summary = redactPiiPatterns(res.sanitizedContent).sanitized;
-  }
-
-  if (redactedFields.length > 0) {
-    logs.push({
-      timestamp: ts(),
-      message: `🛡️ Stripped ${redactedFields.length} PII field(s) from LLM-bound profile: ${redactedFields.join(", ")}`,
-      type: "info",
-    });
-  }
-
-  if (llmUsed && llmReasoning) {
-    const safeReasoning = redactPiiPatterns(String(llmReasoning)).sanitized.slice(0, 200);
-    logs.push({ timestamp: ts(), message: `🧠 LLM PII reasoning: ${safeReasoning}`, type: "reasoning" });
-    if (llmFindings && llmFindings.length) {
-      logs.push({ timestamp: ts(), message: `🔍 LLM PII findings: ${llmFindings.join(", ")}`, type: "info" });
-    }
-  } else if (llmUsed) {
-    logs.push({
-      timestamp: ts(),
-      message: `🤖 LLM PII analysis completed — findings: ${llmFindings?.join(", ") || "none"}`,
-      type: "info",
-    });
-  } else {
-    logs.push({ timestamp: ts(), message: "⚙️ LLM unavailable — regex guard enforced (SSN/DOB)", type: "info" });
-  }
-
-  if (meta && (meta.ssnHits || meta.dobHits)) {
-    logs.push({
-      timestamp: ts(),
-      message: `🛡️ Regex guard enforced — ${meta.ssnHits || 0} SSN and ${meta.dobHits || 0} DOB pattern(s) redacted`,
-      type: "info",
-    });
-  }
-
-  if (profileHasRedactions || res.hasRedactions) {
-    logs.push({
-      timestamp: ts(),
-      message:
-        "⚠️ SSN or date-of-birth patterns detected in the profile — these must never appear in generated documents. Full name, contact, and address fields may also be region-restricted.",
-      type: "warning",
-    });
-  }
-
-  return { profile: freshProfile, sanitizedProfile, logs };
 }
 
 async function resumeCVTailorNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const llmProfile = llmProfileFor(state, freshProfile);
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "📄 Agent #5 (ResumeCVTailor) tailoring resume — JD + vault + culture + region template...", type: "info" });
+  logs.push({ timestamp: ts(), message: "📄 ResumeCVTailor: tailoring resume — JD + vault + culture + region template...", type: "info" });
   const res = (await executeResumeCVTailorTool({
     jobTitle: state.job.title,
     company: state.job.company,
@@ -313,7 +254,7 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
   const llmProfile = llmProfileFor(state, freshProfile);
   const cleanSummary = (llmProfile?.summary || "").replace(/\[REDACTED[^\]]*\]/gi, "").replace(/\s+/g, " ").trim();
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "✉️ Agent #6 (LetterTailor) formatting motivational / cover letter etiquette...", type: "info" });
+  logs.push({ timestamp: ts(), message: "✉️ LetterTailor: formatting motivational / cover letter etiquette...", type: "info" });
   logs.push({ timestamp: ts(), message: `🔍 LetterTailor researching company ${state.job.company} + regional etiquette ${state.targetRegion} via sidecar /scrape...`, type: "info" });
 
   const res = (await executeLetterTailorTool({
@@ -324,6 +265,7 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
     kind: "cover_letter",
     userSkills: llmProfile?.skills || [],
     summary: truncateAtWordBoundary(cleanSummary, 400),
+    experience: llmProfile?.experience ?? [],
   })) as Awaited<ReturnType<typeof executeLetterTailorTool>> & {
     body?: string;
     llmUsed?: boolean;
@@ -349,7 +291,7 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
   const summarySnippet = truncateAtWordBoundary(cleanSummary, 180);
   const groundedSkillClause = topSkills ? `maps directly to my experience with ${topSkills}` : `aligns with my background as ${llmProfile?.targetTitle || state.job.title}`;
   const pitch = llmBody
-    ? `${res.salutation}\n\n${llmBody}\n\n${res.closing}`
+    ? `${res.salutation}\n\n${llmBody}\n\n${res.closing}\n${freshProfile.name}`
     : topSkills
       ? `${res.salutation} The ${state.job.title} role at ${state.job.company} ${groundedSkillClause}. ${
           summarySnippet ? summarySnippet + " " : ""
@@ -370,7 +312,11 @@ async function letterTailorNode(state: typeof MultiAgentState.State) {
 async function interviewPrepNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "🎯 Agent #7 (InterviewPrep) STAR topics via sidecar search + companyResearch...", type: "info" });
+  // Preparation is worth a model call only once there is an interview to prepare for.
+  if (jobsRepo.get(state.job.id)?.status !== "interviewing") {
+    return { profile: freshProfile, logs };
+  }
+  logs.push({ timestamp: ts(), message: "🎯 InterviewPrep: STAR topics via sidecar search + companyResearch...", type: "info" });
   logs.push({ timestamp: ts(), message: `🔍 Searching sidecar STAR questions for ${state.job.company} ${state.job.title} + companyResearch via researchCompany...`, type: "info" });
 
   const res = (await executeInterviewPrepTool({
@@ -402,86 +348,11 @@ async function interviewPrepNode(state: typeof MultiAgentState.State) {
   };
 }
 
-async function salaryIntelNode(state: typeof MultiAgentState.State) {
-  const freshProfile = loadFreshProfile(state.profile);
-  const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: `💰 Agent #8 (SalaryIntel) estimating market compensation in ${state.targetRegion}...`, type: "info" });
-  const routing = evaluateAdaptiveRouting({
-    salary: (state.job as { salary?: string }).salary,
-    jobDescription: state.job.jobDescription,
-    location: (state.job as { location?: string }).location,
-    targetRegion: state.targetRegion,
-  });
-  if (routing.shouldSkipSalaryLlm && routing.extractedSalary) {
-    logs.push({
-      timestamp: ts(),
-      message: `Explicit salary detected in posting (${routing.extractedSalary}) — skipped estimation LLM.`,
-      type: "info",
-    });
-    return {
-      profile: freshProfile,
-      salaryEstimate: routing.extractedSalary,
-      logs,
-    };
-  }
-  const res = await executeSalaryIntelTool({
-    jobTitle: state.job.title,
-    company: state.job.company,
-    location: (state.job as { location?: string }).location,
-    region: state.targetRegion,
-    jobDescription: state.job.jobDescription,
-  });
-  if (res.estimatedRange === null) {
-    logs.push({
-      timestamp: ts(),
-      message: `Salary unknown: no disclosed range and no model or search estimate for ${state.job.title} in ${state.targetRegion}; no figure is shown rather than a guess.`,
-      type: "warning",
-    });
-    return { profile: freshProfile, salaryEstimate: "", logs };
-  }
-  const salarySource = (res as { meta?: { source?: string } }).meta?.source || (res.confidence ? `confidence: ${res.confidence}` : "unspecified");
-  logs.push({
-    timestamp: ts(),
-    message: `Salary range recorded: ${res.estimatedRange} (${state.targetRegion}, ${salarySource}).`,
-    type: "info",
-  });
-  return {
-    profile: freshProfile,
-    salaryEstimate: res.estimatedRange,
-    logs,
-  };
-}
-
-async function outreachEmailNode(state: typeof MultiAgentState.State) {
-  const freshProfile = loadFreshProfile(state.profile);
-  const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "📩 Agent #9 (OutreachEmail) generating recruiter outreach template...", type: "info" });
-
-  const res = await executeOutreachEmailTool({
-    type: "linkedin_connect",
-    contactName: "Hiring Manager",
-    company: state.job.company,
-    jobTitle: state.job.title,
-  });
-
-  logs.push({
-    timestamp: ts(),
-    message: `Outreach subject drafted: "${res.suggestedSubject}".`,
-    type: "info",
-  });
-
-  return {
-    profile: freshProfile,
-    outreachSubject: res.suggestedSubject,
-    logs,
-  };
-}
-
 async function atsAuditNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const llmProfile = llmProfileFor(state, freshProfile);
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "📊 Agent #10 (ATSAudit) running deterministic ATS parsing rules...", type: "info" });
+  logs.push({ timestamp: ts(), message: "📊 ATSAudit: running deterministic ATS parsing rules...", type: "info" });
   const formatResume = (profile: UserProfile) => {
     const sections: string[] = [];
     const headerLine = [profile.name, profile.targetTitle, profile.email, profile.phone, profile.location]
@@ -506,6 +377,8 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
     resumeText: sanitizedResume,
     jobDescription: state.job.jobDescription,
     atsType: state.atsType,
+    jobUrl: state.job.url,
+    templateId: state.recommendedTemplate,
   });
   if (res.success === false) {
     // The audit could not run (e.g. empty resume): report that honestly instead of a score.
@@ -520,6 +393,7 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
     };
   }
   const compliance = auditRegionalCompliance(sampleResume, state.targetRegion);
+  for (const note of res.parserNotes) logs.push({ timestamp: ts(), message: note, type: "warning" });
   logs.push({ timestamp: ts(), message: `✅ ATS Audit Score: ${res.overallScore}% (Keyword match: ${res.keywordMatchRate}%)`, type: "success" });
   logs.push({
     timestamp: ts(),
@@ -539,7 +413,7 @@ async function atsAuditNode(state: typeof MultiAgentState.State) {
 async function autoApplyExecutionNode(state: typeof MultiAgentState.State) {
   const freshProfile = loadFreshProfile(state.profile);
   const logs: AutoApplyLog[] = [];
-  logs.push({ timestamp: ts(), message: "🕷️ Agent #11 (AutoApplyExecution) preparing application payload...", type: "info" });
+  logs.push({ timestamp: ts(), message: "🕷️ AutoApplyExecution: preparing application payload...", type: "info" });
 
   const decision = interrupt({
     type: "human_review",
@@ -623,33 +497,20 @@ export function createMultiAgentAppGraph(checkpointer?: SqliteCheckpointSaver) {
   const workflow = new StateGraph(MultiAgentState)
     // Nodes with automatic retry policies for transient network/LLM errors
     .addNode("companyIntel", companyIntelNode, { retryPolicy: DEFAULT_RETRY_POLICY })
-    .addNode("regionalNorms", regionalNormsNode, { retryPolicy: DEFAULT_RETRY_POLICY })
-    .addNode("piiSanitizer", piiSanitizerNode, { retryPolicy: DEFAULT_RETRY_POLICY })
+    .addNode("screen", screenNode, { retryPolicy: DEFAULT_RETRY_POLICY })
     .addNode("resumeCVTailor", resumeCVTailorNode, { retryPolicy: DEFAULT_RETRY_POLICY })
     .addNode("letterTailor", letterTailorNode, { retryPolicy: DEFAULT_RETRY_POLICY })
     .addNode("interviewPrep", interviewPrepNode, { retryPolicy: DEFAULT_RETRY_POLICY })
-    .addNode("salaryIntel", salaryIntelNode, { retryPolicy: DEFAULT_RETRY_POLICY })
-    .addNode("outreachEmail", outreachEmailNode, { retryPolicy: DEFAULT_RETRY_POLICY })
     .addNode("atsAudit", atsAuditNode, { retryPolicy: DEFAULT_RETRY_POLICY })
     .addNode("autoApplyExecution", autoApplyExecutionNode)
     .addNode("orchestratorGate", orchestratorGateNode)
 
-    // Parallel Branching (Fan-Out from START)
     .addEdge(START, "companyIntel")
-    .addEdge(START, "regionalNorms")
-    .addEdge(START, "piiSanitizer")
-    .addEdge(START, "salaryIntel")
-
-    // Fan-in: one waiting edge requires all 3 intelligence sources.
-    .addEdge(["companyIntel", "regionalNorms", "piiSanitizer"], "resumeCVTailor")
-
-    // Fan-Out from resumeCVTailor: generate secondary assets concurrently
+    .addEdge(START, "screen")
+    .addEdge(["companyIntel", "screen"], "resumeCVTailor")
     .addEdge("resumeCVTailor", "letterTailor")
-    .addEdge("resumeCVTailor", "interviewPrep")
-    .addEdge("resumeCVTailor", "outreachEmail")
-
-    // Fan-in: one waiting edge requires all tailored assets before auditing.
-    .addEdge(["letterTailor", "interviewPrep", "outreachEmail"], "atsAudit")
+    .addEdge("letterTailor", "interviewPrep")
+    .addEdge("interviewPrep", "atsAudit")
     .addEdge("atsAudit", "autoApplyExecution")
     .addEdge("autoApplyExecution", "orchestratorGate")
     .addEdge("orchestratorGate", END);
@@ -677,7 +538,6 @@ function recordRun(args: {
       matchingSkills: state.matchingSkills,
       missingSkills: state.missingSkills,
       salaryEstimate: state.salaryEstimate,
-      outreachSubject: state.outreachSubject,
       companyResearch: state.companyResearch,
     }),
     logs: JSON.stringify(state.logs),
@@ -717,7 +577,6 @@ export async function runMultiAgentApp(input: MultiAgentInput) {
     missingSkills: finalState.missingSkills,
     tailoredPitch: finalState.tailoredPitch,
     salaryEstimate: finalState.salaryEstimate,
-    outreachSubject: finalState.outreachSubject,
     interviewPrepTopics: finalState.interviewPrepTopics,
     companyResearch: finalState.companyResearch,
     fields: finalState.fields,
@@ -928,18 +787,15 @@ export async function resumeMultiAgentApp(
 export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: string }) {
   const NODE_ORDER = [
     "companyIntel",
-    "regionalNorms",
-    "piiSanitizer",
+    "screen",
     "resumeCVTailor",
     "letterTailor",
     "interviewPrep",
-    "salaryIntel",
-    "outreachEmail",
     "atsAudit",
     "autoApplyExecution",
-    "orchestratorGate"
+    "orchestratorGate",
   ];
-  
+
   const stopIndex = NODE_ORDER.indexOf(input.stopAfter);
   if (stopIndex === -1) {
     throw new Error(`Invalid stopAfter node: ${input.stopAfter}`);
@@ -948,13 +804,10 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
   const nodesToInclude = NODE_ORDER.slice(0, stopIndex + 1);
   const nodeFunctions: Record<string, (state: typeof MultiAgentState.State) => Promise<Record<string, unknown>>> = {
     companyIntel: companyIntelNode,
-    regionalNorms: regionalNormsNode,
-    piiSanitizer: piiSanitizerNode,
+    screen: screenNode,
     resumeCVTailor: resumeCVTailorNode,
     letterTailor: letterTailorNode,
     interviewPrep: interviewPrepNode,
-    salaryIntel: salaryIntelNode,
-    outreachEmail: outreachEmailNode,
     atsAudit: atsAuditNode,
     autoApplyExecution: autoApplyExecutionNode,
     orchestratorGate: orchestratorGateNode,
@@ -964,7 +817,7 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
   // node names can't be expressed without a cast. This is sound at runtime:
   // StateGraph.addNode accepts any node fn and addEdge any two string names —
   // the exact same functions and edges the full graph wires up statically. The
-  // only difference here is that we wire a *prefix* of the full 11-node graph,
+  // only difference here is that we wire a *prefix* of the full graph,
   // so semantics are identical to running the full pipeline up to `stopAfter`
   // (it is genuinely the same nodes, not a different "resume" code path).
   const workflow = new StateGraph(MultiAgentState);
@@ -1020,7 +873,6 @@ export async function runPartialPipeline(input: MultiAgentInput & { stopAfter: s
     missingSkills: finalState.missingSkills,
     tailoredPitch: finalState.tailoredPitch,
     salaryEstimate: finalState.salaryEstimate,
-    outreachSubject: finalState.outreachSubject,
     interviewPrepTopics: finalState.interviewPrepTopics,
     companyResearch: finalState.companyResearch,
     logs: finalState.logs,

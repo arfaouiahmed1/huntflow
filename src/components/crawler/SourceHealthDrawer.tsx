@@ -162,7 +162,7 @@ export function SourceHealthDrawer({
                     <Icon className={cn("h-4 w-4", grp.color)} />
                     <span className="text-xs font-semibold text-[var(--paper)]">{grp.label}</span>
                   </div>
-                  <span className={cn("px-2 py-0.5 rounded-full text-[10px] font-mono border", grp.badgeClass)}>
+                  <span className={cn("px-2 py-0.5 rounded-full text-[11px] font-mono border", grp.badgeClass)}>
                     {groupSources.length}
                   </span>
                 </div>
@@ -177,11 +177,11 @@ export function SourceHealthDrawer({
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-semibold text-white">{source.name}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--paper-dim)]">
+                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--paper-dim)]">
                               {source.channel}
                             </span>
                           </div>
-                          <p className="text-[11px] text-[var(--paper-dim)] mt-0.5">
+                          <p className="text-xs text-[var(--paper-dim)] mt-0.5">
                             {source.description || `${source.connector} adapter`}
                           </p>
                         </div>
@@ -191,7 +191,7 @@ export function SourceHealthDrawer({
                           disabled={updatingId === source.id}
                           onClick={() => handleToggle(source.id, source.enabled)}
                           className={cn(
-                            "px-2.5 py-1 rounded-lg text-[10px] font-mono transition-all font-medium",
+                            "px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all font-medium",
                             source.enabled
                               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                               : "bg-white/[0.04] text-[var(--paper-dim)] border border-transparent hover:text-white"
@@ -201,7 +201,7 @@ export function SourceHealthDrawer({
                         </button>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[10px] text-[var(--paper-dim)] border-t border-white/[0.04]">
+                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[var(--paper-dim)] border-t border-white/[0.04]">
                         <span>Regions: {source.regions.join(", ")}</span>
                         <span>•</span>
                         <span>Cadence: {source.cadenceMinutes}m</span>

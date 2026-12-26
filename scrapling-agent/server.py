@@ -1232,7 +1232,7 @@ def _matches_category(board: dict[str, Any], requested: str) -> bool:
     if req_cat in regions:
         return True
     if req_cat == "posts":
-        return channel == "community" or board.get("type") == "posts" or board.get("connector") == "html_posts"
+        return channel == "community" or board.get("type") == "posts" or board.get("connector") == "hn_hiring"
     if req_cat == "general":
         return channel == "aggregator"
     if req_cat == "remote":

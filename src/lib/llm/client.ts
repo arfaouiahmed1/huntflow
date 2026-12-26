@@ -25,13 +25,24 @@ export interface LLMResult {
   costEst?: number | null;
 }
 
+/** Token counts as the provider billed them. `promptTokens` includes the cached part. */
+export interface ProviderUsage {
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+}
+
 export interface ProviderCallResult {
   text: string;
+  usage?: ProviderUsage;
   truncated: boolean;
   finishReason?: string;
 }
 
 const REQUEST_TIMEOUT = 60_000;
+
+const count = (value: unknown) => (typeof value === "number" && value > 0 ? value : 0);
 
 function timeoutSignal() {
   return AbortSignal.timeout(REQUEST_TIMEOUT);
@@ -136,7 +147,14 @@ async function callOpenAICompatible(
   const finishReason = typeof data?.choices?.[0]?.finish_reason === "string"
     ? data.choices[0].finish_reason
     : undefined;
-  return { text: content, truncated: finishReason === "length", finishReason };
+  const usage = data?.usage?.prompt_tokens
+    ? {
+        promptTokens: count(data.usage.prompt_tokens),
+        completionTokens: count(data.usage.completion_tokens),
+        cacheReadTokens: count(data.usage.prompt_tokens_details?.cached_tokens),
+      }
+    : undefined;
+  return { text: content, usage, truncated: finishReason === "length", finishReason };
 }
 
 async function callAnthropic(
@@ -160,7 +178,8 @@ async function callAnthropic(
     body: JSON.stringify({
       model: settings.model,
       max_tokens: maxOutput,
-      system,
+      // The instructions repeat across jobs, so they are billed at a tenth after the first call.
+      system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: user }],
     }),
   }, settings.providerId);
@@ -173,7 +192,17 @@ async function callAnthropic(
     throw new LLMError("Empty completion from model", settings.providerId, "EMPTY");
   }
   const finishReason = typeof data?.stop_reason === "string" ? data.stop_reason : undefined;
-  return { text: content, truncated: finishReason === "max_tokens", finishReason };
+  const read = count(data?.usage?.cache_read_input_tokens);
+  const write = count(data?.usage?.cache_creation_input_tokens);
+  const usage = data?.usage
+    ? {
+        promptTokens: count(data.usage.input_tokens) + read + write,
+        completionTokens: count(data.usage.output_tokens),
+        cacheReadTokens: read,
+        cacheWriteTokens: write,
+      }
+    : undefined;
+  return { text: content, usage, truncated: finishReason === "max_tokens", finishReason };
 }
 
 async function callGemini(
@@ -217,7 +246,15 @@ async function callGemini(
   const finishReason = typeof data?.candidates?.[0]?.finishReason === "string"
     ? data.candidates[0].finishReason
     : undefined;
-  return { text: content, truncated: finishReason === "MAX_TOKENS", finishReason };
+  const meta = data?.usageMetadata;
+  const usage = meta?.promptTokenCount
+    ? {
+        promptTokens: count(meta.promptTokenCount),
+        completionTokens: count(meta.candidatesTokenCount) + count(meta.thoughtsTokenCount),
+        cacheReadTokens: count(meta.cachedContentTokenCount),
+      }
+    : undefined;
+  return { text: content, usage, truncated: finishReason === "MAX_TOKENS", finishReason };
 }
 
 export function callProviderDetailed(

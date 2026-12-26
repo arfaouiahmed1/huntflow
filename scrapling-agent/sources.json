@@ -203,14 +203,7 @@
       "connector": "arbeitnow",
       "regions": ["europe", "global"],
       "countryCodes": ["DE", "AT", "CH", "NL", "GB"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "pagination",
-        "structured_remote",
-        "structured_salary",
-        "etag_caching"
-      ],
+      "capabilities": ["search", "location_filter", "pagination", "structured_remote", "structured_salary", "etag_caching"],
       "authMode": "none",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 120,
@@ -229,12 +222,7 @@
       "channel": "aggregator",
       "connector": "jobicy",
       "regions": ["global", "americas", "europe"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "structured_remote",
-        "structured_salary"
-      ],
+      "capabilities": ["search", "location_filter", "structured_remote", "structured_salary"],
       "authMode": "none",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 120,
@@ -253,13 +241,7 @@
       "channel": "aggregator",
       "connector": "remotive",
       "regions": ["global", "americas", "europe"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "structured_remote",
-        "structured_salary",
-        "etag_caching"
-      ],
+      "capabilities": ["search", "location_filter", "structured_remote", "structured_salary", "etag_caching"],
       "authMode": "none",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 180,
@@ -278,13 +260,7 @@
       "channel": "aggregator",
       "connector": "himalayas",
       "regions": ["global", "americas", "europe"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "pagination",
-        "structured_remote",
-        "structured_salary"
-      ],
+      "capabilities": ["search", "location_filter", "pagination", "structured_remote", "structured_salary"],
       "authMode": "none",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 180,
@@ -343,12 +319,7 @@
       "connector": "adzuna",
       "regions": ["europe", "americas", "apac", "global"],
       "countryCodes": ["GB", "US", "DE", "FR", "AU"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "pagination",
-        "structured_salary"
-      ],
+      "capabilities": ["search", "location_filter", "pagination", "structured_salary"],
       "authMode": "optional_key",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 360,
@@ -386,12 +357,7 @@
       "channel": "aggregator",
       "connector": "findwork",
       "regions": ["global", "americas", "europe"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "pagination",
-        "structured_remote"
-      ],
+      "capabilities": ["search", "location_filter", "pagination", "structured_remote"],
       "authMode": "optional_key",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 360,
@@ -411,12 +377,7 @@
       "connector": "usajobs",
       "regions": ["americas"],
       "countryCodes": ["US"],
-      "capabilities": [
-        "search",
-        "location_filter",
-        "pagination",
-        "structured_salary"
-      ],
+      "capabilities": ["search", "location_filter", "pagination", "structured_salary"],
       "authMode": "optional_key",
       "crawlPolicy": "automatic",
       "cadenceMinutes": 360,
@@ -794,46 +755,46 @@
     {
       "id": "americas_remoteok",
       "name": "RemoteOK Dev Jobs",
-      "channel": "regional",
-      "connector": "html_static",
+      "channel": "aggregator",
+      "connector": "remoteok",
       "regions": ["americas", "global"],
-      "capabilities": ["search", "location_filter"],
+      "capabilities": ["search", "location_filter", "structured_remote", "structured_salary", "etag_caching"],
       "authMode": "none",
-      "crawlPolicy": "disabled",
+      "crawlPolicy": "automatic",
       "cadenceMinutes": 360,
       "perDomainRps": 1.0,
-      "termsUrl": "https://remoteok.com/terms",
+      "termsUrl": "https://remoteok.com/api",
       "attribution": {
         "name": "RemoteOK",
         "url": "https://remoteok.com"
       },
-      "enabledByDefault": false,
-      "description": "Remote software developer listings."
+      "enabledByDefault": true,
+      "description": "Official public feed of remote jobs. Each job links back to Remote OK, as its API terms require."
     },
     {
       "id": "americas_weworkremotely",
-      "name": "WeWorkRemotely Dev Feed",
-      "channel": "regional",
-      "connector": "html_static",
+      "name": "We Work Remotely",
+      "channel": "aggregator",
+      "connector": "weworkremotely",
       "regions": ["americas", "global"],
-      "capabilities": ["search", "location_filter"],
+      "capabilities": ["search", "structured_remote", "rss_feed", "etag_caching"],
       "authMode": "none",
-      "crawlPolicy": "disabled",
+      "crawlPolicy": "automatic",
       "cadenceMinutes": 360,
       "perDomainRps": 1.0,
-      "termsUrl": "https://weworkremotely.com/terms",
+      "termsUrl": "https://weworkremotely.com/remote-job-rss-feed",
       "attribution": {
         "name": "We Work Remotely Inc.",
         "url": "https://weworkremotely.com"
       },
-      "enabledByDefault": false,
-      "description": "Curated remote programming job board."
+      "enabledByDefault": true,
+      "description": "Public RSS feed of remote jobs in every category, linked back to We Work Remotely."
     },
     {
       "id": "hn_who_is_hiring",
       "name": "Hacker News Who Is Hiring",
       "channel": "community",
-      "connector": "html_posts",
+      "connector": "hn_hiring",
       "regions": ["global", "americas", "europe"],
       "capabilities": ["search"],
       "authMode": "none",
@@ -885,6 +846,63 @@
       },
       "enabledByDefault": false,
       "description": "Curated directory of specialized and regional job boards for discovery review."
+    },
+    {
+      "id": "europe_jobtech_se",
+      "name": "Platsbanken (Sweden)",
+      "channel": "aggregator",
+      "connector": "jobtech",
+      "regions": ["europe"],
+      "capabilities": ["search", "location_filter"],
+      "authMode": "none",
+      "crawlPolicy": "automatic",
+      "cadenceMinutes": 360,
+      "perDomainRps": 2,
+      "termsUrl": "https://jobtechdev.se/en/components/jobsearch",
+      "attribution": {
+        "name": "Arbetsförmedlingen",
+        "url": "https://arbetsformedlingen.se/platsbanken"
+      },
+      "enabledByDefault": true,
+      "description": "Open API of the Swedish Public Employment Service."
+    },
+    {
+      "id": "pinpoint",
+      "name": "Pinpoint Public Job Boards",
+      "channel": "ats",
+      "connector": "pinpoint",
+      "regions": ["global", "europe"],
+      "capabilities": ["search"],
+      "authMode": "none",
+      "crawlPolicy": "automatic",
+      "cadenceMinutes": 240,
+      "perDomainRps": 2,
+      "termsUrl": "https://developers.pinpointhq.com/docs/jobs-json-endpoint",
+      "attribution": {
+        "name": "Pinpoint",
+        "url": "https://www.pinpointhq.com"
+      },
+      "enabledByDefault": true,
+      "description": "Documented JSON feed of a company's Pinpoint career site."
+    },
+    {
+      "id": "americas_getonboard",
+      "name": "Get on Board (Latin America)",
+      "channel": "aggregator",
+      "connector": "getonboard",
+      "regions": ["americas"],
+      "capabilities": ["search"],
+      "authMode": "none",
+      "crawlPolicy": "automatic",
+      "cadenceMinutes": 360,
+      "perDomainRps": 1,
+      "termsUrl": "https://www.getonbrd.com/help/how-can-i-use-get-on-board-public-api-to-show-jobs-on-my-site",
+      "attribution": {
+        "name": "Get on Board",
+        "url": "https://www.getonbrd.com"
+      },
+      "enabledByDefault": true,
+      "description": "Tech jobs in Latin America from the free public API."
     }
   ]
 }

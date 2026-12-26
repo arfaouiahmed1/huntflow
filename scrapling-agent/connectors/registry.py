@@ -15,6 +15,7 @@ from connectors.ats import (
     TeamtailorConnector,
     WorkdayConnector,
     BambooHRConnector,
+    PinpointConnector,
 )
 from connectors.aggregators import (
     ArbeitnowConnector,
@@ -27,11 +28,15 @@ from connectors.aggregators import (
     JoobleConnector,
     FindworkConnector,
     USAJobsConnector,
+    RemoteOKConnector,
+    WeWorkRemotelyConnector,
+    JobTechConnector,
+    GetOnBoardConnector,
+    HackerNewsHiringConnector,
 )
 from connectors.html import (
     StaticHtmlConnector,
     StealthHtmlConnector,
-    PostsHtmlConnector,
 )
 from connectors.directory import (
     CareerPanelsDirectoryConnector,
@@ -50,6 +55,7 @@ _CONNECTORS: dict[str, Connector] = {
     "teamtailor": TeamtailorConnector(),
     "workday": WorkdayConnector(),
     "bamboohr": BambooHRConnector(),
+    "pinpoint": PinpointConnector(),
     # Aggregators
     "arbeitnow": ArbeitnowConnector(),
     "jobicy": JobicyConnector(),
@@ -61,10 +67,14 @@ _CONNECTORS: dict[str, Connector] = {
     "jooble": JoobleConnector(),
     "findwork": FindworkConnector(),
     "usajobs": USAJobsConnector(),
+    "remoteok": RemoteOKConnector(),
+    "weworkremotely": WeWorkRemotelyConnector(),
+    "jobtech": JobTechConnector(),
+    "getonboard": GetOnBoardConnector(),
+    "hn_hiring": HackerNewsHiringConnector(),
     # HTML / Regional
     "html_static": StaticHtmlConnector(),
     "html_stealth": StealthHtmlConnector(),
-    "html_posts": PostsHtmlConnector(),
     # Directory
     "directory_careerpanels": CareerPanelsDirectoryConnector(),
     "directory_jobboardsearch": JobBoardSearchDirectoryConnector(),
@@ -92,6 +102,7 @@ TOKEN_REQUIRED_ATS_CONNECTORS = frozenset({
     "personio",
     "recruitee",
     "workable",
+    "pinpoint",
 })
 
 _ATS_TOKEN_PREFIXES: dict[str, tuple[str, ...]] = {
@@ -102,6 +113,7 @@ _ATS_TOKEN_PREFIXES: dict[str, tuple[str, ...]] = {
     "personio": ("personio_",),
     "recruitee": ("recruitee_",),
     "workable": ("workable_",),
+    "pinpoint": ("pinpoint_",),
 }
 
 

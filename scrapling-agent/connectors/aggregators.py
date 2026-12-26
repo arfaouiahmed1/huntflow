@@ -5,6 +5,9 @@ from __future__ import annotations
 import logging
 import os
 import re
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Optional
 import httpx
 
@@ -702,3 +705,238 @@ class USAJobsConnector:
             )
 
         return ConnectorPage(items=items, content_hash=compute_content_hash(data), status="success")
+
+
+def _repair_mojibake(text: str) -> str:
+    """Undo UTF-8 that was decoded as Latin-1 upstream; leave healthy text alone."""
+    try:
+        return text.encode("latin-1").decode("utf-8")
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        return text
+
+
+class _FeedConnector:
+    """One GET of a public feed, with ETag reuse. Subclasses only parse the body."""
+
+    url: str
+
+    async def discover(self, target: str, client: httpx.AsyncClient) -> list[DiscoveredSource]:
+        return []
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        return {}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        raise NotImplementedError
+
+    async def fetch_page(
+        self,
+        source: dict[str, Any],
+        state: dict[str, Any],
+        query: Optional[dict[str, Any]],
+        client: httpx.AsyncClient,
+    ) -> ConnectorPage:
+        headers = {"User-Agent": "huntflow-job-feed"}
+        if state.get("etag"):
+            headers["If-None-Match"] = state["etag"]
+        try:
+            resp = await client.get(self.url, params=self.params(query), headers=headers, timeout=15.0)
+            if resp.status_code == 304:
+                return ConnectorPage(items=[], status="not_modified", etag=state.get("etag"))
+            if resp.status_code != 200:
+                return ConnectorPage(items=[], status="error", error_message=f"HTTP {resp.status_code}")
+            items = self.parse(resp)
+        except Exception as e:
+            return ConnectorPage(items=[], status="error", error_message=str(e))
+        return ConnectorPage(
+            items=items,
+            etag=resp.headers.get("ETag"),
+            content_hash=compute_content_hash([i.external_id for i in items]),
+            is_complete=True,
+            status="success",
+        )
+
+
+class RemoteOKConnector(_FeedConnector):
+    """https://remoteok.com/api. Terms: link to the job on Remote OK and name it as the source."""
+
+    url = "https://remoteok.com/api"
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json():
+            # The first element is the legal notice, not a job.
+            if not isinstance(j, dict) or not j.get("id") or not j.get("position"):
+                continue
+            title = _repair_mojibake(j["position"])
+            company = _repair_mojibake(j.get("company") or "Unknown Company")
+            low, high = j.get("salary_min"), j.get("salary_max")
+            items.append(
+                ConnectorItem(
+                    external_id=str(j["id"]),
+                    title=title,
+                    company=company,
+                    location=_repair_mojibake(j.get("location") or "Remote"),
+                    url=j.get("url", ""),
+                    description=clean_html(_repair_mojibake(j.get("description", ""))) or f"{title} at {company}",
+                    posted_at=j.get("date"),
+                    salary=f"USD {low:,} - {high:,}" if low and high else None,
+                    tags=j.get("tags") or [],
+                )
+            )
+        return items
+
+
+class WeWorkRemotelyConnector(_FeedConnector):
+    """Public RSS feed. Terms: attribute the links back to We Work Remotely."""
+
+    url = "https://weworkremotely.com/remote-jobs.rss"
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for node in ET.fromstring(resp.content).iter("item"):
+            link = (node.findtext("link") or "").strip()
+            heading = (node.findtext("title") or "").strip()
+            if not link or not heading:
+                continue
+            company, sep, title = heading.partition(": ")
+            if not sep:
+                company, title = "Unknown Company", heading
+            published = node.findtext("pubDate")
+            items.append(
+                ConnectorItem(
+                    external_id=link.rstrip("/").rsplit("/", 1)[-1],
+                    title=title,
+                    company=company,
+                    location=(node.findtext("region") or "Remote").strip(),
+                    url=link,
+                    description=clean_html(node.findtext("description") or "") or heading,
+                    posted_at=parsedate_to_datetime(published).isoformat() if published else None,
+                    tags=[t for t in [node.findtext("category")] if t],
+                )
+            )
+        return items
+
+
+class JobTechConnector(_FeedConnector):
+    """Sweden's Public Employment Service (Platsbanken), an open government API."""
+
+    url = "https://jobsearch.api.jobtechdev.se/search"
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        keyword = (query or {}).get("keyword") or "developer"
+        return {"q": keyword, "limit": 100, "sort": "pubdate-desc"}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json().get("hits", []):
+            title = j.get("headline") or "Untitled Role"
+            company = (j.get("employer") or {}).get("name") or "Unknown Company"
+            address = j.get("workplace_address") or {}
+            place = ", ".join(p for p in (address.get("municipality"), address.get("country")) if p)
+            items.append(
+                ConnectorItem(
+                    external_id=str(j.get("id", "")),
+                    title=title,
+                    company=company,
+                    location=place or "Sweden",
+                    url=j.get("webpage_url", ""),
+                    description=clean_html((j.get("description") or {}).get("text", "")) or f"{title} at {company}",
+                    posted_at=j.get("publication_date"),
+                )
+            )
+        return items
+
+
+class GetOnBoardConnector(_FeedConnector):
+    """Latin America. Free public API; terms: name Get on Board and send applicants to its page."""
+
+    url = "https://www.getonbrd.com/api/v0/search/jobs"
+
+    def params(self, query: Optional[dict[str, Any]]) -> dict[str, Any]:
+        keyword = (query or {}).get("keyword") or "developer"
+        return {"query": keyword, "per_page": 100, "expand": '["company"]'}
+
+    def parse(self, resp: httpx.Response) -> list[ConnectorItem]:
+        items: list[ConnectorItem] = []
+        for j in resp.json().get("data", []):
+            a = j.get("attributes") or {}
+            title = a.get("title") or "Untitled Role"
+            company = (((a.get("company") or {}).get("data") or {}).get("attributes") or {}).get("name") or "Unknown Company"
+            body = " ".join(a.get(k) or "" for k in ("projects", "functions", "description", "desirable"))
+            published = a.get("published_at")
+            items.append(
+                ConnectorItem(
+                    external_id=str(j.get("id", "")),
+                    title=title,
+                    company=company,
+                    location=", ".join(a.get("countries") or []) or "Latin America",
+                    url=(j.get("links") or {}).get("public_url", ""),
+                    description=clean_html(body) or f"{title} at {company}",
+                    posted_at=datetime.fromtimestamp(published, tz=timezone.utc).isoformat() if published else None,
+                    tags=[a["category_name"]] if a.get("category_name") else [],
+                )
+            )
+        return items
+
+
+_ROLE_WORDS = re.compile(
+    r"engineer|developer|designer|manager|scientist|analyst|architect|researcher|founding|lead\b|devops|sre\b|roles?\b|positions?\b",
+    re.I,
+)
+
+
+class HackerNewsHiringConnector:
+    """The monthly "Who is hiring?" thread, read through the public Algolia HN API.
+
+    Posters are asked to open with "Company | Role | Location", so only comments that do are jobs.
+    """
+
+    search = "https://hn.algolia.com/api/v1/search_by_date"
+    item = "https://hn.algolia.com/api/v1/items/{id}"
+
+    async def discover(self, target: str, client: httpx.AsyncClient) -> list[DiscoveredSource]:
+        return []
+
+    async def fetch_page(
+        self,
+        source: dict[str, Any],
+        state: dict[str, Any],
+        query: Optional[dict[str, Any]],
+        client: httpx.AsyncClient,
+    ) -> ConnectorPage:
+        try:
+            found = await client.get(self.search, params={"tags": "story,author_whoishiring", "hitsPerPage": 6}, timeout=15.0)
+            found.raise_for_status()
+            story = next(h["objectID"] for h in found.json()["hits"] if "who is hiring" in h["title"].lower())
+            thread = await client.get(self.item.format(id=story), timeout=30.0)
+            thread.raise_for_status()
+            items = [job for c in thread.json().get("children", []) if (job := self._job(c))]
+        except Exception as e:
+            return ConnectorPage(items=[], status="error", error_message=str(e) or type(e).__name__)
+        return ConnectorPage(
+            items=items,
+            content_hash=compute_content_hash([i.external_id for i in items]),
+            is_complete=True,
+            status="success",
+        )
+
+    @staticmethod
+    def _job(comment: dict[str, Any]) -> Optional[ConnectorItem]:
+        text = comment.get("text") or ""
+        heading = clean_html(text.split("<p>", 1)[0])
+        parts = [p.strip() for p in heading.split("|") if p.strip()]
+        if len(parts) < 2:
+            return None
+        place = next((p for p in parts[1:] if re.search(r"remote|on-?site|hybrid", p, re.I)), "")
+        # Some posters put only places after the company; a place must not become the title.
+        role = next((p for p in parts[1:] if _ROLE_WORDS.search(p)), "Several roles")
+        return ConnectorItem(
+            external_id=str(comment["id"]),
+            title=role[:200],
+            company=parts[0][:120],
+            location=place or (parts[2] if len(parts) > 2 else "Not stated"),
+            url=f"https://news.ycombinator.com/item?id={comment['id']}",
+            description=clean_html(text),
+            posted_at=comment.get("created_at"),
+        )

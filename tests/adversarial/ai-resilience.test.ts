@@ -660,7 +660,7 @@ describe("Adversarial AI & Intelligence Resilience Suite (Tier 5)", () => {
 
       expect(result.recommendedTemplate).toBeDefined();
       expect(result.atsScore).toBeGreaterThanOrEqual(0);
-      expect(result.logs.some((l) => l.message.includes("RegionalNorms"))).toBe(true);
+      expect(result.logs.some((l) => l.message.includes("conventions applied"))).toBe(true);
       expect(result.logs.some((l) => l.message.includes("ATSAudit"))).toBe(true);
     });
 

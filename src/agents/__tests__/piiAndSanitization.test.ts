@@ -196,7 +196,8 @@ describe("PII stripping and prompt-injection hardening", () => {
       submit: false,
     });
 
-    expect(capturedPrompts.length).toBeGreaterThanOrEqual(5);
+    // The budget for one application: the resume and the letter, nothing else.
+    expect(capturedPrompts).toHaveLength(2);
     const allPrompts = capturedPrompts.join("\n===\n");
     for (const secret of PII_STRINGS) {
       expect(allPrompts).not.toContain(secret);

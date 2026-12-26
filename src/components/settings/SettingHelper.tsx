@@ -73,7 +73,7 @@ export default function SettingHelper({ text, label }: { text: string; label?: s
           ref={tipRef}
           role="tooltip"
           id={id}
-          className="absolute top-full z-50 mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--ink-deep)] px-3 py-2 text-[11px] font-normal normal-case leading-relaxed tracking-normal text-[var(--paper)] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+          className="absolute top-full z-50 mt-1.5 rounded-xl border border-[var(--line)] bg-[var(--ink-deep)] px-3 py-2 text-xs font-normal normal-case leading-relaxed tracking-normal text-[var(--paper)] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
         >
           {text}
         </span>

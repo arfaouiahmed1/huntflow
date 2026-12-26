@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import {
   LayoutGrid,
   CreditCard,
-  Zap,
   Radio,
   FilterX,
   CheckCircle2,
@@ -133,7 +132,6 @@ export default function JobsPage() {
   const [crawling, setCrawling] = useState(false);
   const [offline, setOffline] = useState(false);
   const [checked, setChecked] = useState(false);
-  const [workerCount] = useState<number>(1);
   const [keyword, setKeyword] = useState(profile.targetTitle?.trim() || "developer");
   const [channel, setChannel] = useState<ChannelKey>("all");
   const [facets, setFacets] = useState<CrawlerFacetFilters>({});
@@ -738,16 +736,13 @@ export default function JobsPage() {
             Discovery Inbox
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-dim">
-            Unreviewed crawler discoveries — swipe right to save keepers to Your Applications, left to dismiss. Crawling only queues here; it never touches your tracker. Saved roles appear in /tracker.
+            New roles wait here until you save or dismiss them.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold ${offline ? "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]" : "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"}`}>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold ${offline ? "border-[var(--coral)]/40 bg-[var(--coral)]/10 text-[var(--coral)]" : "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"}`}>
             <Radio className={`h-3.5 w-3.5 ${crawling ? "animate-pulse" : ""}`} />
             {!checked ? "Checking agent" : offline ? "Agent offline" : crawling ? "Crawl running" : "Network ready"}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.02] px-3 py-1.5 font-mono text-[11px] text-dim">
-            <Zap className="h-3.5 w-3.5" /> {workerCount} workers max
           </span>
         </div>
       </div>
@@ -790,9 +785,9 @@ export default function JobsPage() {
             )}
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--paper)]">{crawlNotice.title}</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-dim">{crawlNotice.detail}</p>
+              <p className="mt-1 text-xs leading-relaxed text-dim">{crawlNotice.detail}</p>
               {lastCrawl && (
-                <p className="mt-2 font-mono text-[10px] text-dim">
+                <p className="mt-2 font-mono text-[11px] text-dim">
                   Last run: {lastCrawl.keyword} · {lastCrawl.boardsCrawled} sources · {lastCrawl.found} roles · {lastCrawl.concurrency} worker{lastCrawl.concurrency === 1 ? "" : "s"}
                 </p>
               )}
@@ -805,7 +800,7 @@ export default function JobsPage() {
                       return (
                         <span
                           key={`${source.status}-${source.id || source.source_id || source.name || source.source_name}`}
-                          className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                          className={`rounded-full border px-2 py-0.5 text-[11px] ${
                             isSkipped
                               ? "border-[var(--amber)]/25 bg-[var(--amber)]/10 text-[var(--amber)]"
                               : "border-[var(--coral)]/20 bg-[var(--coral)]/10 text-[var(--coral)]"
@@ -827,8 +822,8 @@ export default function JobsPage() {
         <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/40 p-5">
           <div className="mb-3 flex items-center gap-2">
             <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--chartreuse)]" />
-            <span className="text-[11px] font-bold uppercase tracking-[0.15em] text-[var(--paper)]">Live crawler telemetry</span>
-            <span className="font-mono text-[10px] text-dim">run {liveRunId ?? "active"}</span>
+            <span className="text-xs font-bold text-[var(--paper)]">Live crawler telemetry</span>
+            <span className="font-mono text-[11px] text-dim">run {liveRunId ?? "active"}</span>
           </div>
           <BoardLiveGrid
             runId={liveRunId ?? lastCrawl?.runId ?? null}
@@ -874,7 +869,7 @@ export default function JobsPage() {
           <h2 className="text-sm font-bold text-[var(--paper)]">
             Discovery Inbox ({visibleJobs.length})
           </h2>
-          <span className="font-mono text-[11px] text-dim">
+          <span className="font-mono text-xs text-dim">
             {inboxCounts.pending} pending · {inboxCounts.saved} saved · {inboxCounts.dismissed} dismissed
           </span>
           {jobs.length > visibleJobs.length && (

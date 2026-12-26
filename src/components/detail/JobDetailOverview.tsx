@@ -52,7 +52,7 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
     <div className="space-y-8">
       <section data-testid="job-brief-panel" className="rounded-2xl border border-[var(--line)] bg-black/15 p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-dim">
+          <h3 className="flex items-center gap-2 text-[11px] font-bold text-dim">
             <FileText className="h-4 w-4 text-[var(--sky)]" /> Role brief
           </h3>
           <Button variant="outline" size="sm" onClick={runBrief} loading={loadingBrief}>
@@ -64,13 +64,13 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
             <p className="text-sm leading-relaxed text-[var(--paper)]/90">{brief.summary}</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-dim">
+                <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-dim">
                   <Wifi className="h-3.5 w-3.5 text-[var(--sky)]" /> Named technology
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {brief.techStack.length > 0 ? (
                     brief.techStack.map((technology) => (
-                      <span key={technology} className="rounded-md border border-[var(--sky)]/20 bg-[var(--sky)]/[0.06] px-2 py-1 text-[10px] text-[var(--sky)]">
+                      <span key={technology} className="rounded-md border border-[var(--sky)]/20 bg-[var(--sky)]/[0.06] px-2 py-1 text-[11px] text-[var(--sky)]">
                         {technology}
                       </span>
                     ))
@@ -80,7 +80,7 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
                 </div>
               </div>
               <div>
-                <p className="mb-2 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-dim">
+                <p className="mb-2 flex items-center gap-1.5 text-[11px] font-bold text-dim">
                   <AlertTriangle className="h-3.5 w-3.5 text-[var(--coral)]" /> Potential constraints
                 </p>
                 {brief.redFlags.length > 0 ? (
@@ -101,7 +101,7 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
           </p>
         )}
         <div className="mt-4 border-t border-[var(--line)] pt-3">
-          <button type="button" onClick={() => setShowFullDescription((v) => !v)} className="cursor-pointer text-[10px] font-semibold text-[var(--chartreuse)] hover:underline">
+          <button type="button" onClick={() => setShowFullDescription((v) => !v)} className="cursor-pointer text-[11px] font-semibold text-[var(--chartreuse)] hover:underline">
             {showFullDescription ? "Hide full posting description" : "Show full posting description"}
           </button>
           {showFullDescription && (
@@ -113,18 +113,18 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
       <JobDetailSalaryPanel salary={job.salary} salaryIntel={salaryIntel} onGenerate={runSalary} loading={loadingSalary} />
 
       <section data-testid="company-research-panel" className="rounded-2xl border border-[var(--line)] bg-black/15 p-5">
-        <h3 className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-dim">
+        <h3 className="flex items-center gap-2 text-[11px] font-bold text-dim">
           <Building2 className="h-4 w-4 text-[var(--sky)]" /> Company research
         </h3>
         {companyResearch && companyResearch.sources.length > 0 ? (
           <div className="mt-3 space-y-3">
             {companyResearch.summary && <p className="text-xs leading-relaxed text-[var(--paper)]/90">{companyResearch.summary}</p>}
             <div className="flex flex-wrap gap-1.5">
-              <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05] px-2 py-1 font-mono text-[9px] uppercase text-[var(--chartreuse)]">
+              <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05] px-2 py-1 font-mono text-[11px] text-[var(--chartreuse)]">
                 {companyResearch.status} · {companyResearch.sources.length} sources
               </span>
               {companyResearch.sources.slice(0, 8).map((source) => (
-                <a key={source.id} href={source.url} target="_blank" rel="noreferrer" className="rounded-full border border-[var(--line)] px-2 py-1 font-mono text-[9px] text-dim hover:text-[var(--paper)]">
+                <a key={source.id} href={source.url} target="_blank" rel="noreferrer" className="rounded-full border border-[var(--line)] px-2 py-1 font-mono text-[11px] text-dim hover:text-[var(--paper)]">
                   [{source.id}] {source.publisher}
                 </a>
               ))}
@@ -133,7 +133,7 @@ export default function JobDetailOverview({ job }: JobDetailOverviewProps) {
               <dl className="grid gap-2 sm:grid-cols-2">
                 {companyResearch.facts.slice(0, 6).map((fact) => (
                   <div key={fact.label} className="rounded-lg border border-white/5 bg-white/[0.02] px-3 py-2">
-                    <dt className="text-[10px] uppercase tracking-wider text-dim">{fact.label}</dt>
+                    <dt className="text-[11px] text-dim">{fact.label}</dt>
                     <dd className="mt-0.5 text-xs text-[var(--paper)]/90">{fact.value}</dd>
                   </div>
                 ))}

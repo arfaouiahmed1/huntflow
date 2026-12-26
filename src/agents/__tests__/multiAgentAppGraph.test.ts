@@ -49,7 +49,7 @@ vi.mock("@/lib/agents/tools/multiAgentTools", async () => {
       meta: { searchPerformed: false, sourcesCount: 0 },
     }),
     executeOutreachEmailTool: vi.fn().mockResolvedValue({ suggestedSubject: "Lead Frontend Developer" }),
-    executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80 }),
+    executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80, parserNotes: [] }),
   };
 });
 
@@ -93,7 +93,7 @@ const mockJob = {
 };
 
 describe("MultiAgentAppGraph Engine", () => {
-  it("runs the full 11-agent pipeline for US region", async () => {
+  it("runs the full pipeline for US region", async () => {
     const res = await runMultiAgentApp({
       job: mockJob,
       profile: mockProfile,

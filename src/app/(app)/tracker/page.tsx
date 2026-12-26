@@ -43,7 +43,6 @@ import StatusBadge from "@/components/ui/StatusBadge";
 import { JobSwipeDeck } from "@/components/crawler/JobSwipeDeck";
 import { EmployerReviewModal } from "@/components/crawler/EmployerReviewModal";
 import { palette } from "@/lib/theme";
-import { buildBoardGuidance, COLUMN_HINTS } from "@/lib/boardGuidance";
 import { matchFallback } from "@/lib/prompts/generationPrompts";
 
 function isLinkedInJobUrl(value: string): boolean {
@@ -56,12 +55,12 @@ function isLinkedInJobUrl(value: string): boolean {
   }
 }
 
-const columns: { id: ApplicationStatus; label: string; accent: string; hint: string }[] = [
-  { id: "wishlist", label: "Wishlist", accent: palette.sky, hint: COLUMN_HINTS.wishlist },
-  { id: "applied", label: "Applied", accent: palette.violet, hint: COLUMN_HINTS.applied },
-  { id: "interviewing", label: "Interviewing", accent: palette.amber, hint: COLUMN_HINTS.interviewing },
-  { id: "offer", label: "Offer", accent: palette.chartreuse, hint: COLUMN_HINTS.offer },
-  { id: "rejected", label: "Rejected", accent: palette.coral, hint: COLUMN_HINTS.rejected },
+const columns: { id: ApplicationStatus; label: string; accent: string }[] = [
+  { id: "wishlist", label: "Wishlist", accent: palette.sky },
+  { id: "applied", label: "Applied", accent: palette.violet },
+  { id: "interviewing", label: "Interviewing", accent: palette.amber },
+  { id: "offer", label: "Offer", accent: palette.chartreuse },
+  { id: "rejected", label: "Rejected", accent: palette.coral },
 ];
 
 type SortKey = "newest" | "oldest" | "match" | "company" | "applied" | "followUp";
@@ -76,7 +75,7 @@ const SORT_OPTIONS: { id: SortKey; label: string }[] = [
 ];
 
 export default function TrackerPage() {
-  const { applications, contacts, dataReady, profile, interviews, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, adoptApplications, triggerAutoApply } = useApp();
+  const { applications, contacts, dataReady, profile, emails, searchLinkedInJobs, saveLinkedInJob, updateApplication, adoptApplications, triggerAutoApply } = useApp();
   const router = useRouter();
   const openJob = useCallback((id: string) => router.push(`/jobs/${id}`), [router]);
   const { success, error } = useToast();
@@ -86,7 +85,6 @@ export default function TrackerPage() {
   const mounted = true;
   const [view, setView] = useState<"board" | "table" | "deck">(() => getStoredWorkspacePrefs().trackerView);
   const [showAdd, setShowAdd] = useState(false);
-  const [coachingOpen, setCoachingOpen] = useState(false);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<ApplicationStatus | "all">("all");
@@ -410,19 +408,11 @@ export default function TrackerPage() {
     return c;
   }, [applications]);
 
-  const guidance = useMemo(
-    () => buildBoardGuidance(applications, interviews, emails),
-    [applications, interviews, emails]
-  );
-
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">
-            /applications
-          </p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">
             Application Tracker
           </h1>
@@ -444,7 +434,7 @@ export default function TrackerPage() {
             whileHover={{ y: -1 }}
             whileTap={{ scale: 0.97 }}
             onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink shadow-[var(--glow)] transition-colors hover:bg-chartreuse-bright"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--chartreuse)] px-4 py-2.5 text-sm font-bold text-ink transition-colors hover:bg-chartreuse-bright"
           >
             <Plus className="h-4 w-4" /> Track New Job
           </motion.button>
@@ -459,40 +449,6 @@ export default function TrackerPage() {
       {mounted && (
       <>
       <DuePanel />
-      {/* Coaching panel */}
-      <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4">
-        <button
-          type="button"
-          onClick={() => setCoachingOpen((open) => !open)}
-          className="flex w-full items-center gap-3 text-left"
-          aria-expanded={coachingOpen}
-        >
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05]">
-            <Sparkles className="h-4 w-4 text-[var(--chartreuse)]" />
-          </span>
-          <span className="flex-1">
-            <span className="block text-sm font-bold text-[var(--paper)]">Pipeline guidance</span>
-            <span className="block text-[10px] text-dim">Deterministic next-step prompts from the current board · no LLM call</span>
-          </span>
-          <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", coachingOpen && "rotate-180")} />
-        </button>
-        {coachingOpen && (
-        <div className="mt-4 grid grid-cols-1 gap-3 border-t border-[var(--line)] pt-4 md:grid-cols-2 xl:grid-cols-5">
-          {columns.map((col) => {
-            const g = guidance[col.id];
-            return (
-              <div key={col.id} className="rounded-xl border border-[var(--line)] bg-white/[0.02] p-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: col.accent }} />
-                  <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--paper)]">{col.label}</span>
-                </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-dim">{g.summary}</p>
-              </div>
-            );
-          })}
-        </div>
-        )}
-      </section>
       {/* 14-Day Ghosting Radar Alert Banner */}
       {ghostedApplications.length > 0 && (
         <section className="rounded-2xl border border-amber-500/30 bg-amber-500/[0.04] p-4 space-y-3">
@@ -504,11 +460,11 @@ export default function TrackerPage() {
               <div>
                 <h3 className="text-sm font-bold text-[var(--paper)] flex items-center gap-2">
                   14-Day Ghosting Radar
-                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-400">
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-400">
                     {ghostedApplications.length} Detected
                   </span>
                 </h3>
-                <p className="text-[11px] text-dim">
+                <p className="text-xs text-dim">
                   Applications pending recruiter response for &gt;14 days. Generate tailored follow-up inquiries.
                 </p>
               </div>
@@ -524,17 +480,17 @@ export default function TrackerPage() {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-bold text-xs text-[var(--paper)] truncate">{g.company}</span>
-                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-400">
+                    <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-400">
                       {g.daysElapsed} days ago
                     </span>
                   </div>
-                  <p className="text-[11px] text-dim truncate">{g.jobTitle}</p>
+                  <p className="text-xs text-dim truncate">{g.jobTitle}</p>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setSelectedGhostedApp(g)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[10px] font-bold text-amber-300 hover:bg-amber-500/20 transition-all cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 hover:bg-amber-500/20 transition-all cursor-pointer"
                 >
                   <Mail className="h-3 w-3" /> Draft Day 14 Follow-Up
                 </button>
@@ -556,7 +512,7 @@ export default function TrackerPage() {
             </span>
             <div className="flex-1">
               <p className="text-sm font-bold text-[var(--paper)]">LinkedIn Jobs</p>
-              <p className="text-[11px] text-dim">
+              <p className="text-xs text-dim">
                 {liResults ? `${liResults.length} results from the last search` : "Search offers with your LinkedIn session"}
               </p>
             </div>
@@ -625,7 +581,7 @@ export default function TrackerPage() {
                           href={job.url}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[11px] font-semibold text-[var(--chartreuse)] hover:underline"
+                          className="text-xs font-semibold text-[var(--chartreuse)] hover:underline"
                         >
                           View
                         </a>
@@ -633,7 +589,7 @@ export default function TrackerPage() {
                           onClick={() => saveJob(job)}
                           disabled={saved}
                           className={cn(
-                            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11px] font-bold transition-colors",
+                            "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors",
                             saved
                               ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                               : "border-[var(--line)] text-dim hover:border-[var(--chartreuse)]/40 hover:text-[var(--chartreuse)]"
@@ -789,8 +745,8 @@ export default function TrackerPage() {
               <Lightbulb className="h-4 w-4 text-[var(--chartreuse)]" />
             </span>
             <div>
-              <p className="text-sm font-bold text-[var(--paper)]">Explain fit — inline assist</p>
-              <p className="text-[11px] text-dim">LLM assist with vault cite · {explainBudget.maxPrompt}/{explainBudget.maxOutput} tokens · iter {explainIter}/{MAX_ITERATIONS}</p>
+              <p className="text-sm font-bold text-[var(--paper)]">Explain fit</p>
+              <p className="text-xs text-dim">Compares one role with your vault and cites the evidence it used.</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -812,7 +768,7 @@ export default function TrackerPage() {
                 if (job) handleExplainFit(job);
               }}
               disabled={explainLoading || (!explainJobId && !sorted[0] && !applications[0])}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-ink shadow-[var(--glow)] hover:bg-chartreuse-bright disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--chartreuse)] px-4 py-2 text-xs font-bold text-ink hover:bg-chartreuse-bright disabled:opacity-40"
             >
               {explainLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSearch className="h-3.5 w-3.5" />}
               Explain fit
@@ -823,14 +779,14 @@ export default function TrackerPage() {
           <div className="mt-4 rounded-xl border border-[var(--line)] bg-black/15 p-4">
             <div className="mb-2 flex items-center gap-2">
               <Quote className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-dim">Streaming citation</span>
-              {explainAnalysis && <span className="ml-auto rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-dim">{explainAnalysis.source ?? "heuristic_fallback"}</span>}
+              <span className="text-[11px] font-bold text-dim">Streaming citation</span>
+              {explainAnalysis && <span className="ml-auto rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-dim">{explainAnalysis.source ?? "heuristic_fallback"}</span>}
             </div>
             <pre data-testid="explain-stream" className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--paper)]/90">{explainStream || (explainLoading ? "…" : "")}</pre>
             {explainHits.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {explainHits.map((h) => (
-                  <span key={`${h.docName}-${h.chunkIndex}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-[10px] font-semibold text-[var(--chartreuse)]">
+                  <span key={`${h.docName}-${h.chunkIndex}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-[11px] font-semibold text-[var(--chartreuse)]">
                     <Quote className="h-3 w-3" />{h.docName}#{h.chunkIndex} · {(h.score * 100).toFixed(0)}% · {h.model}
                   </span>
                 ))}
@@ -840,7 +796,7 @@ export default function TrackerPage() {
               <div className="mt-3 space-y-1.5">
                 {explainHits.map((h) => (
                   <div key={`txt-${h.docName}-${h.chunkIndex}`} className="rounded-lg border border-[var(--line)] bg-white/[0.02] px-3 py-2">
-                    <p className="font-mono text-[10px] font-bold text-dim">{h.docName}#{h.chunkIndex} [{h.model}]</p>
+                    <p className="font-mono text-[11px] font-bold text-dim">{h.docName}#{h.chunkIndex} [{h.model}]</p>
                     <p className="mt-1 text-xs leading-relaxed text-[var(--paper)]/85 line-clamp-3">{h.text.slice(0, 320)}</p>
                   </div>
                 ))}
@@ -850,15 +806,15 @@ export default function TrackerPage() {
             {explainAnalysis && (
               <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] p-2.5">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-dim">Fit</p>
+                  <p className="font-mono text-[11px] text-dim">Fit</p>
                   <p className="mt-1 text-xs font-bold text-[var(--paper)]">{explainAnalysis.fit ?? "medium"} · {explainAnalysis.matchScore}%</p>
                 </div>
                 <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] p-2.5">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-dim">Budget</p>
+                  <p className="font-mono text-[11px] text-dim">Budget</p>
                   <p className="mt-1 font-mono text-xs text-dim">{explainBudget.maxPrompt}/{explainBudget.maxOutput} (10k/2k)</p>
                 </div>
                 <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] p-2.5">
-                  <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-dim">Iter</p>
+                  <p className="font-mono text-[11px] text-dim">Iter</p>
                   <p className="mt-1 font-mono text-xs text-dim">{explainIter} / {MAX_ITERATIONS}</p>
                 </div>
               </div>
@@ -900,19 +856,18 @@ export default function TrackerPage() {
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className="h-2 w-2 rounded-full" style={{ background: col.accent }} />
-                    <span className="text-xs font-bold uppercase tracking-[0.15em] text-[var(--paper)]">{col.label}</span>
+                    <span className="text-xs font-bold text-[var(--paper)]">{col.label}</span>
                   </div>
                   <motion.span
                     key={jobs.length}
                     initial={{ scale: 1.4, color: col.accent }}
                     animate={{ scale: 1, color: "var(--paper-dim)" }}
                     transition={{ type: "spring", stiffness: 400, damping: 20 }}
-                    className="font-mono text-[10px]"
+                    className="font-mono text-[11px]"
                   >
                     {jobs.length}
                   </motion.span>
                 </div>
-                <p className="mb-3 px-0.5 text-[11px] leading-snug text-dim">{col.hint}</p>
                 <div className="flex flex-col gap-3">
                   {jobs.map((job, i) => (
                     <div key={job.id} className="space-y-1.5">
@@ -920,7 +875,7 @@ export default function TrackerPage() {
                       <button
                         onClick={() => { setExplainJobId(job.id); handleExplainFit(job); }}
                         disabled={explainLoading}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-1.5 text-[11px] font-semibold text-dim hover:border-[var(--chartreuse)]/30 hover:text-[var(--chartreuse)] disabled:opacity-40"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-1.5 text-xs font-semibold text-dim hover:border-[var(--chartreuse)]/30 hover:text-[var(--chartreuse)] disabled:opacity-40"
                         data-testid={"explain-fit-inline-" + job.id}
                       >
                         <FileSearch className="h-3 w-3" /> Explain fit
@@ -928,7 +883,7 @@ export default function TrackerPage() {
                     </div>
                   ))}
                   {jobs.length === 0 && (
-                    <div className="rounded-2xl border border-dashed border-[var(--line)]/50 p-6 text-center text-[11px] text-dim">
+                    <div className="rounded-2xl border border-dashed border-[var(--line)]/50 p-6 text-center text-xs text-dim">
                       {filter === "all" ? "No opportunities" : `Nothing in ${col.label.toLowerCase()} yet`}
                     </div>
                   )}
@@ -942,7 +897,7 @@ export default function TrackerPage() {
         <div className="overflow-x-auto rounded-2xl border border-line">
           <table className="w-full min-w-[980px] text-left text-sm">
             <thead>
-              <tr className="border-b border-[var(--line)] bg-white/[0.02] text-[10px] uppercase tracking-[0.18em] text-dim">
+              <tr className="border-b border-[var(--line)] bg-white/[0.02] text-[11px] text-dim">
                 <th
                   aria-sort={sortKey === "company" ? "ascending" : "none"}
                   className={cn("select-none px-4 py-3 font-semibold", sortKey === "company" && "text-[var(--chartreuse)]")}
@@ -1008,10 +963,10 @@ export default function TrackerPage() {
                     <p className="text-xs text-dim">{job.company}</p>
                     <span className="mt-1 flex flex-wrap gap-1">
                       {job.skipReason && (
-                        <span className="rounded-full border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--coral)]">{job.skipReason.replace(/_/g, " ")}</span>
+                        <span className="rounded-full border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[11px] font-bold text-[var(--coral)]">{job.skipReason.replace(/_/g, " ")}</span>
                       )}
                       {job.jobBrief?.summary && (
-                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-dim">brief</span>
+                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[11px] text-dim">brief</span>
                       )}
                     </span>
                   </td>
@@ -1020,7 +975,7 @@ export default function TrackerPage() {
                       {job.fitCategory ? (
                         <span
                           className={cn(
-                            "rounded-full border px-1.5 py-0.5 text-[10px] font-bold",
+                            "rounded-full border px-1.5 py-0.5 text-[11px] font-bold",
                             job.fitCategory === "direct_fit"
                               ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                               : "border-[var(--violet)]/30 bg-[var(--violet)]/10 text-[var(--violet)]"
@@ -1029,12 +984,12 @@ export default function TrackerPage() {
                           {job.fitCategory.replace(/_/g, " ")}
                         </span>
                       ) : (
-                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-dim">—</span>
+                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[11px] text-dim">—</span>
                       )}
                       {job.employerReview?.verdict ? (
                         <span
                           className={cn(
-                            "rounded-full border px-1.5 py-0.5 text-[10px] font-bold",
+                            "rounded-full border px-1.5 py-0.5 text-[11px] font-bold",
                             job.employerReview.verdict === "interview_likely"
                               ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                               : job.employerReview.verdict === "possible_callback"
@@ -1050,9 +1005,9 @@ export default function TrackerPage() {
                   {features.jobExtras && (
                     <td className="px-4 py-3">
                       {job.salaryIntel?.disclosedRange ? (
-                        <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--sky)]">{job.salaryIntel.disclosedRange}</span>
+                        <span className="rounded-full border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--sky)]">{job.salaryIntel.disclosedRange}</span>
                       ) : job.salaryIntel ? (
-                        <span className="rounded-full border border-[var(--amber)]/30 bg-[var(--amber)]/10 px-2 py-0.5 text-[11px] font-semibold text-[var(--amber)]">
+                        <span className="rounded-full border border-[var(--amber)]/30 bg-[var(--amber)]/10 px-2 py-0.5 text-xs font-semibold text-[var(--amber)]">
                           Est {job.salaryIntel.estimateLow ?? "?"}–{job.salaryIntel.estimateHigh ?? "?"}
                         </span>
                       ) : (
@@ -1063,20 +1018,20 @@ export default function TrackerPage() {
                   <td className="px-4 py-3">
                     <span className="flex flex-wrap items-center gap-1">
                       {job.skillsGap && (
-                        <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[10px] text-[var(--chartreuse)]">
+                        <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[11px] text-[var(--chartreuse)]">
                           gap {job.skillsGap.missingSkills?.length ?? 0} missing
                         </span>
                       )}
                       {job.multiAgentOutputs && Object.keys(job.multiAgentOutputs).length > 0 && (
-                        <span className="rounded-full border border-[var(--sky)]/20 bg-[var(--sky)]/5 px-1.5 py-0.5 text-[10px] text-[var(--sky)]">
+                        <span className="rounded-full border border-[var(--sky)]/20 bg-[var(--sky)]/5 px-1.5 py-0.5 text-[11px] text-[var(--sky)]">
                           {Object.keys(job.multiAgentOutputs).length} chips
                         </span>
                       )}
                       {(job.screenshotUrl || job.cloudinaryUrl) && (
-                        <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[10px] text-[var(--chartreuse)]">proof</span>
+                        <span className="rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[11px] text-[var(--chartreuse)]">proof</span>
                       )}
                       {!!job.autoApplyLogs?.length && (
-                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-dim">{job.autoApplyLogs.length} logs</span>
+                        <span className="rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[11px] text-dim">{job.autoApplyLogs.length} logs</span>
                       )}
                     </span>
                   </td>
@@ -1096,7 +1051,7 @@ export default function TrackerPage() {
                       onClick={(e) => { e.stopPropagation(); setExplainJobId(job.id); handleExplainFit(job); }}
                       disabled={explainLoading}
                       data-testid={`explain-fit-row-${job.id}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-1 text-[11px] font-semibold text-dim hover:border-[var(--chartreuse)]/30 hover:text-[var(--chartreuse)] disabled:opacity-40"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-1 text-xs font-semibold text-dim hover:border-[var(--chartreuse)]/30 hover:text-[var(--chartreuse)] disabled:opacity-40"
                     >
                       <FileSearch className="h-3 w-3" /> Explain fit
                     </button>
@@ -1164,10 +1119,10 @@ export default function TrackerPage() {
                   <Mail className="h-4 w-4" />
                 </span>
                 <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--paper)]">
+                  <h3 className="text-xs font-bold text-[var(--paper)]">
                     Follow-Up Template
                   </h3>
-                  <p className="text-[11px] text-dim">
+                  <p className="text-xs text-dim">
                     {selectedGhostedApp.company} · {selectedGhostedApp.jobTitle} ({selectedGhostedApp.daysElapsed} days since {selectedGhostedApp.appliedDate ? "application" : "saved"})
                   </p>
                 </div>
@@ -1185,21 +1140,21 @@ export default function TrackerPage() {
             <div className="space-y-3 text-xs">
               {ghostedRecipient && (
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Matched contact</p>
-                  <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-[11px] text-[var(--paper)]">
+                  <p className="text-xs font-bold text-dim">Matched contact</p>
+                  <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-xs text-[var(--paper)]">
                     {ghostedRecipient}
                   </div>
                 </div>
               )}
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Subject Line</p>
-                <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-[11px] text-[var(--paper)]">
+                <p className="text-xs font-bold text-dim">Subject Line</p>
+                <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-2.5 font-mono text-xs text-[var(--paper)]">
                   {selectedGhostedApp.suggestedFollowUp.subject}
                 </div>
               </div>
 
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-dim">Email Body</p>
+                <p className="text-xs font-bold text-dim">Email Body</p>
                 <div className="mt-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 text-[var(--paper)] whitespace-pre-wrap leading-relaxed max-h-60 overflow-y-auto">
                   {selectedGhostedApp.suggestedFollowUp.body}
                 </div>

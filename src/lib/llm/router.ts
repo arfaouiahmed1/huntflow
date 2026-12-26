@@ -10,7 +10,10 @@ import {
 } from "./providers";
 import { LLMError, callProviderDetailed, extractJson, LLMResult } from "./client";
 import { callCliProvider } from "./cli";
-import { settingsRepo, usageRepo } from "@/lib/db";
+import { createHash } from "node:crypto";
+import { llmCacheRepo, settingsRepo, usageRepo } from "@/lib/db";
+import { isBackground } from "./background";
+import { budgetStatus, withinBudget } from "./budget";
 import { budgetFor } from "./context";
 import { estimateCost } from "./costs";
 import { countTokens, countTokensOf } from "./tokens";
@@ -125,7 +128,11 @@ export interface LLMRouterRequest {
   json?: boolean;
   maxOutput?: number;
   agent?: string;
+  /** Reuse the answer to an identical request. For work that is re-run, never for chat. */
+  cache?: boolean;
 }
+
+const CACHE_DAYS = 7;
 
 interface CircuitState {
   failures: number;
@@ -287,6 +294,7 @@ export function eligible(chain: LLMProvider[], needsJson: boolean): LLMProvider[
   return chain.filter((p) => {
     if (!p.enabled) return false;
     const cfg = getProvider(p.providerId || p.id);
+    if (cfg.kind === "cli" && isBackground()) return false;
     if (needsJson && cfg.capabilities && !cfg.capabilities.includes("json") && (p.providerId || p.id) !== "custom") {
       return false;
     }
@@ -326,13 +334,36 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
   const started = Date.now();
   let lastError: unknown = null;
 
-  const providers = eligible(
+  const candidates = eligible(
     prioritizeProviderChain(
       chain,
       loadAgentRoutesFromDb().find((candidate) => candidate.agent === agent),
     ),
     json,
   );
+
+  const cacheKey =
+    req.cache && candidates.length
+      ? createHash("sha256")
+          .update(JSON.stringify([agent, candidates[0].id, candidates[0].model, system, user, json, maxOutput ?? null]))
+          .digest("hex")
+      : null;
+  if (cacheKey) {
+    const text = llmCacheRepo.get(cacheKey, CACHE_DAYS);
+    if (text !== null) {
+      return { text, providerId: candidates[0].id, model: candidates[0].model, attempts: 0, costEst: 0 };
+    }
+  }
+
+  const providers = withinBudget(candidates);
+  if (candidates.length && !providers.length) {
+    const { capUsd, spentUsd } = budgetStatus();
+    throw new LLMError(
+      `Monthly budget reached ($${spentUsd.toFixed(2)} of $${capUsd.toFixed(2)}). Raise it in Settings or add a local model.`,
+      undefined,
+      "BUDGET_EXCEEDED",
+    );
+  }
 
   for (const provider of providers) {
     const settings = llmSettingsFrom(provider);
@@ -348,6 +379,7 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
         let promptTokens: number;
         let completionTokens: number;
         let cliUsage: LLMResult["usage"];
+        let cacheUsage: { cacheReadTokens?: number; cacheWriteTokens?: number } = {};
         const canonicalId = provider.providerId || provider.id;
         if (cfg.kind === "cli") {
           const cliResult = await callCliProvider(canonicalId, sys, user, {
@@ -371,16 +403,24 @@ export async function callLLM(req: LLMRouterRequest, chain: LLMProvider[]): Prom
             throw new LLMError("Model output truncated at token limit", provider.id, "TRUNCATED");
           }
           text = res.text;
-          promptTokens = countTokensOf([
-            { role: "system", content: sys },
-            { role: "user", content: user },
-          ]);
-          completionTokens = countTokens(text);
+          // Billed counts when the provider sends them; the local estimate otherwise.
+          promptTokens =
+            res.usage?.promptTokens ??
+            countTokensOf([
+              { role: "system", content: sys },
+              { role: "user", content: user },
+            ]);
+          completionTokens = res.usage?.completionTokens || countTokens(text);
+          cacheUsage = res.usage ?? {};
         }
         // A prose reply in JSON mode is a provider failure: throws PARSE_ERROR before success is recorded.
         if (json) extractJson(text);
         recordSuccess(provider.id);
-        const estimatedCost = estimateCost(canonicalId, promptTokens, completionTokens);
+        const estimatedCost = estimateCost(canonicalId, promptTokens, completionTokens, {
+          ...cacheUsage,
+          model: settings.model,
+        });
+        if (cacheKey) llmCacheRepo.set(cacheKey, text, CACHE_DAYS);
         usageRepo.log({
           agent,
           kind: "completion",

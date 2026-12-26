@@ -319,7 +319,7 @@ export default function VoiceStarSimulator({
     <div className={cn("space-y-6 rounded-[1.5rem] border border-[var(--line)] bg-[var(--ink-card)]/60 p-6", className)}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--line)] pb-4">
         <div>
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--violet)]">
+          <span className="font-mono text-[11px] font-bold text-[var(--violet)]">
             {question.tier.toUpperCase()} INTERVIEW ROUND
           </span>
           <h4 className="text-sm font-bold text-[var(--paper)] mt-0.5">{question.topic}</h4>
@@ -362,7 +362,7 @@ export default function VoiceStarSimulator({
               type="button"
               disabled={status === "unsupported"}
               onClick={startRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-[var(--ink)] shadow-[0_4px_24px_rgba(185,237,87,0.35)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-50"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--chartreuse)] text-[var(--ink)] hover:scale-105 active:scale-95 transition-transform cursor-pointer disabled:opacity-50"
             >
               <Mic className="h-7 w-7" />
             </button>
@@ -370,7 +370,7 @@ export default function VoiceStarSimulator({
             <button
               type="button"
               onClick={stopRecording}
-              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-[var(--ink)] shadow-[0_4px_24px_rgba(255,107,107,0.35)] animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+              className="grid h-16 w-16 place-items-center rounded-full bg-[var(--coral)] text-[var(--ink)] animate-pulse hover:scale-105 active:scale-95 transition-transform cursor-pointer"
             >
               <MicOff className="h-7 w-7" />
             </button>
@@ -383,7 +383,7 @@ export default function VoiceStarSimulator({
               ? `Recording practice answer... (${spokenSeconds}s)`
               : "Click the microphone to start real spoken answer practice."}
           </p>
-          <p className="text-[11px] text-dim mt-0.5">
+          <p className="text-xs text-dim mt-0.5">
             Uses real Web Speech recognition to capture your voice, evaluate pacing, filler words, and STAR structure.
           </p>
         </div>
@@ -391,7 +391,7 @@ export default function VoiceStarSimulator({
         {/* Live Streaming Transcript Window */}
         {(transcript || isRecording) && (
           <div className="w-full max-w-xl text-left rounded-xl border border-[var(--line)] bg-[var(--ink-soft)]/60 p-4 text-xs font-mono leading-relaxed space-y-1">
-            <p className="text-[10px] uppercase font-bold text-dim tracking-wider">Live Captured Transcript:</p>
+            <p className="text-[11px] font-bold text-dim">Live Captured Transcript:</p>
             <p className="text-[var(--paper)]/90">
               {transcript || <span className="italic text-dim">Listening... speak into your microphone...</span>}
             </p>

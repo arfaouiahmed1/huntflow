@@ -37,7 +37,6 @@ export default function PeopleView({
   return (
     <div className="space-y-6">
       <div>
-        <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/network</p>
         <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">People</h1>
         <p className="mt-1 text-sm text-dim">Everyone who can open a door, the companies they belong to, and every email that moves your pipeline.</p>
       </div>

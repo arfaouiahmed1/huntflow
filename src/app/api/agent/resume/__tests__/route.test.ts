@@ -49,7 +49,7 @@ vi.mock("@/lib/agents/tools/multiAgentTools", () => ({
   }),
   executeSalaryIntelTool: vi.fn().mockResolvedValue({ estimatedRange: "$100k-$120k" }),
   executeOutreachEmailTool: vi.fn().mockResolvedValue({ suggestedSubject: "Frontend Engineer" }),
-  executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80 }),
+  executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80, parserNotes: [] }),
 }));
 
 vi.mock("@/lib/agents/executeApply", () => ({

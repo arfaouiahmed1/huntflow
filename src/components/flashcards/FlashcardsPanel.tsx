@@ -92,7 +92,7 @@ export default function FlashcardsPanel({ job }: { job: JobApplication }) {
             transition={{ type: "spring", stiffness: 200, damping: 30 }}
           />
         </div>
-        <span className="font-mono text-[10px] text-dim">
+        <span className="font-mono text-[11px] text-dim">
           {progress}/{cards.length} mastered
         </span>
       </div>
@@ -139,7 +139,7 @@ export default function FlashcardsPanel({ job }: { job: JobApplication }) {
         </button>
       </div>
 
-      <p className="text-center font-mono text-[10px] text-dim">
+      <p className="text-center font-mono text-[11px] text-dim">
         card {index + 1} / {cards.length}
       </p>
     </div>

@@ -1,5 +1,4 @@
 "use client";
-import { FileText, ChevronDown, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ResumeContent } from "@/types";
 type PdfState = "idle" | "compiling" | "ready" | "no-tex" | "error";
@@ -11,16 +10,18 @@ export default function ResumeHtmlFallback({ resume, selectedTemplate, fontFamil
   const hl = (k: string) => effectiveHighlight === k && "ring-2 ring-[var(--chartreuse)]/60 bg-[var(--chartreuse)]/10";
   return (
     <>
-      <div className="w-full px-4 pt-4 sm:px-8">
-        <button type="button" data-testid="html-preview-toggle" onClick={onToggle} className={cn("mx-auto flex w-full max-w-[900px] cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2 text-[11px] font-semibold shadow-sm backdrop-blur transition-all", htmlOpen ? "border-[var(--line)] bg-white/[0.04] text-[var(--paper)] hover:bg-white/[0.06]" : "border-[var(--chartreuse)]/25 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)] hover:bg-[var(--chartreuse)]/15")}>
-          <span className="flex items-center gap-2">{htmlOpen ? <EyeOff className="h-3.5 w-3.5 opacity-70" /> : <Eye className="h-3.5 w-3.5" />} <FileText className="h-3 w-3 opacity-60" />{htmlOpen ? "Hide" : "Show"} HTML fallback — Structure approximation{pdfUrl && <span className="hidden sm:inline font-normal text-dim">· the PDF above is authoritative</span>}</span>
-          <ChevronDown className={cn("h-3.5 w-3.5 transition-transform text-dim", htmlOpen && "rotate-180")} />
+      <div className="w-full max-w-[794px] space-y-1 text-[11px] text-dim">
+        <button type="button" data-testid="html-preview-toggle" onClick={onToggle} aria-expanded={htmlOpen} className="cursor-pointer font-semibold hover:text-[var(--paper)]">
+          {htmlOpen ? "Hide" : "Show"} structure approximation{pdfUrl && " (the PDF above is the real output)"}
         </button>
-        {labeled && <p data-testid="html-fallback-label" className="mx-auto mt-2 max-w-[900px] rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-[11px] leading-relaxed text-amber-900 shadow-sm"><strong>Structure approximation</strong> — HTML fallback, not the typography source of truth. {pdfState === "no-tex" ? "TeX engine unavailable." : "Last compile failed."} The compiled PDF is the source of truth when available.</p>}
-        {!labeled && <p data-testid="html-fallback-label" className="mx-auto mt-2 hidden max-w-[900px] rounded-full border border-[var(--line)] bg-black/20 px-3 py-1 text-center text-[10px] leading-relaxed text-dim sm:block">HTML fallback — Structure approximation: lightweight preview; compiled PDF is the typography source of truth.</p>}
+        {labeled && (
+          <p data-testid="html-fallback-label" className="text-[var(--amber)]">
+            Structure approximation, not the final typography. {pdfState === "no-tex" ? "TeX is unavailable." : "The last compile failed."}
+          </p>
+        )}
       </div>
       {htmlOpen && (
-        <div className="flex flex-1 justify-center items-start p-4 sm:p-8">
+        <div className="flex flex-1 justify-center items-start">
           <div style={{ transform: `scale(${zoom / 100})`, transformOrigin: "top center", transition: isDragging ? "none" : "transform 0.18s cubic-bezier(0.22,1,0.36,1)" }} className={cn("document-paper w-full max-w-[794px] min-h-[1123px] bg-[#fffefb] text-neutral-900 shadow-[0_28px_80px_rgba(0,0,0,0.28),0_4px_16px_rgba(0,0,0,0.08)] p-7 sm:p-12 space-y-6 rounded-[3px] shrink-0 border border-neutral-200", !usesDocumentSerif && "document-paper-sans", fontFamilyFallback === "serif" && "font-serif")}>
             <div className={cn("pb-4 space-y-1.5", selectedTemplate === "modern-professional" ? "border-b-2 border-sky-800 text-left" : selectedTemplate === "tabular-german" ? "border-b border-emerald-800 text-left" : selectedTemplate === "executive" ? "border-b border-neutral-800 text-center tracking-wide" : "border-b border-neutral-300/80 text-center", hl("header") && "rounded-xl p-3")} data-section="header">
               <h1 className={cn("text-[28px] font-extrabold tracking-tight text-neutral-950 uppercase leading-none", selectedTemplate === "modern-professional" && "text-sky-900", selectedTemplate === "tabular-german" && "text-emerald-900", selectedTemplate === "executive" && "text-xl font-serif tracking-[0.12em] font-bold")}>{resume.header.name}</h1>

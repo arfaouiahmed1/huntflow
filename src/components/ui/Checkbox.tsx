@@ -79,7 +79,7 @@ export default function Checkbox({
         (label || description) && (
           <span className="min-w-0 flex-1 leading-tight">
             {label && <span className="block text-xs font-medium text-paper">{label}</span>}
-            {description && <span className="block text-[10px] leading-relaxed text-dim">{description}</span>}
+            {description && <span className="block text-[11px] leading-relaxed text-dim">{description}</span>}
           </span>
         )
       )}
@@ -101,7 +101,7 @@ export function SimpleCheckbox({
   disabled?: boolean;
 }) {
   return (
-    <label className={cn("flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-dim", disabled && "opacity-50", className)}>
+    <label className={cn("flex cursor-pointer items-start gap-2 text-xs leading-relaxed text-dim", disabled && "opacity-50", className)}>
       <button
         type="button"
         role="checkbox"

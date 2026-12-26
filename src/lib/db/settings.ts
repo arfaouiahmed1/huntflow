@@ -113,6 +113,13 @@ export const usageRepo = {
       };
     });
   },
+  /** Estimated USD spent since the first of the month (UTC, as the rows are stamped). */
+  spentThisMonth(): number {
+    const row = getDb()
+      .prepare("SELECT COALESCE(SUM(cost_est), 0) AS total FROM usage_log WHERE ts >= datetime('now', 'start of month')")
+      .get() as { total: number };
+    return Number(row.total);
+  },
   wipe() {
     getDb().prepare("DELETE FROM usage_log").run();
   },

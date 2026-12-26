@@ -55,14 +55,14 @@ export default function JobCompanyContactsPanel({ job, compact = false }: JobCom
             People at {company?.name || job.company || "this company"}
           </h2>
           {companyContacts.length > 0 && (
-            <span className="rounded-full border border-[var(--chartreuse)]/35 bg-[var(--chartreuse)]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--chartreuse)]">
+            <span className="rounded-full border border-[var(--chartreuse)]/35 bg-[var(--chartreuse)]/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--chartreuse)]">
               {companyContacts.length}
             </span>
           )}
         </div>
         <Link
           href={peopleHref}
-          className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-[var(--sky)] hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--sky)] hover:underline"
         >
           People <ArrowUpRight className="h-3 w-3" />
         </Link>
@@ -77,13 +77,13 @@ export default function JobCompanyContactsPanel({ job, compact = false }: JobCom
             >
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-xs font-semibold text-[var(--paper)]">{c.name}</p>
-                <span className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-dim">
+                <span className="shrink-0 rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] text-dim">
                   {c.relationship.replace(/_/g, " ")}
                 </span>
               </div>
-              {c.role && <p className="mt-0.5 truncate text-[11px] text-dim">{c.role}</p>}
+              {c.role && <p className="mt-0.5 truncate text-xs text-dim">{c.role}</p>}
               {(c.email || c.linkedin) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-[11px]">
+                <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-xs">
                   {c.email && (
                     <a
                       href={`mailto:${c.email}`}
@@ -108,7 +108,7 @@ export default function JobCompanyContactsPanel({ job, compact = false }: JobCom
           ))}
         </ul>
       ) : (
-        <p className="mt-3 text-[11px] text-dim">
+        <p className="mt-3 text-xs text-dim">
           No contacts at {company?.name || job.company || "this company"} yet.{" "}
           <Link href="/network" className="font-semibold text-[var(--sky)] hover:underline">
             Add someone on People →

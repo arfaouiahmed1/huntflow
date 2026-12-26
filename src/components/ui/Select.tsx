@@ -172,7 +172,7 @@ export default function Select<T extends string = string>({
                 {o.dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: o.dot }} />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{o.label}</span>
-                  {o.hint && <span className="block truncate text-[11px] text-dim">{o.hint}</span>}
+                  {o.hint && <span className="block truncate text-xs text-dim">{o.hint}</span>}
                 </span>
                 {activeOpt && <Check className="h-3 w-3 shrink-0 text-[var(--chartreuse)]" />}
               </button>

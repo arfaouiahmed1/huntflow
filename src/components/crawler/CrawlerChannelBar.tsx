@@ -96,7 +96,7 @@ export function CrawlerChannelBar({
                 <span>{ch.label}</span>
                 <span
                   className={cn(
-                    "px-1.5 py-0.5 rounded-md text-[10px] font-mono",
+                    "px-1.5 py-0.5 rounded-md text-[11px] font-mono",
                     isActive ? "bg-black/15 text-black" : "bg-white/[0.06] text-[var(--paper-dim)]"
                   )}
                 >

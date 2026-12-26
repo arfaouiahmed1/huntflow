@@ -34,7 +34,7 @@ export default function OutreachSequenceView({ plan }: { plan: OutreachSequenceP
             3 structured touchpoints for {plan.targetRole} @ {plan.targetCompany}
           </p>
         </div>
-        <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-3 py-1 font-mono text-[11px] font-bold text-[var(--chartreuse)]">
+        <span className="rounded-full border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 px-3 py-1 font-mono text-xs font-bold text-[var(--chartreuse)]">
           {plan.stages.length} Stages Planned
         </span>
       </div>
@@ -50,7 +50,7 @@ export default function OutreachSequenceView({ plan }: { plan: OutreachSequenceP
                   <span className="font-display text-xs font-bold text-[var(--paper)]">
                     {stageLabels[stage.stage] || stage.stage}
                   </span>
-                  <span className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-dim">
+                  <span className="rounded-full bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-dim">
                     {stage.channel === "linkedin_inmail" ? "LinkedIn" : "Email"}
                   </span>
                 </div>
@@ -69,11 +69,11 @@ export default function OutreachSequenceView({ plan }: { plan: OutreachSequenceP
                 <p className="whitespace-pre-wrap leading-relaxed text-dim">{stage.body}</p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-dim">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-dim">
                 <span>Call to action: <strong className="text-[var(--paper)]">{stage.callToAction}</strong></span>
                 <div className="flex flex-wrap gap-1">
                   {stage.personalizedHooks.map((h, i) => (
-                    <span key={i} className="rounded-md border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05] px-2 py-0.5 text-[10px] text-[var(--chartreuse)]">
+                    <span key={i} className="rounded-md border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/[0.05] px-2 py-0.5 text-[11px] text-[var(--chartreuse)]">
                       {h}
                     </span>
                   ))}

@@ -25,6 +25,17 @@
   --font-mono: var(--font-jetbrains);
 }
 
+/* One restrained scale for corners and elevation, so no component can drift back to pill cards. */
+@theme {
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+  --radius-3xl: 0.75rem;
+  --shadow-lg: 0 4px 12px rgb(0 0 0 / 0.12);
+  --shadow-xl: 0 6px 18px rgb(0 0 0 / 0.16);
+  --shadow-2xl: 0 10px 28px rgb(0 0 0 / 0.2);
+}
+
 :root,
 [data-theme="dark"] {
   --ink: #0a0e13;
@@ -79,10 +90,6 @@ body {
   background: var(--ink);
   color: var(--paper);
   font-family: var(--font-manrope), system-ui, sans-serif;
-  background-image:
-    radial-gradient(900px 500px at 85% -10%, color-mix(in srgb, var(--chartreuse) 5%, transparent), transparent 60%),
-    radial-gradient(700px 400px at -10% 110%, color-mix(in srgb, var(--sky) 3%, transparent), transparent 55%);
-  background-attachment: fixed;
 }
 
 /* Keyboard navigation clarity */
@@ -127,20 +134,14 @@ body {
 
 /* Reusable utilities */
 .glass {
-  background: color-mix(in srgb, var(--ink-card) 72%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--ink-card);
   border: 1px solid var(--line);
 }
 
 .card {
-  border-radius: 1rem;
+  border-radius: var(--radius-2xl);
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--ink-card) 70%, transparent);
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
-}
-.card:hover {
-  border-color: color-mix(in srgb, var(--chartreuse) 26%, transparent);
-  box-shadow: 0 12px 36px color-mix(in srgb, #000 22%, transparent);
+  background: var(--ink-card);
 }
 
 /* Inputs — softer focus glow */
@@ -155,10 +156,7 @@ select {
 }
 
 .laser-text {
-  background: linear-gradient(90deg, var(--chartreuse), var(--chartreuse-bright));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--chartreuse);
 }
 
 .scanlines::before {

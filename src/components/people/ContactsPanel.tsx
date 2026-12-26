@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Users,
   Plus,
   Search,
   Mail,
@@ -14,7 +13,6 @@ import {
   Briefcase,
   Building2,
   UserPlus,
-  BadgeCheck,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Contact } from "@/types";
@@ -195,22 +193,9 @@ export default function ContactsPanel() {
         </Button>
       </div>
 
-      {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          { label: "People tracked", value: contacts.length, icon: Users, color: "var(--sky)" },
-          { label: "Recruiters & talent leads", value: recruiters, icon: BadgeCheck, color: "var(--chartreuse)" },
-          { label: "High priority", value: highPriority, icon: Star, color: "var(--amber)" },
-        ].map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-5">
-            <Icon className="h-5 w-5" style={{ color }} />
-            <p className="mt-3 font-mono text-3xl font-bold tabular-nums" style={{ color }}>
-              {String(value).padStart(2, "0")}
-            </p>
-            <p className="mt-1 text-xs text-dim">{label}</p>
-          </div>
-        ))}
-      </div>
+      <p className="text-sm text-dim">
+        {contacts.length} people · {recruiters} recruiters and talent leads · {highPriority} high priority
+      </p>
 
       {/* Search + sort */}
       <div className="flex flex-col gap-2 sm:flex-row">
@@ -287,7 +272,7 @@ export default function ContactsPanel() {
                       </div>
                     </div>
                     <span
-                      className="rounded-full border px-2 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider"
+                      className="rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold"
                       style={{ borderColor: `${rel.color}40`, background: `${rel.color}14`, color: rel.color }}
                     >
                       {rel.label}
@@ -327,27 +312,27 @@ export default function ContactsPanel() {
                       </p>
                     )}
                     {c.lastContacted && (
-                      <p className="flex items-center gap-2 text-[11px]">
+                      <p className="flex items-center gap-2 text-xs">
                         <Briefcase className="h-3.5 w-3.5" /> Last contact {new Date(c.lastContacted).toLocaleDateString()}
                       </p>
                     )}
                   </div>
 
-                  {c.notes && <p className="mt-3 line-clamp-2 text-[11px] leading-relaxed text-dim">{c.notes}</p>}
+                  {c.notes && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-dim">{c.notes}</p>}
 
                   <div className="mt-4 flex items-center justify-between border-t border-[var(--line)]/50 pt-3 opacity-0 transition-opacity group-hover:opacity-100">
                     <button
                       onClick={() => togglePriority(c)}
-                      className="flex items-center gap-1.5 text-[11px] font-semibold text-dim hover:text-[var(--amber)]"
+                      className="flex items-center gap-1.5 text-xs font-semibold text-dim hover:text-[var(--amber)]"
                     >
                       <Star className={cn("h-3.5 w-3.5", c.priority === "high" && "fill-[var(--amber)] text-[var(--amber)]")} />
                       {c.priority === "high" ? "High priority" : "Mark high"}
                     </button>
                     <div className="flex gap-2">
-                      <button onClick={() => openEdit(c)} className="text-[11px] font-semibold text-[var(--sky)] hover:underline">
+                      <button onClick={() => openEdit(c)} className="text-xs font-semibold text-[var(--sky)] hover:underline">
                         Edit
                       </button>
-                      <button onClick={() => remove(c)} className="flex items-center gap-1 text-[11px] font-semibold text-[var(--coral)] hover:underline">
+                      <button onClick={() => remove(c)} className="flex items-center gap-1 text-xs font-semibold text-[var(--coral)] hover:underline">
                         <Trash2 className="h-3 w-3" /> Remove
                       </button>
                     </div>
@@ -363,7 +348,7 @@ export default function ContactsPanel() {
       <Modal open={formOpen} onClose={() => setFormOpen(false)} title={editing ? "Edit contact" : "New contact"} wide>
         <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Name *</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Name *</span>
                   <input
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -371,7 +356,7 @@ export default function ContactsPanel() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Role</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Role</span>
                   <input
                     value={form.role}
                     onChange={(e) => setForm({ ...form, role: e.target.value })}
@@ -380,7 +365,7 @@ export default function ContactsPanel() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Company</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Company</span>
                   <input
                     value={form.company}
                     onChange={(e) => setForm({ ...form, company: e.target.value })}
@@ -389,7 +374,7 @@ export default function ContactsPanel() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Email</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Email</span>
                   <input
                     type="email"
                     value={form.email}
@@ -398,7 +383,7 @@ export default function ContactsPanel() {
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">LinkedIn</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">LinkedIn</span>
                   <input
                     value={form.linkedin}
                     onChange={(e) => setForm({ ...form, linkedin: e.target.value })}
@@ -408,7 +393,7 @@ export default function ContactsPanel() {
                 </label>
                 <div className="grid grid-cols-2 gap-3 sm:col-span-2">
                   <label className="block">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Relationship</span>
+                    <span className="mb-1 block text-[11px] font-semibold text-dim">Relationship</span>
                     <Select
                       value={form.relationship}
                       onChange={(v) => setForm({ ...form, relationship: v })}
@@ -421,7 +406,7 @@ export default function ContactsPanel() {
                     />
                   </label>
                   <label className="block">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Source</span>
+                    <span className="mb-1 block text-[11px] font-semibold text-dim">Source</span>
                     <Select
                       value={form.source}
                       onChange={(v) => setForm({ ...form, source: v })}
@@ -431,7 +416,7 @@ export default function ContactsPanel() {
                   </label>
                 </div>
                 <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.15em] text-dim">Notes</span>
+                  <span className="mb-1 block text-[11px] font-semibold text-dim">Notes</span>
                   <textarea
                     value={form.notes}
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}

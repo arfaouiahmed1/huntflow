@@ -210,17 +210,17 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
                 {name}
               </span>
               {workerId ? (
-                <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-white/[0.06] px-1.5 font-mono text-[9px] font-bold text-dim">
+                <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-white/[0.06] px-1.5 font-mono text-[11px] font-bold text-dim">
                   W{workerId}
                 </span>
               ) : null}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-black/20 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-dim">
+              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--line)] bg-black/20 px-1.5 py-0.5 font-mono text-[11px] text-dim">
                 <Layers className="h-3 w-3" />
                 {boardType}
               </span>
-              <span className="inline-flex items-center rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-dim">
+              <span className="inline-flex items-center rounded-md bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-dim">
                 {category}
               </span>
             </div>
@@ -229,7 +229,7 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
           <span
             data-testid="board-status"
             className={cn(
-              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider transition-colors duration-300",
+              "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors duration-300",
               meta.badge
             )}
           >
@@ -241,10 +241,10 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
         {/* Concurrency gauge 1-16 */}
         <div className="mt-3">
           <div className="mb-1 flex items-center justify-between">
-            <span className="inline-flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.16em] text-dim">
+            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-dim">
               <Zap className="h-3 w-3" /> Concurrency
             </span>
-            <span className="font-mono text-[10px] font-bold text-dim">
+            <span className="font-mono text-[11px] font-bold text-dim">
               {clamped} / 16
             </span>
           </div>
@@ -270,11 +270,11 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
         {/* Found / matched */}
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="rounded-xl border border-[var(--line)] bg-black/20 p-2.5">
-            <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-dim">Found</p>
+            <p className="font-mono text-[11px] text-dim">Found</p>
             <p className="mt-0.5 font-mono text-sm font-bold text-[var(--paper)]" data-testid="board-found">
               {found}
             </p>
-            <p className="text-[10px] text-dim">cards</p>
+            <p className="text-[11px] text-dim">cards</p>
           </div>
           <div
             className={cn(
@@ -282,11 +282,11 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
               matched > 0 ? "border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5" : "border-[var(--line)] bg-black/20"
             )}
           >
-            <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-dim">Matched</p>
+            <p className="font-mono text-[11px] text-dim">Matched</p>
             <p className="mt-0.5 font-mono text-sm font-bold text-[var(--chartreuse)]" data-testid="board-matched">
               {matched}
             </p>
-            <p className="text-[10px] text-dim">{ratio}% hit</p>
+            <p className="text-[11px] text-dim">{ratio}% hit</p>
           </div>
         </div>
 
@@ -302,7 +302,7 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
 
         {/* Screenshot thumb */}
         <div className="mt-3">
-          <div className="mb-1 flex items-center gap-1 font-mono text-[9px] uppercase tracking-[0.16em] text-dim">
+          <div className="mb-1 flex items-center gap-1 font-mono text-[11px] text-dim">
             <Eye className="h-3 w-3" /> Proof
           </div>
           {shotSrc ? (
@@ -320,7 +320,7 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
               className="flex h-20 w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[var(--line)] bg-black/20 text-dim"
             >
               <ImageIcon className="h-4 w-4" />
-              <span className="text-[11px]">No thumb yet</span>
+              <span className="text-xs">No thumb yet</span>
             </div>
           )}
         </div>
@@ -329,13 +329,13 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
         {(message || error) && (
           <div className="mt-3 space-y-1">
             {message && (
-              <p className="line-clamp-2 break-words text-[11px] leading-relaxed text-dim" title={message} data-testid="board-message">
+              <p className="line-clamp-2 break-words text-xs leading-relaxed text-dim" title={message} data-testid="board-message">
                 {message}
               </p>
             )}
             {error && (
               <p
-                className="flex items-start gap-1 line-clamp-2 break-words rounded-lg border border-[var(--coral)]/20 bg-[var(--coral)]/5 px-2 py-1.5 text-[11px] leading-relaxed text-[var(--coral)]"
+                className="flex items-start gap-1 line-clamp-2 break-words rounded-lg border border-[var(--coral)]/20 bg-[var(--coral)]/5 px-2 py-1.5 text-xs leading-relaxed text-[var(--coral)]"
                 data-testid="board-error"
               >
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
@@ -350,7 +350,7 @@ export const BoardLiveCard = forwardRef<HTMLDivElement, BoardLiveCardProps>(
             href={url}
             target="_blank"
             rel="noreferrer"
-            className="mt-2 inline-flex items-center gap-1 truncate font-mono text-[10px] text-[var(--sky)] hover:underline"
+            className="mt-2 inline-flex items-center gap-1 truncate font-mono text-[11px] text-[var(--sky)] hover:underline"
             title={url}
           >
             <Globe className="h-3 w-3 shrink-0" /> {new URL(url).hostname.replace(/^www\./, "")}
@@ -555,14 +555,14 @@ export function BoardLiveGrid({ runId, sources, concurrency, selectedIds, source
   return (
     <div className={cn("space-y-3", className)} data-testid="board-live-grid" data-run-id={runId ?? ""}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-2 text-[11px]">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2.5 py-1 font-bold uppercase tracking-wider text-[var(--chartreuse)]">
+        <div className="inline-flex items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2.5 py-1 font-bold text-[var(--chartreuse)]">
             <Radio className={cn("h-3 w-3", runId ? "animate-pulse" : "")} />
             {runId ? "Live" : "Idle"}
           </span>
           {runId && <span className="font-mono text-dim">run {runId.slice(0, 8)}</span>}
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.02] px-3 py-1 font-mono text-[11px] text-dim">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/[0.02] px-3 py-1 font-mono text-xs text-dim">
           <Zap className="h-3 w-3" /> {clampedConcurrency} workers
         </span>
       </div>

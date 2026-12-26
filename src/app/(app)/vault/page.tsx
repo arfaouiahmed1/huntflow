@@ -105,7 +105,7 @@ function ProfileSyncBadge({ saving }: { saving: boolean }) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold",
         saving
           ? "border-[var(--amber)]/30 bg-[var(--amber)]/10 text-[var(--amber)]"
           : "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
@@ -593,7 +593,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.name && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.name && (
-                  <p id="vault-profile-name-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.name}</p>
+                  <p id="vault-profile-name-err" className="mt-1 text-xs text-[var(--coral)]">{profileErrors.name}</p>
                 )}
               </div>
 
@@ -613,7 +613,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.email && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.email && (
-                  <p id="vault-profile-email-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.email}</p>
+                  <p id="vault-profile-email-err" className="mt-1 text-xs text-[var(--coral)]">{profileErrors.email}</p>
                 )}
               </div>
 
@@ -633,7 +633,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.phone && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.phone && (
-                  <p id="vault-profile-phone-err" className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.phone}</p>
+                  <p id="vault-profile-phone-err" className="mt-1 text-xs text-[var(--coral)]">{profileErrors.phone}</p>
                 )}
               </div>
             </div>
@@ -675,7 +675,7 @@ export default function VaultPage() {
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
               <div>
-                <label className="text-xs font-medium text-dim mb-1 block">Postal Code <span className="text-[10px] text-[var(--chartreuse)]">(ZIP)</span></label>
+                <label className="text-xs font-medium text-dim mb-1 block">Postal Code <span className="text-[11px] text-[var(--chartreuse)]">(ZIP)</span></label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -698,7 +698,7 @@ export default function VaultPage() {
               </div>
 
               <div className="sm:col-span-2 flex items-end">
-                <p className="text-[11px] leading-relaxed text-dim">ZIP + State are used by the Auto-Apply agent to fill <span className="text-[var(--paper)]">address / city / zip / country</span> fields on external ATS forms.</p>
+                <p className="text-xs leading-relaxed text-dim">ZIP + State are used by the Auto-Apply agent to fill <span className="text-[var(--paper)]">address / city / zip / country</span> fields on external ATS forms.</p>
               </div>
             </div>
 
@@ -717,7 +717,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.linkedin && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.linkedin && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.linkedin}</p>
+                  <p className="mt-1 text-xs text-[var(--coral)]">{profileErrors.linkedin}</p>
                 )}
               </div>
 
@@ -734,7 +734,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.github && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.github && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.github}</p>
+                  <p className="mt-1 text-xs text-[var(--coral)]">{profileErrors.github}</p>
                 )}
               </div>
 
@@ -751,7 +751,7 @@ export default function VaultPage() {
                   className={cn(inputClass, profileErrors.portfolio && "border-[var(--coral)] focus:border-[var(--coral)]")}
                 />
                 {profileErrors.portfolio && (
-                  <p className="mt-1 text-[11px] text-[var(--coral)]">{profileErrors.portfolio}</p>
+                  <p className="mt-1 text-xs text-[var(--coral)]">{profileErrors.portfolio}</p>
                 )}
               </div>
             </div>
@@ -1009,7 +1009,7 @@ export default function VaultPage() {
           <section className="overflow-hidden rounded-2xl border border-[var(--chartreuse)]/20 bg-[linear-gradient(120deg,rgba(185,237,87,0.10),rgba(19,26,35,0.76)_42%,rgba(107,199,255,0.08))] p-5 sm:p-6">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-2xl">
-                <div className="mb-3 flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--chartreuse)]">
+                <div className="mb-3 flex items-center gap-2 text-[11px] font-bold text-[var(--chartreuse)]">
                   <SearchCheck className="h-4 w-4" /> Evidence-grounded RAG
                 </div>
                 <h2 className="text-xl font-bold text-[var(--paper)]">Find the source before the AI writes the claim.</h2>
@@ -1018,7 +1018,7 @@ export default function VaultPage() {
                   then fuses both result lists. Every answer can carry the document, chunk, and retrieval signals that support it.
                 </p>
               </div>
-              <div className="flex items-center gap-2 text-[10px] font-semibold text-dim" aria-label="Document retrieval pipeline">
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-dim" aria-label="Document retrieval pipeline">
                 {[
                   [FileText, "Parse"],
                   [Database, "Chunk"],
@@ -1086,7 +1086,7 @@ export default function VaultPage() {
               Drop resumes, references, transcripts, or certifications here
             </p>
             <p className="text-xs text-dim mt-1">PDF, DOCX, TXT, or Markdown · up to 25 MB</p>
-            <p className="mt-3 flex items-center gap-1.5 text-[10px] text-dim">
+            <p className="mt-3 flex items-center gap-1.5 text-[11px] text-dim">
               <LockKeyhole className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
               Stored in local SQLite. Text is sent externally only when you configure a remote embedding provider.
             </p>
@@ -1114,7 +1114,7 @@ export default function VaultPage() {
 
             {searched && (
               <div className="space-y-2 mt-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-dim">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-dim">
                   <span>{hits.length} ranked chunk{hits.length === 1 ? "" : "s"}</span>
                   {retrieval && (
                     <span className="rounded-full border border-[var(--line)] bg-black/20 px-2.5 py-1">
@@ -1127,19 +1127,19 @@ export default function VaultPage() {
                     <div className="mb-2 flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[10px] text-[var(--chartreuse)]">#{index + 1}</span>
+                          <span className="font-mono text-[11px] text-[var(--chartreuse)]">#{index + 1}</span>
                           <span className="font-semibold text-[var(--paper)]">{hit.docName}</span>
-                          <span className="inline-flex items-center rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 text-[9px] font-medium text-dim">
+                          <span className="inline-flex items-center rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 text-[11px] font-medium text-dim">
                             {hit.model}
                           </span>
-                          <span className="inline-flex items-center rounded-full bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[var(--chartreuse)]">
+                          <span className="inline-flex items-center rounded-full bg-[var(--chartreuse)]/10 px-2 py-0.5 text-[11px] font-bold text-[var(--chartreuse)]">
                             {hit.strategy}
                           </span>
                         </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-dim">
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-dim">
                           <span>Chunk {hit.chunkIndex + 1}</span>
                           <span className="opacity-40">·</span>
-                          <span className="font-mono text-[10px] text-[var(--paper)]/70">fused {hit.score.toFixed(4)}</span>
+                          <span className="font-mono text-[11px] text-[var(--paper)]/70">fused {hit.score.toFixed(4)}</span>
                           <span className="hidden items-center gap-1 sm:inline-flex">
                             <Quote className="h-3 w-3 text-dim/60" />
                             <span className="truncate max-w-[220px]">{hit.docName}#{hit.chunkIndex}</span>
@@ -1150,7 +1150,7 @@ export default function VaultPage() {
                         onClick={() => handleCopyCite(hit)}
                         aria-label={`Copy citation for ${hit.docName} chunk ${hit.chunkIndex}`}
                         className={cn(
-                          "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors",
+                          "inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
                           copiedChunkId === hit.chunkId
                             ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/15 text-[var(--chartreuse)]"
                             : "border-[var(--line)] bg-white/[0.03] text-dim hover:border-[var(--chartreuse)]/40 hover:text-[var(--paper)]"
@@ -1161,35 +1161,35 @@ export default function VaultPage() {
                       </button>
                     </div>
                     <p className="line-clamp-4 leading-relaxed text-[var(--paper)]/80">{hit.text}</p>
-                    <div className="mt-3 grid grid-cols-3 gap-2 text-[10px]">
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
                       <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-2">
-                        <p className="text-[9px] font-semibold uppercase tracking-wider text-dim">Fused</p>
-                        <p className="mt-0.5 font-mono text-[11px] font-bold text-[var(--paper)]">{hit.score.toFixed(4)}</p>
-                        <p className="text-[9px] text-dim">RRF + overlap boost</p>
+                        <p className="text-[11px] font-semibold text-dim">Fused</p>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-[var(--paper)]">{hit.score.toFixed(4)}</p>
+                        <p className="text-[11px] text-dim">RRF + overlap boost</p>
                       </div>
                       <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-2">
-                        <p className="text-[9px] font-semibold uppercase tracking-wider text-dim">Lexical</p>
-                        <p className="mt-0.5 font-mono text-[11px] font-bold text-[var(--paper)]">
+                        <p className="text-[11px] font-semibold text-dim">Lexical</p>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-[var(--paper)]">
                           {hit.lexicalRank ? `#${hit.lexicalRank}` : "—"} <span className="font-normal text-dim">· {hit.lexicalScore.toFixed(4)}</span>
                         </p>
-                        <p className="text-[9px] text-dim">BM25 rank · score</p>
+                        <p className="text-[11px] text-dim">BM25 rank · score</p>
                       </div>
                       <div className="rounded-lg border border-[var(--line)] bg-white/[0.02] px-2.5 py-2">
-                        <p className="text-[9px] font-semibold uppercase tracking-wider text-dim">Vector</p>
-                        <p className="mt-0.5 font-mono text-[11px] font-bold text-[var(--paper)]">
+                        <p className="text-[11px] font-semibold text-dim">Vector</p>
+                        <p className="mt-0.5 font-mono text-xs font-bold text-[var(--paper)]">
                           {hit.semanticRank ? `#${hit.semanticRank}` : "—"} <span className="font-normal text-dim">· {hit.semanticScore.toFixed(4)}</span>
                         </p>
-                        <p className="text-[9px] text-dim">cosine rank · score</p>
+                        <p className="text-[11px] text-dim">cosine rank · score</p>
                       </div>
                     </div>
                     {hit.matchedTerms.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {hit.matchedTerms.map((term) => (
-                          <span key={term} className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[9px] text-dim">{term}</span>
+                          <span key={term} className="rounded-md bg-white/[0.04] px-2 py-0.5 text-[11px] text-dim">{term}</span>
                         ))}
                       </div>
                     )}
-                    <p className="mt-2 truncate font-mono text-[9px] text-dim/60">
+                    <p className="mt-2 truncate font-mono text-[11px] text-dim/60">
                       {hit.docName}#{hit.chunkIndex} · {hit.model} · {hit.strategy} · fused {hit.score.toFixed(4)}
                     </p>
                   </article>
@@ -1207,7 +1207,7 @@ export default function VaultPage() {
             <div className="flex items-center gap-2">
               <BrainCircuit className="h-4 w-4 text-[var(--chartreuse)]" />
               <h3 className="text-sm font-semibold text-[var(--paper)]">Vault assist — LLM diffusion</h3>
-              <span className="rounded-full border border-[var(--line)] bg-black/20 px-2 py-0.5 text-[10px] text-dim">callLLM + sharedContext v2 + vault hits</span>
+              <span className="rounded-full border border-[var(--line)] bg-black/20 px-2 py-0.5 text-[11px] text-dim">callLLM + sharedContext v2 + vault hits</span>
             </div>
             <p className="text-xs text-dim">Ask with shared pipeline context and vault evidence. Inline assist, not isolated /api/generate.</p>
             <div className="flex gap-2">
@@ -1228,8 +1228,8 @@ export default function VaultPage() {
               <div className="rounded-xl border border-[var(--line)] bg-black/20 p-4">
                 <div className="mb-2 flex items-center gap-2">
                   <Quote className="h-3.5 w-3.5 text-[var(--chartreuse)]" />
-                  <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-dim">Answer</span>
-                  {assistSource && <span className="ml-auto rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-dim">{assistSource}</span>}
+                  <span className="text-[11px] font-bold text-dim">Answer</span>
+                  {assistSource && <span className="ml-auto rounded-full border border-[var(--line)] bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-dim">{assistSource}</span>}
                 </div>
                 <p data-testid="vault-assist-answer" className="whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--paper)]/90">
                   {assistLoading ? "…" : assistAnswer}
@@ -1237,7 +1237,7 @@ export default function VaultPage() {
                 {assistHits.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {assistHits.map((h) => (
-                      <span key={`${h.docName}-${h.chunkIndex}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-[10px] font-semibold text-[var(--chartreuse)]">
+                      <span key={`${h.docName}-${h.chunkIndex}`} className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/10 px-2 py-1 text-[11px] font-semibold text-[var(--chartreuse)]">
                         <Quote className="h-3 w-3" />{h.docName}#{h.chunkIndex} · {(h.score * 100).toFixed(0)}% · {h.model}
                       </span>
                     ))}
@@ -1264,10 +1264,10 @@ export default function VaultPage() {
                       <FileText className="h-5 w-5 text-[var(--chartreuse)] shrink-0" />
                       <div className="truncate">
                         <p className="text-xs font-semibold text-[var(--paper)] truncate">{doc.filename}</p>
-                        <p className="text-[10px] text-dim">
+                        <p className="text-[11px] text-dim">
                           {fmtBytes(doc.size)} · {doc.chunkCount} chunks · {doc.embedModel}
                         </p>
-                        {doc.label && <p className="mt-1 text-[9px] uppercase tracking-wider text-[var(--chartreuse)]">{doc.label}</p>}
+                        {doc.label && <p className="mt-1 text-[11px] text-[var(--chartreuse)]">{doc.label}</p>}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
@@ -1276,7 +1276,7 @@ export default function VaultPage() {
                         aria-label={`Toggle embedding for ${doc.filename}`}
                         title="Per-doc embedding consent: local keeps text on-device; openai sends chunks to embedding provider"
                         className={cn(
-                          "inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[10px] font-semibold transition-colors",
+                          "inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors",
                           doc.embedModel === "local"
                             ? "border-[var(--line)] bg-white/[0.03] text-dim hover:border-[var(--chartreuse)]/40"
                             : "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
@@ -1288,7 +1288,7 @@ export default function VaultPage() {
                         onClick={() => openInspector(doc)}
                         aria-label={`Inspect chunks for ${doc.filename}`}
                         className={cn(
-                          "inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-semibold text-dim transition-colors hover:border-[var(--chartreuse)]/40 hover:text-[var(--paper)]"
+                          "inline-flex items-center gap-1.5 rounded-lg border border-[var(--line)] bg-white/[0.03] px-2.5 py-1.5 text-xs font-semibold text-dim transition-colors hover:border-[var(--chartreuse)]/40 hover:text-[var(--paper)]"
                         )}
                       >
                         <Eye className="h-3.5 w-3.5" /> Inspect
@@ -1328,7 +1328,7 @@ export default function VaultPage() {
                 <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--paper)]">
                   <ScanSearch className="h-4 w-4 text-[var(--chartreuse)]" /> Chunk inspector
                 </h2>
-                <p className="mt-0.5 truncate text-[11px] text-dim">
+                <p className="mt-0.5 truncate text-xs text-dim">
                   {inspectorDoc ? `${inspectorDoc.filename} · ${inspectorModel || inspectorDoc.embedModel} · ${inspectorChunks?.length ?? inspectorDoc.chunkCount} chunks` : "Loading…"}
                 </p>
               </div>
@@ -1342,7 +1342,7 @@ export default function VaultPage() {
             </div>
 
             {searched && hits.length > 0 && (
-              <div className="border-b border-[var(--line)] bg-[var(--chartreuse)]/5 px-5 py-2.5 text-[11px] text-dim">
+              <div className="border-b border-[var(--line)] bg-[var(--chartreuse)]/5 px-5 py-2.5 text-xs text-dim">
                 <span className="font-semibold text-[var(--paper)]">RRF active</span> — hybrid fusion of BM25 + vector ranks shown per chunk when this document was returned by “{query}”. Lexical/vector ranks are reciprocal-rank-fused; no raw vectors are exposed.
               </div>
             )}
@@ -1361,7 +1361,7 @@ export default function VaultPage() {
                 <div className="overflow-hidden rounded-xl border border-[var(--line)]">
                   <div className="overflow-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-white/[0.03] text-[10px] uppercase tracking-wider text-dim">
+                      <thead className="bg-white/[0.03] text-[11px] text-dim">
                         <tr>
                           <th className="px-3 py-2.5 font-semibold">idx</th>
                           <th className="px-3 py-2.5 font-semibold">tokens</th>
@@ -1384,11 +1384,11 @@ export default function VaultPage() {
                             const hit = hitByIdx.get(chunk.idx);
                             return (
                               <tr key={chunk.idx} className={cn("align-top", hit && "bg-[var(--chartreuse)]/5")}>
-                                <td className="px-3 py-3 font-mono text-[11px] text-[var(--chartreuse)]">{chunk.idx}</td>
-                                <td className="px-3 py-3 text-[11px] text-dim">{chunk.tokens}</td>
-                                <td className="px-3 py-3 text-[11px] text-dim">{inspectorModel || inspectorDoc?.embedModel}</td>
+                                <td className="px-3 py-3 font-mono text-xs text-[var(--chartreuse)]">{chunk.idx}</td>
+                                <td className="px-3 py-3 text-xs text-dim">{chunk.tokens}</td>
+                                <td className="px-3 py-3 text-xs text-dim">{inspectorModel || inspectorDoc?.embedModel}</td>
                                 <td className="max-w-[360px] px-3 py-3">
-                                  <p className="line-clamp-3 break-words text-[11px] leading-relaxed text-[var(--paper)]/80">
+                                  <p className="line-clamp-3 break-words text-xs leading-relaxed text-[var(--paper)]/80">
                                     {chunk.content.slice(0, 300)}
                                     {chunk.content.length > 300 ? "…" : ""}
                                   </p>
@@ -1397,16 +1397,16 @@ export default function VaultPage() {
                                   <td className="px-3 py-3">
                                     {hit ? (
                                       <div className="space-y-1">
-                                        <span className="inline-flex rounded-full bg-[var(--chartreuse)]/15 px-2 py-0.5 text-[10px] font-bold text-[var(--chartreuse)]">
+                                        <span className="inline-flex rounded-full bg-[var(--chartreuse)]/15 px-2 py-0.5 text-[11px] font-bold text-[var(--chartreuse)]">
                                           {hit.score.toFixed(4)}
                                         </span>
-                                        <div className="text-[10px] leading-tight text-dim">
+                                        <div className="text-[11px] leading-tight text-dim">
                                           L {hit.lexicalRank ? `#${hit.lexicalRank}` : "—"} · V {hit.semanticRank ? `#${hit.semanticRank}` : "—"}
                                         </div>
                                         {hit.matchedTerms.length > 0 && (
                                           <div className="flex flex-wrap gap-1">
                                             {hit.matchedTerms.slice(0, 4).map((t) => (
-                                              <span key={t} className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[9px] text-dim">
+                                              <span key={t} className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[11px] text-dim">
                                                 {t}
                                               </span>
                                             ))}
@@ -1414,7 +1414,7 @@ export default function VaultPage() {
                                         )}
                                       </div>
                                     ) : (
-                                      <span className="text-[10px] text-dim">—</span>
+                                      <span className="text-[11px] text-dim">—</span>
                                     )}
                                   </td>
                                 )}
@@ -1427,13 +1427,13 @@ export default function VaultPage() {
                   </div>
                 </div>
               )}
-              <p className="mt-3 text-[10px] text-dim">
+              <p className="mt-3 text-[11px] text-dim">
                 Content is truncated to 300 characters per chunk for preview. Use search to see fusion signals. Raw embedding vectors are not shown.
               </p>
             </div>
 
             <div className="border-t border-[var(--line)] bg-white/[0.02] px-5 py-3 flex items-center justify-between">
-              <span className="text-[10px] text-dim">GET /api/vault/chunks?docId={inspectorDoc?.id ?? ""}</span>
+              <span className="text-[11px] text-dim">GET /api/vault/chunks?docId={inspectorDoc?.id ?? ""}</span>
               <Button variant="ghost" size="sm" onClick={closeInspector}>
                 Close
               </Button>

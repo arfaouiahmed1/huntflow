@@ -43,7 +43,7 @@ export default function PitchDiffEditor({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <Wand2 className="h-4 w-4 text-[var(--chartreuse)]" />
-          <h4 className="font-display text-xs font-semibold uppercase tracking-[0.14em] text-[var(--paper)]">
+          <h4 className="font-display text-xs font-semibold text-[var(--paper)]">
             Tailored Pitch &amp; Live ATS Pre-Check
           </h4>
         </div>
@@ -52,7 +52,7 @@ export default function PitchDiffEditor({
             type="button"
             onClick={() => setViewMode("edit")}
             className={cn(
-              "flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer",
+              "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold cursor-pointer",
               viewMode === "edit" ? "bg-[var(--paper)] text-[var(--ink)]" : "text-dim hover:text-[var(--paper)]"
             )}
           >
@@ -63,7 +63,7 @@ export default function PitchDiffEditor({
               type="button"
               onClick={() => setViewMode("diff")}
               className={cn(
-                "flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer",
+                "flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold cursor-pointer",
                 viewMode === "diff" ? "bg-[var(--paper)] text-[var(--ink)]" : "text-dim hover:text-[var(--paper)]"
               )}
             >
@@ -92,11 +92,11 @@ export default function PitchDiffEditor({
                 </span>
               </div>
               {atsFeedback.score < 60 ? (
-                <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--amber)]">
+                <span className="flex items-center gap-1 text-xs font-semibold text-[var(--amber)]">
                   <AlertCircle className="h-3.5 w-3.5" /> Score below 60 — add more JD keywords
                 </span>
               ) : (
-                <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--chartreuse)]">
+                <span className="flex items-center gap-1 text-xs font-semibold text-[var(--chartreuse)]">
                   <CheckCircle2 className="h-3.5 w-3.5" /> ATS parser compliant
                 </span>
               )}
@@ -106,11 +106,11 @@ export default function PitchDiffEditor({
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="rounded-xl border border-[var(--line)] bg-white/[0.02] p-4 text-xs leading-relaxed">
-            <p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-dim">Original Baseline</p>
+            <p className="mb-2 font-mono text-[11px] font-bold text-dim">Original Baseline</p>
             <p className="text-dim whitespace-pre-wrap">{originalPitch || "No baseline available"}</p>
           </div>
           <div className="rounded-xl border border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/[0.03] p-4 text-xs leading-relaxed">
-            <p className="mb-2 font-mono text-[10px] font-bold uppercase tracking-[0.15em] text-[var(--chartreuse)]">Agent Tailored</p>
+            <p className="mb-2 font-mono text-[11px] font-bold text-[var(--chartreuse)]">Agent Tailored</p>
             <p className="text-[var(--paper)] whitespace-pre-wrap">{currentPitch}</p>
           </div>
         </div>

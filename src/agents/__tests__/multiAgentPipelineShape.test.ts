@@ -52,7 +52,7 @@ vi.mock("@/lib/agents/tools/multiAgentTools", () => ({
   }),
   executeSalaryIntelTool: vi.fn().mockResolvedValue({ estimatedRange: "$100k-$120k" }),
   executeOutreachEmailTool: vi.fn().mockResolvedValue({ suggestedSubject: "Senior Frontend Engineer" }),
-  executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80 }),
+  executeAtsAuditTool: vi.fn().mockResolvedValue({ overallScore: 82, keywordMatchRate: 80, parserNotes: [] }),
 }));
 
 const mockJob = {
@@ -70,8 +70,8 @@ function readGraphSource(): string {
   return fs.readFileSync(graphPath, "utf-8");
 }
 
-describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshness", () => {
-  it("emits a review interrupt after the ten preparatory nodes", async () => {
+describe("Application pipeline shape and HITL resume freshness", () => {
+  it("emits a review interrupt after the preparatory nodes", async () => {
     const events: { kind: string; node?: string }[] = [];
     const res = await streamMultiAgentApp(
       {
@@ -86,21 +86,10 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
 
     const finishes = events.filter((e) => e.kind === "node_finish" && e.node !== "__interrupt__");
     const distinct = new Set(finishes.map((e) => e.node));
-    // The first nine graph nodes prepare evidence. Step 10 pauses for
-    // human approval and the final orchestrator step stays queued.
-    expect(distinct.size).toBe(9);
+    // The preparatory nodes finish, then the run pauses for human approval.
+    expect(distinct.size).toBe(6);
     expect(distinct).toEqual(
-      new Set([
-        "companyIntel",
-        "regionalNorms",
-        "piiSanitizer",
-        "salaryIntel",
-        "resumeCVTailor",
-        "letterTailor",
-        "interviewPrep",
-        "outreachEmail",
-        "atsAudit",
-      ]),
+      new Set(["companyIntel", "screen", "resumeCVTailor", "letterTailor", "interviewPrep", "atsAudit"]),
     );
     expect(events).toContainEqual({ kind: "interrupt", node: "autoApplyExecution" });
     expect(events).not.toContainEqual({ kind: "node_finish", node: "__interrupt__" });
@@ -111,56 +100,23 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
     expect(readGraphSource()).toContain('addNode("orchestratorGate"');
   });
 
-  it("fan-out START→4, fan-in resumeCVTailor, fan-out ×3, fan-in atsAudit 4 sources — topology intact", () => {
+  it("runs the two rule-based intake nodes in parallel, then one step at a time", () => {
     const src = readGraphSource();
-    // Fan-out from START: 4 parallel intelligence nodes
     expect(src).toContain('.addEdge(START, "companyIntel")');
-    expect(src).toContain('.addEdge(START, "regionalNorms")');
-    expect(src).toContain('.addEdge(START, "piiSanitizer")');
-    expect(src).toContain('.addEdge(START, "salaryIntel")');
-
-    // Fan-in: one waiting edge requires all 3 intelligence sources.
-    expect(src).toContain('.addEdge(["companyIntel", "regionalNorms", "piiSanitizer"], "resumeCVTailor")');
-    // salaryIntel does NOT feed resumeCVTailor — it feeds atsAudit via parallel path
-    expect(src).not.toContain('.addEdge("salaryIntel", "resumeCVTailor")');
-
-    // Fan-out from resumeCVTailor ×3
-    expect(src).toContain('.addEdge("resumeCVTailor", "letterTailor")');
-    expect(src).toContain('.addEdge("resumeCVTailor", "interviewPrep")');
-    expect(src).toContain('.addEdge("resumeCVTailor", "outreachEmail")');
-
-    // Fan-in: one waiting edge requires all tailored assets (salaryIntel runs parallel via separate path).
-    expect(src).toContain('.addEdge(["letterTailor", "interviewPrep", "outreachEmail"], "atsAudit")');
-
-    // Final sequence
-    expect(src).toContain('.addEdge("atsAudit", "autoApplyExecution")');
-    expect(src).toContain('.addEdge("autoApplyExecution", "orchestratorGate")');
+    expect(src).toContain('.addEdge(START, "screen")');
+    expect(src).toContain('.addEdge(["companyIntel", "screen"], "resumeCVTailor")');
+    const chain = ["resumeCVTailor", "letterTailor", "interviewPrep", "atsAudit", "autoApplyExecution", "orchestratorGate"];
+    chain.slice(1).forEach((node, index) => expect(src).toContain(`.addEdge("${chain[index]}", "${node}")`));
     expect(src).toContain('.addEdge("orchestratorGate", END)');
-
-    // 11 addNode calls still present
-    const addNodeMatches = src.match(/\.addNode\("/g) ?? [];
-    expect(addNodeMatches.length).toBe(11);
+    expect(src.match(/\.addNode\("/g)).toHaveLength(8);
   });
 
-  it("DEFAULT_RETRY_POLICY on 9 nodes except autoApplyExecution (and orchestratorGate)", () => {
+  it("retries every node except the human gate and the final one", () => {
     const src = readGraphSource();
-    // Policy constant exists at construction preamble
-    expect(src).toContain("const DEFAULT_RETRY_POLICY");
     expect(src).toContain("maxAttempts: 3");
-
-    // 9 nodes carry retryPolicy; the two terminal nodes do not
-    const retryMatches = src.match(/retryPolicy: DEFAULT_RETRY_POLICY/g) ?? [];
-    expect(retryMatches.length).toBe(9);
-
-    // autoApplyExecution must NOT have retryPolicy (human interrupt not retryable)
+    expect(src.match(/retryPolicy: DEFAULT_RETRY_POLICY/g)).toHaveLength(6);
     expect(src).toContain('.addNode("autoApplyExecution", autoApplyExecutionNode)');
-    expect(src).not.toContain('.addNode("autoApplyExecution", autoApplyExecutionNode, { retryPolicy');
-
-    const gateLine = src
-      .split("\n")
-      .find((l) => l.includes('addNode("orchestratorGate"')) ?? "";
-    expect(gateLine).toContain('addNode("orchestratorGate"');
-    expect(gateLine).not.toContain("retryPolicy");
+    expect(src).toContain('.addNode("orchestratorGate", orchestratorGateNode)');
   });
 
   it("runPartialPipeline prefix semantics: stopAfter slices NODE_ORDER prefix", async () => {
@@ -175,7 +131,7 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
     expect(early.threadId).toBeDefined();
     expect(Array.isArray(early.logs)).toBe(true);
 
-    // stopAfter resumeCVTailor → prefix inclusive (5 nodes) succeeds and populates tailoring outputs
+    // stopAfter resumeCVTailor → prefix inclusive (3 nodes) succeeds and populates tailoring outputs
     const mid = await runPartialPipeline({
       job: mockJob,
       profile: testProfile,
@@ -187,7 +143,7 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
     // runPartialPipeline sequentially wires prefix; tailoring still produces matchingSkills via same fn
     expect(Array.isArray(mid.matchingSkills)).toBe(true);
 
-    // stopAfter orchestratorGate → full prefix equals full pipeline (11 nodes) and yields terminal status
+    // stopAfter orchestratorGate → full prefix equals full pipeline and yields terminal status
     const full = await runPartialPipeline({
       job: mockJob,
       profile: testProfile,
@@ -224,24 +180,19 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
         if (ev.kind === "interrupt" && ev.node) interrupts.push(ev.node);
       },
     );
-    expect(new Set(nodes).size).toBe(9);
+    expect(new Set(nodes).size).toBe(6);
     expect(interrupts).toEqual(["autoApplyExecution"]);
     const idxFirst = (n: string) => nodes.indexOf(n);
     const idxLast = (n: string) => nodes.lastIndexOf(n);
     expect(idxFirst("companyIntel")).toBeGreaterThanOrEqual(0);
-    expect(idxFirst("regionalNorms")).toBeGreaterThanOrEqual(0);
-    expect(idxFirst("piiSanitizer")).toBeGreaterThanOrEqual(0);
-    expect(idxFirst("salaryIntel")).toBeGreaterThanOrEqual(0);
-    expect(idxLast("resumeCVTailor")).toBeGreaterThan(idxFirst("companyIntel"));
-    expect(idxLast("resumeCVTailor")).toBeGreaterThan(idxFirst("regionalNorms"));
-    expect(idxLast("resumeCVTailor")).toBeGreaterThan(idxFirst("piiSanitizer"));
+    expect(idxFirst("screen")).toBeGreaterThanOrEqual(0);
+    expect(idxFirst("resumeCVTailor")).toBeGreaterThan(idxFirst("companyIntel"));
+    expect(idxFirst("resumeCVTailor")).toBeGreaterThan(idxFirst("screen"));
     expect(idxLast("atsAudit")).toBeGreaterThan(idxFirst("letterTailor"));
     expect(idxLast("atsAudit")).toBeGreaterThan(idxFirst("interviewPrep"));
-    expect(idxLast("atsAudit")).toBeGreaterThan(idxFirst("outreachEmail"));
-    expect(idxLast("atsAudit")).toBeGreaterThan(idxFirst("salaryIntel"));
   });
 
-  it("createMultiAgentAppGraph still compiles with 11 nodes (no missing wiring)", () => {
+  it("createMultiAgentAppGraph still compiles (no missing wiring)", () => {
     const app = createMultiAgentAppGraph();
     expect(app).toBeDefined();
     // compile returns object with invoke/stream; invoking against a trivial interrupt-free path validates wiring
@@ -298,6 +249,6 @@ describe("MultiAgent 11-node hardening — fan-in/fan-out + HITL resume freshnes
         if (ev.kind === "node_finish" && ev.node && ev.node !== "__interrupt__") streamNodes.push(ev.node);
       },
     );
-    expect(new Set(streamNodes).size).toBe(9);
+    expect(new Set(streamNodes).size).toBe(6);
   });
 });

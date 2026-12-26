@@ -26,10 +26,10 @@ export default function AgentReasoningTimeline({ entries, running }: AgentReason
   return (
     <div className="overflow-hidden rounded-[1.5rem] border border-[var(--violet)]/25 bg-[var(--violet)]/[0.04]">
       <div className="flex items-center justify-between border-b border-[var(--violet)]/20 bg-[var(--violet)]/[0.06] px-6 py-4">
-        <p className="flex items-center gap-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[var(--violet)]">
+        <p className="flex items-center gap-2.5 font-mono text-[11px] font-bold text-[var(--violet)]">
           <BrainCircuit className="h-4 w-4" /> Agent reasoning — spacious trace
         </p>
-        <span className="rounded-full border border-[var(--violet)]/30 bg-[var(--violet)]/10 px-3 py-1 font-mono text-[10px] font-bold text-[var(--violet)]">
+        <span className="rounded-full border border-[var(--violet)]/30 bg-[var(--violet)]/10 px-3 py-1 font-mono text-[11px] font-bold text-[var(--violet)]">
           {entries.length} decision{entries.length === 1 ? "" : "s"}
         </span>
       </div>
@@ -51,10 +51,10 @@ export default function AgentReasoningTimeline({ entries, running }: AgentReason
                 transition={{ duration: 0.22 }}
                 className="flex gap-4 rounded-2xl border border-[var(--violet)]/15 bg-white/[0.03] p-4"
               >
-                <span className="shrink-0 rounded-full bg-[var(--violet)]/10 px-2 py-1 font-mono text-[10px] tabular-nums text-[var(--violet)]">{entry.timestamp}</span>
+                <span className="shrink-0 rounded-full bg-[var(--violet)]/10 px-2 py-1 font-mono text-[11px] tabular-nums text-[var(--violet)]">{entry.timestamp}</span>
                 <BrainCircuit className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--violet)]" />
                 <span className="min-w-0 text-sm leading-relaxed text-[var(--paper)]/90">
-                  {entry.source && <span className="mr-2 rounded-full bg-[var(--violet)]/10 px-1.5 py-0.5 font-mono text-[10px] text-[var(--violet)]">[{entry.source}]</span>}
+                  {entry.source && <span className="mr-2 rounded-full bg-[var(--violet)]/10 px-1.5 py-0.5 font-mono text-[11px] text-[var(--violet)]">[{entry.source}]</span>}
                   {entry.message}
                 </span>
               </motion.div>

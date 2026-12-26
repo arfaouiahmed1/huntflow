@@ -76,25 +76,25 @@ function JobCardComponent({
         onDragOver={(e) => e.preventDefault()}
       >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 items-start gap-2">
           {logo ? (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
               src={logo}
               alt={`${company} logo`}
               onError={() => setLogoFailed(true)}
-              className="h-10 w-10 shrink-0 rounded-xl border border-[var(--line)] object-cover"
+              className="h-7 w-7 shrink-0 rounded-lg object-cover"
             />
           ) : (
             <div
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border font-display text-sm font-bold"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border font-display text-xs font-bold"
               style={{ borderColor: tint(tone, 0.25), background: tint(tone, 0.08), color: tone }}
             >
               {company.charAt(0).toUpperCase() || "?"}
             </div>
           )}
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-[var(--paper)]">{title}</p>
+            <p className="line-clamp-2 text-sm font-bold leading-snug text-[var(--paper)]">{title}</p>
             <p className="truncate text-xs text-dim">{company}</p>
           </div>
         </div>
@@ -108,7 +108,7 @@ function JobCardComponent({
         )}
       </div>
 
-      <div className="mt-3 flex items-center gap-3 text-[11px] text-dim">
+      <div className="mt-3 flex items-center gap-3 text-xs text-dim">
         <span className="inline-flex items-center gap-1">
           <MapPin className="h-3 w-3" /> {job.location}
         </span>
@@ -118,7 +118,7 @@ function JobCardComponent({
       </div>
 
       {job.deadline && (
-        <div className="mt-2 flex items-center gap-1.5 text-[10px]">
+        <div className="mt-2 flex items-center gap-1.5 text-[11px]">
           <span className={cn("font-mono", (deadline?.startsWith("-") || deadline === "Today") ? "text-[var(--coral)]" : "text-dim")}>
             {deadline && `Deadline: ${deadline}`}
           </span>
@@ -126,7 +126,7 @@ function JobCardComponent({
       )}
 
       {job.followUpDue && !followUpOverdue && (
-        <div className="mt-2 flex items-center gap-1.5 text-[10px]">
+        <div className="mt-2 flex items-center gap-1.5 text-[11px]">
           <Bell className="h-3 w-3 text-[var(--amber)]" />
           <span className={cn("font-mono", "text-[var(--amber)]")}>
             {followUpDays && `Follow-up ${followUpDays}`}
@@ -134,14 +134,14 @@ function JobCardComponent({
         </div>
       )}
       {followUpOverdue && (
-        <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[10px] font-bold">
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[11px] font-bold">
           <Bell className="h-3 w-3 text-[var(--coral)]" />
           <span className="font-mono text-[var(--coral)]">Follow-up {followUpDays && followUpDays.startsWith("-") ? `(${followUpDays.slice(1)} late)` : "due"}</span>
         </div>
       )}
 
       {job.source && (
-        <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--sky)]">
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-[var(--sky)]/30 bg-[var(--sky)]/10 px-1.5 py-0.5 text-[11px] font-bold text-[var(--sky)]">
           <Globe className="h-3 w-3" />
           <span className="truncate max-w-[140px]">{job.source}</span>
         </div>
@@ -152,7 +152,7 @@ function JobCardComponent({
           <span
             data-testid="card-fit"
             className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold",
+              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-bold",
               job.fitCategory === "direct_fit"
                 ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                 : "border-[var(--violet)]/30 bg-[var(--violet)]/10 text-[var(--violet)]"
@@ -165,7 +165,7 @@ function JobCardComponent({
           <span
             data-testid="card-verdict"
             className={cn(
-              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold",
+              "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-bold",
               job.employerReview.verdict === "interview_likely"
                 ? "border-[var(--chartreuse)]/30 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
                 : job.employerReview.verdict === "possible_callback"
@@ -184,7 +184,7 @@ function JobCardComponent({
             <span
               data-testid="card-salary-intel"
               className={cn(
-                "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold",
+                "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] font-semibold",
                 si.disclosedRange
                   ? "border-[var(--sky)]/30 bg-[var(--sky)]/10 text-[var(--sky)]"
                   : "border-[var(--amber)]/30 bg-[var(--amber)]/10 text-[var(--amber)]"
@@ -195,32 +195,32 @@ function JobCardComponent({
           );
         })()}
         {job.skipReason && (
-          <span data-testid="card-skip" className="inline-flex items-center gap-1 rounded-full border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[10px] font-bold text-[var(--coral)]">
+          <span data-testid="card-skip" className="inline-flex items-center gap-1 rounded-full border border-[var(--coral)]/30 bg-[var(--coral)]/10 px-1.5 py-0.5 text-[11px] font-bold text-[var(--coral)]">
             <AlertTriangle className="h-3 w-3" /> {job.skipReason.replace(/_/g, " ")}
           </span>
         )}
         {job.jobBrief?.summary && (
-          <span data-testid="card-brief" className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-dim">
+          <span data-testid="card-brief" className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.04] px-1.5 py-0.5 text-[11px] text-dim">
             <FileText className="h-3 w-3" /> brief
           </span>
         )}
         {job.skillsGap && (
-          <span data-testid="card-skills" className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[10px] text-[var(--chartreuse)]">
+          <span data-testid="card-skills" className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[11px] text-[var(--chartreuse)]">
             <Sparkles className="h-3 w-3" /> gap {job.skillsGap.missingSkills?.length ?? 0} missing
           </span>
         )}
         {job.multiAgentOutputs && Object.keys(job.multiAgentOutputs).length > 0 && (
-          <span data-testid="card-multi" className="inline-flex items-center gap-1 rounded-full border border-[var(--sky)]/20 bg-[var(--sky)]/5 px-1.5 py-0.5 text-[10px] text-[var(--sky)]">
+          <span data-testid="card-multi" className="inline-flex items-center gap-1 rounded-full border border-[var(--sky)]/20 bg-[var(--sky)]/5 px-1.5 py-0.5 text-[11px] text-[var(--sky)]">
             <Bot className="h-3 w-3" /> {Object.keys(job.multiAgentOutputs).length} agents
           </span>
         )}
         {agentScreenshotUrl(job.screenshotUrl, job.cloudinaryUrl) && (
-          <span data-testid="card-screenshot" className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[10px] text-[var(--chartreuse)]">
+          <span data-testid="card-screenshot" className="inline-flex items-center gap-1 rounded-full border border-[var(--chartreuse)]/20 bg-[var(--chartreuse)]/5 px-1.5 py-0.5 text-[11px] text-[var(--chartreuse)]">
             <ImageIcon className="h-3 w-3" /> proof
           </span>
         )}
         {!!job.autoApplyLogs?.length && (
-          <span data-testid="card-logs" className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[10px] text-dim">
+          <span data-testid="card-logs" className="inline-flex items-center gap-1 rounded-full border border-[var(--line)] bg-white/[0.03] px-1.5 py-0.5 text-[11px] text-dim">
             <History className="h-3 w-3" /> {job.autoApplyLogs.length} logs
           </span>
         )}
@@ -237,7 +237,7 @@ function JobCardComponent({
         />
         <div className="flex items-center gap-2">
           {autoApplied && (
-            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--chartreuse)]">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--chartreuse)]">
               <Bot className="h-3 w-3" /> AUTO
             </span>
           )}

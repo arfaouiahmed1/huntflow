@@ -275,7 +275,7 @@ export function JobMatrixView({
           <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/95 overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[var(--line)] bg-white/[0.02] text-[11px] font-bold uppercase tracking-wider text-dim">
+                <thead className="border-b border-[var(--line)] bg-white/[0.02] text-xs font-bold text-dim">
                   <tr>
                     <th className="px-3 py-3 w-10 text-center">
                       <button
@@ -355,12 +355,12 @@ export function JobMatrixView({
                           <div className="font-bold text-[var(--paper)] group-hover:text-[var(--chartreuse)] transition-colors">
                             {displayJobTitle(job)}
                           </div>
-                          <div className="flex items-center gap-2 text-[11px] text-dim">
+                          <div className="flex items-center gap-2 text-xs text-dim">
                             <span className="flex items-center gap-1 font-medium text-[var(--paper)]/85">
                               <Building className="h-3 w-3 text-dim" /> {displayJobCompany(job)}
                             </span>
                             {job.source && (
-                              <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px]">
+                              <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px]">
                                 {job.source}
                               </span>
                             )}
@@ -377,7 +377,7 @@ export function JobMatrixView({
                         <td className="px-3 py-3 whitespace-nowrap">
                           <span
                             className={cn(
-                              "font-mono text-[11px]",
+                              "font-mono text-xs",
                               isDisclosedSalary ? "text-[var(--sky)]" : hasEstimate ? "text-[var(--amber)]" : "text-dim"
                             )}
                           >
@@ -388,7 +388,7 @@ export function JobMatrixView({
                         <td className="px-3 py-3 text-center whitespace-nowrap">
                           <span
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-[11px] font-bold border",
+                              "rounded-full px-2 py-0.5 text-xs font-bold border",
                               !hasScore
                                 ? "border-[var(--line)] bg-white/[0.03] text-dim"
                                 : isDirectFit
@@ -455,12 +455,12 @@ export function JobMatrixView({
           <div className="lg:col-span-4 space-y-3 sticky top-4 self-start">
             <div className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/95 p-5 shadow-xl backdrop-blur space-y-4">
               <div className="flex items-center justify-between border-b border-[var(--line)] pb-3">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-dim">
+                <span className="text-xs font-bold text-dim">
                   Live Role Inspection
                 </span>
                 <span
                   className={cn(
-                    "rounded-full px-2.5 py-0.5 text-[11px] font-bold border",
+                    "rounded-full px-2.5 py-0.5 text-xs font-bold border",
                     typeof inspectedJob.matchScore !== "number"
                       ? "border-[var(--line)] bg-white/[0.03] text-dim"
                       : inspectedJob.matchScore >= 75
@@ -483,7 +483,7 @@ export function JobMatrixView({
 
               {/* Description Snippet */}
               <div className="rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 space-y-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-dim">Highlights</span>
+                <span className="text-xs font-bold text-dim">Highlights</span>
                 <p className="text-xs text-[var(--paper)]/85 leading-relaxed line-clamp-4">
                   {inspectedJob.jobDescription || "No full job description extracted."}
                 </p>
@@ -493,7 +493,7 @@ export function JobMatrixView({
               {inspectedJob.skillsGap?.matchingSkills && inspectedJob.skillsGap.matchingSkills.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {inspectedJob.skillsGap.matchingSkills.map((t: string) => (
-                    <span key={t} className="rounded-md border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 text-[11px] text-dim">
+                    <span key={t} className="rounded-md border border-[var(--line)] bg-white/[0.03] px-2 py-0.5 text-xs text-dim">
                       {t}
                     </span>
                   ))}

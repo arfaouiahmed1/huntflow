@@ -170,7 +170,6 @@ export default function AgentPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="mb-1 font-mono text-[10px] uppercase tracking-[0.3em] text-[var(--chartreuse)]">/agent</p>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[var(--paper)]">
             Auto-Apply Command Center
           </h1>
@@ -182,7 +181,7 @@ export default function AgentPage() {
           type="button"
           onClick={checkHealth}
           className={cn(
-            "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-colors",
+            "inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors",
             health === "online"
               ? "border-[var(--chartreuse)]/40 bg-[var(--chartreuse)]/10 text-[var(--chartreuse)]"
               : health === "checking"
@@ -210,7 +209,7 @@ export default function AgentPage() {
       <section className="rounded-2xl border border-[var(--line)] bg-[var(--ink-card)]/70 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex min-w-[220px] flex-1 flex-col gap-1">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">Target</span>
+            <span className="text-[11px] font-semibold text-dim">Target</span>
             <Select
               value={effectiveTargetId}
               onChange={(v) => setTargetId(v)}
@@ -226,7 +225,7 @@ export default function AgentPage() {
           </label>
 
           <label className="flex min-w-[150px] flex-col gap-1">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">Region norms</span>
+            <span className="text-[11px] font-semibold text-dim">Region norms</span>
             <Select
               value={region}
               onChange={(v) => setRegion(v as RegionCode)}
@@ -237,7 +236,7 @@ export default function AgentPage() {
           </label>
 
           <div className="flex flex-col gap-1">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-dim">Dispatch</span>
+            <span className="text-[11px] font-semibold text-dim">Dispatch</span>
             <div className="flex items-center rounded-lg border border-[var(--line)] bg-[var(--ink-soft)] p-0.5">
               <button
                 type="button"
@@ -321,7 +320,7 @@ export default function AgentPage() {
           </div>
         </div>
         {submitMode === "submit" && (
-          <p className="mt-3 rounded-lg border border-[var(--coral)]/25 bg-[var(--coral)]/5 px-3 py-2 text-[11px] leading-relaxed text-dim">
+          <p className="mt-3 rounded-lg border border-[var(--coral)]/25 bg-[var(--coral)]/5 px-3 py-2 text-xs leading-relaxed text-dim">
             Submission still pauses at the human review gate — nothing is sent until you approve there.
           </p>
         )}
@@ -373,7 +372,7 @@ export default function AgentPage() {
           onClick={() => setMemoryOpen((v) => !v)}
           className="flex w-full cursor-pointer items-center justify-between bg-[var(--ink-card)]/70 px-4 py-3 text-left transition-colors hover:bg-white/[0.03]"
         >
-          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-dim">
+          <span className="font-mono text-[11px] font-bold text-dim">
             Shared agent memory
           </span>
           <ChevronDown className={cn("h-4 w-4 text-dim transition-transform", memoryOpen && "rotate-180")} />
@@ -391,7 +390,7 @@ export default function AgentPage() {
         <div className="overflow-x-auto rounded-2xl border border-line">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-[var(--line)] bg-white/[0.02] text-[10px] uppercase tracking-[0.18em] text-dim">
+              <tr className="border-b border-[var(--line)] bg-white/[0.02] text-[11px] text-dim">
                 <th className="px-4 py-3 font-semibold">Opportunity</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
                 <th className="px-4 py-3 font-semibold">Fit</th>

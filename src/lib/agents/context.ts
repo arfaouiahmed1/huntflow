@@ -6,7 +6,6 @@ import {
   UserProfile,
 } from "@/types";
 import { relevantMemory, formatEpisodicContextForRole } from "@/lib/agents/memory";
-import { usageRepo } from "@/lib/db";
 import { truncateToTokens, estimateTokens } from "@/lib/llm/tokens";
 import { localEmbed } from "@/lib/vault/embeddings";
 import { searchVault } from "@/lib/vault";
@@ -87,7 +86,6 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
 
   const activeEmails = emails.slice(-8).map((e) => `- [${e.direction}] ${e.subject}`).join("\n");
   const recentNotes = jobs.slice(-6).map((j) => `- ${j.title} @ ${j.company} (${j.status}${j.matchScore != null ? `, ${j.matchScore}% match` : ""})`).join("\n");
-  const usage = usageRepo.totals();
 
   const parts: string[] = [];
   parts.push(`## USER PROFILE`);
@@ -167,9 +165,6 @@ export async function buildSharedContext(input: SharedContextInput): Promise<Sha
       .join("\n");
     parts.push(wrapUntrustedData("vault", vaultLines));
   }
-
-  parts.push(`## USAGE`);
-  parts.push(`LLM calls logged: ${usage.calls} · Tokens: ${usage.tokens} · Errors: ${usage.errors} · Avg latency: ${usage.avgLatencyMs}ms`);
 
   let context = parts.join("\n\n");
   context = truncateToTokens(context, maxTokens);

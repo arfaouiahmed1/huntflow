@@ -5,6 +5,7 @@ import { eligible, recordFailure, recordSuccess, resolveChainForAgent } from "./
 import { estimateCost } from "./costs";
 import { countTokens, countTokensOf } from "./tokens";
 import { usageRepo } from "@/lib/db";
+import { withinBudget } from "./budget";
 
 /**
  * Token-by-token streaming generation across the configured provider chain.
@@ -39,7 +40,7 @@ function providerConfig(p: LLMProvider): LLMProviderConfig {
 
 /** The first eligible provider in the chain that can serve a plain (non-JSON) completion. */
 function firstUsableProvider(settings: LLMSettings | null | undefined, agent: string) {
-  const chain = eligible(resolveChainForAgent(agent, settings), false);
+  const chain = withinBudget(eligible(resolveChainForAgent(agent, settings), false));
   for (const p of chain) {
     const cfg = providerConfig(p);
     if (cfg.needsKey && !p.apiKey) continue;

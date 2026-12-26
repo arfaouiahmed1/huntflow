@@ -58,7 +58,7 @@ export default function JobRemindersPanel({ jobId, compact = false }: JobReminde
           <Bell className="h-4 w-4 text-[var(--amber)]" />
           <h2 className="font-display text-sm font-semibold text-[var(--paper)]">Reminders</h2>
           {openCount > 0 && (
-            <span className="rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--amber)]">
+            <span className="rounded-full border border-[var(--amber)]/35 bg-[var(--amber)]/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--amber)]">
               {openCount}
             </span>
           )}
@@ -73,13 +73,13 @@ export default function JobRemindersPanel({ jobId, compact = false }: JobReminde
       {adding && (
         <form onSubmit={handleSubmit} className="mt-3 space-y-2.5 rounded-xl border border-[var(--line)] bg-white/[0.02] p-3">
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-dim">
+            <span className="mb-1 block text-[11px] font-semibold text-dim">
               Due date
             </span>
             <DateField value={dueAt} onChange={setDueAt} placeholder="Pick reminder date…" />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-dim">
+            <span className="mb-1 block text-[11px] font-semibold text-dim">
               Note
             </span>
             <input
@@ -129,7 +129,7 @@ export default function JobRemindersPanel({ jobId, compact = false }: JobReminde
                   <p className={cn("text-xs text-[var(--paper)] break-words", r.done && "line-through text-dim")}>
                     {r.note || "Follow up"}
                   </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-dim">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-dim">
                     <span>{formatDateOnly(r.dueAt) || r.dueAt}</span>
                     {isDue && (
                       <span
@@ -158,7 +158,7 @@ export default function JobRemindersPanel({ jobId, compact = false }: JobReminde
         </ul>
       ) : (
         !adding && (
-          <p className="mt-3 text-[11px] text-dim">No reminders set for this role yet.</p>
+          <p className="mt-3 text-xs text-dim">No reminders set for this role yet.</p>
         )
       )}
     </section>

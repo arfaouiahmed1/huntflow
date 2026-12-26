@@ -42,6 +42,8 @@ export function resetDatabase() {
         database.exec(`DELETE FROM ${table};`);
       }
     }
+    // Cached answers can quote the profile, so a reset drops them; backups never carry them.
+    database.exec("DELETE FROM llm_cache; DELETE FROM bg_jobs;");
     metaRepo.set("seed_version", "");
     bootstrapSeed();
   });
